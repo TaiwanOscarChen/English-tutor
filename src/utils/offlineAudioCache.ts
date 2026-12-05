@@ -5,27 +5,68 @@ const DB_VERSION = 1;
 const AUDIO_STORE = 'cached_audio_blobs';
 const RECORDING_STORE = 'user_speech_recordings';
 
+let cachedOfflineDb: IDBDatabase | null = null;
+let openingOfflineDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    if (!('indexedDB' in window)) {
-      reject('IndexedDB is not supported');
+  if (cachedOfflineDb) {
+    return Promise.resolve(cachedOfflineDb);
+  }
+  if (openingOfflineDbPromise) {
+    return openingOfflineDbPromise;
+  }
+
+  openingOfflineDbPromise = new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !('indexedDB' in window)) {
+      openingOfflineDbPromise = null;
+      reject(new Error('IndexedDB is not supported'));
       return;
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    try {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-    request.onupgradeneeded = (event: any) => {
-      const db = event.target.result;
-      if (!db.objectStoreNames.contains(AUDIO_STORE)) {
-        db.createObjectStore(AUDIO_STORE, { keyPath: 'key' });
-      }
-      if (!db.objectStoreNames.contains(RECORDING_STORE)) {
-        db.createObjectStore(RECORDING_STORE, { keyPath: 'id', autoIncrement: true });
-      }
-    };
+      request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
+        const db = (event.target as IDBOpenDBRequest).result;
+        if (!db.objectStoreNames.contains(AUDIO_STORE)) {
+          db.createObjectStore(AUDIO_STORE, { keyPath: 'key' });
+        }
+        if (!db.objectStoreNames.contains(RECORDING_STORE)) {
+          db.createObjectStore(RECORDING_STORE, { keyPath: 'id', autoIncrement: true });
+        }
+      };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onclose = () => {
+          cachedOfflineDb = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {}
+          cachedOfflineDb = null;
+        };
+        cachedOfflineDb = db;
+        openingOfflineDbPromise = null;
+        resolve(db);
+      };
+
+      request.onerror = () => {
+        openingOfflineDbPromise = null;
+        reject(request.error);
+      };
+
+      request.onblocked = () => {
+        openingOfflineDbPromise = null;
+        reject(new Error('IndexedDB open blocked'));
+      };
+    } catch (err) {
+      openingOfflineDbPromise = null;
+      reject(err);
+    }
   });
+
+  return openingOfflineDbPromise;
 }
 
 export async function saveAudioBlobOffline(key: string, blob: Blob, title: string): Promise<void> {

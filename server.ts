@@ -1,14 +1,19 @@
 process.env.DISABLE_HMR = "true";
 
 import express from "express";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { fabDatabase, isValidProfileUserId } from "./src/server/database";
 import { lookupWordDefinition, getWordKKPhonetic } from "./src/utils/wordDictionary";
 import { convertPhoneticToZhuyin } from "./src/utils/zhuyinHelper";
 import { auditAndConvertImportedData, sanitizeTextToPublicSafe, sanitizeLessonToPublicSafe } from "./src/utils/pipSanitizer";
+import { analyzeSpeechContextEmotion, ContextualEmotionLevel } from "./src/utils/contextEmotionAnalyzer";
+import { PRESET_LESSONS as CURRICULUM_PRESET_LESSONS } from "./src/data/presetLessons";
+import { AOI_HANDWRITTEN_LESSONS } from "./src/data/aoiHandwrittenData";
 
 // System Process Stability Guards
 process.on("uncaughtException", (err) => {
@@ -102,6 +107,7 @@ app.use(
     "/api/analyze-speech",
     "/api/error-code-handover",
     "/api/decompose-sentence",
+    "/api/decompose-word",
     "/api/import-media-english",
     "/api/chat",
     "/api/chat-stream",
@@ -115,13 +121,22 @@ app.use(["/api/sync/push", "/api/sync/pull", "/api/sync/snapshot", "/api/preset-
 
 app.use(express.static(path.join(process.cwd(), "public")));
 
-// Helper to get GoogleGenAI client lazily
+// Helper to get GoogleGenAI clients lazily (reused singletons to eliminate per-request overhead)
+let cachedGenAIClient: GoogleGenAI | null = null;
+let cachedGenAIApiKey: string | undefined;
+let cachedTtsGenAIClient: GoogleGenAI | null = null;
+let cachedTtsGenAIApiKey: string | undefined;
+
 function getGenAIClient() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return null;
   }
-  return new GoogleGenAI({
+  if (cachedGenAIClient && cachedGenAIApiKey === apiKey) {
+    return cachedGenAIClient;
+  }
+  cachedGenAIApiKey = apiKey;
+  cachedGenAIClient = new GoogleGenAI({
     apiKey,
     httpOptions: {
       headers: {
@@ -129,6 +144,28 @@ function getGenAIClient() {
       },
     },
   });
+  return cachedGenAIClient;
+}
+
+function getTtsGenAIClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return null;
+  }
+  if (cachedTtsGenAIClient && cachedTtsGenAIApiKey === apiKey) {
+    return cachedTtsGenAIClient;
+  }
+  cachedTtsGenAIApiKey = apiKey;
+  cachedTtsGenAIClient = new GoogleGenAI({
+    apiKey,
+    apiVersion: "v1beta",
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+  return cachedTtsGenAIClient;
 }
 
 // Cooldown map to track models experiencing temporary upstream high demand (503 / 429)
@@ -284,10 +321,10 @@ async function generateContentWithRetry(
       const isLocalTimeout = errMsg.includes("timed out");
 
       if (isUpstreamCongestion) {
-        markModelCongested(model, model.startsWith("gemini-4-") ? 90000 : 45000);
+        markModelCongested(model, model.startsWith("gemini-4-") ? 25000 : 15000);
       } else if (isLocalTimeout) {
-        // Short cooldown only so a slow batch prompt doesn't block fast chat requests
-        markModelCongested(model, 15000);
+        // Short cooldown only so a single slow request doesn't block subsequent fast requests
+        markModelCongested(model, 8000);
       }
 
       const nextModel = candidateModels[modelIdx + 1];
@@ -338,12 +375,15 @@ app.get("/api/system-status", (req, res) => {
       lastFailure: lastAiFailureInfo
     },
     speechAudio: {
-      presetLessonsCount: PRESET_LESSONS.length,
+      presetLessonsCount: CURRICULUM_PRESET_LESSONS.length + AOI_HANDWRITTEN_LESSONS.length,
+      fallbackPresetLessonsCount: PRESET_LESSONS.length,
       audioAcousticEnhancement: "active",
-      neuralTtsModel: "gemini-3.8-flash-lite-tts",
-      engine: "Gemini 3.8 Neural Studio TTS + Web Speech Acoustic Booster",
+      neuralTtsModel: "gemini-3.8-flash-tts",
+      engine: "Gemini 3.8 Flash Neural TTS + Edge Multilingual Conversational AI TTS",
       ttsCacheEntries: ttsAudioCache.size,
       ttsCacheMaxEntries: MAX_TTS_CACHE_ITEMS,
+      ttsCacheSizeMb: Number((ttsCacheTotalBytes / (1024 * 1024)).toFixed(2)),
+      ttsCacheMaxMb: Math.round(MAX_TTS_CACHE_BYTES / (1024 * 1024)),
       lastTtsFailure: lastTtsFailureInfo
     },
     resilience: {
@@ -362,12 +402,57 @@ app.get("/api/system-status", (req, res) => {
 interface CachedTtsEntry {
   buffer: Buffer;
   contentType: string;
-  engine: "gemini-3.8-flash-lite-tts" | "legacy-tts";
+  engine: "gemini-3.8-flash-lite-tts" | "gemini-3.8-flash-tts" | "edge-neural-tts" | "legacy-tts";
+  voiceName?: string;
+  bakedRate?: number;
+  emotion?: ContextualEmotionLevel;
+  expiresAt?: number;
 }
 const ttsAudioCache = new Map<string, CachedTtsEntry>();
 const ttsInFlightRequests = new Map<string, Promise<CachedTtsEntry | null>>();
 const MAX_TTS_CACHE_ITEMS = 1500;
-const ALLOWED_TTS_VOICES = new Set(["Puck", "Charon", "Kore", "Fenrir", "Zephyr"]);
+const MAX_TTS_CACHE_BYTES = 64 * 1024 * 1024; // 64MB hard memory ceiling for WAV/MP3 audio buffers
+let ttsCacheTotalBytes = 0;
+
+function deleteTtsCacheEntry(key: string): void {
+  const existing = ttsAudioCache.get(key);
+  if (existing) {
+    ttsCacheTotalBytes = Math.max(0, ttsCacheTotalBytes - existing.buffer.length);
+    ttsAudioCache.delete(key);
+  }
+}
+
+function setTtsCacheEntry(key: string, entry: CachedTtsEntry): void {
+  if (entry.buffer.length > MAX_TTS_CACHE_BYTES) return;
+  deleteTtsCacheEntry(key);
+  while (
+    ttsAudioCache.size > 0 &&
+    (ttsAudioCache.size >= MAX_TTS_CACHE_ITEMS ||
+      ttsCacheTotalBytes + entry.buffer.length > MAX_TTS_CACHE_BYTES)
+  ) {
+    const oldestKey = ttsAudioCache.keys().next().value;
+    if (!oldestKey) break;
+    deleteTtsCacheEntry(oldestKey);
+  }
+  ttsAudioCache.set(key, entry);
+  ttsCacheTotalBytes += entry.buffer.length;
+}
+
+// Male-only natural neural voices (Charon: deep warm calm male, Fenrir: firm urgent male, Puck: relaxed friendly male)
+const MALE_TTS_VOICES = new Set(["Charon", "Fenrir", "Puck"]);
+
+// Periodic background eviction of expired short-TTL legacy fallback TTS entries
+const ttsCacheSweepTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of ttsAudioCache.entries()) {
+    if (v.expiresAt && now >= v.expiresAt) {
+      deleteTtsCacheEntry(k);
+    }
+  }
+}, 60_000);
+if (typeof ttsCacheSweepTimer.unref === "function") {
+  ttsCacheSweepTimer.unref();
+}
 
 function isValidMpegAudioBuffer(buf: Buffer): boolean {
   if (!buf || buf.length < 128) return false;
@@ -560,6 +645,334 @@ async function fetchSingleUpstreamMpegChunk(
   return null;
 }
 
+const ALLOWED_TTS_TONES = new Set(["calm", "urgent", "friendly"]);
+type TtsToneMode = "calm" | "urgent" | "friendly";
+
+const ALLOWED_TTS_STYLES = new Set(["natural", "cleanroom", "slow_clarity"]);
+type TtsStyleMode = "natural" | "cleanroom" | "slow_clarity";
+
+function isShortIsolatedPhrase(rawText: string, tl: "en" | "zh-TW"): boolean {
+  if (tl === "zh-TW") {
+    return rawText.length <= 5 && !/[，。！？、；,.?!]/.test(rawText);
+  }
+  const words = rawText.trim().split(/\s+/).filter(Boolean);
+  return words.length <= 2 && !/[.?!,;:]/.test(rawText);
+}
+
+const ALLOWED_TTS_EMOTIONS = new Set(["auto", "neutral", "caution_alert", "critical_alarm"]);
+const ALLOWED_TTS_PRESSURES = new Set(["low", "moderate", "high"]);
+type TtsPressureLevel = "low" | "moderate" | "high";
+
+/**
+ * Gently ensure complete multi-word utterances end with natural terminal punctuation
+ * and apply subtle prosodic phrasing cues when reading fab fault codes or alarm scenarios.
+ */
+function shapeTextForMelodicSpeech(
+  rawText: string,
+  tl: "en" | "zh-TW",
+  emotion: ContextualEmotionLevel = "neutral"
+): string {
+  const trimmed = rawText.trim();
+  if (!trimmed || isShortIsolatedPhrase(trimmed, tl)) {
+    return trimmed;
+  }
+
+  let shaped = trimmed;
+
+  // 在警報或故障碼語境中，透過微調句讀與語氣標點觸發神經語音的緊湊呼吸與上揚重音輪廓（非單純加速）
+  if (emotion === "critical_alarm") {
+    if (tl === "zh-TW") {
+      shaped = shaped
+        .replace(/^(注意|警告|警報|緊急)\s*[:：]/, "$1！")
+        .replace(/。$/, "！");
+      if (!/[。！？?!.]$/.test(shaped)) {
+        shaped = `${shaped}！`;
+      }
+    } else {
+      shaped = shaped
+        .replace(/^(Alert|Warning|Caution|Emergency|Alarm)\s*[:：-]\s*/i, "$1! ")
+        .replace(/\.$/, "!");
+      if (!/[.?!]$/.test(shaped)) {
+        shaped = `${shaped}!`;
+      }
+    }
+    return shaped;
+  }
+
+  if (emotion === "caution_alert") {
+    if (tl === "zh-TW") {
+      shaped = shaped.replace(/^(注意|警告|警報)\s*[:：]/, "$1，");
+      return /[。！？?!.]$/.test(shaped) ? shaped : `${shaped}。`;
+    }
+    shaped = shaped.replace(/^(Alert|Warning|Caution|Alarm)\s*[:：-]\s*/i, "$1, ");
+    return /[.?!]$/.test(shaped) ? shaped : `${shaped}.`;
+  }
+
+  if (tl === "zh-TW") {
+    return /[。！？?!.]$/.test(shaped) ? shaped : `${shaped}。`;
+  }
+  return /[.?!]$/.test(shaped) ? shaped : `${shaped}.`;
+}
+
+function resolveTtsSpeechMetadataStyle(
+  tone: TtsToneMode,
+  style: TtsStyleMode,
+  tl: "en" | "zh-TW",
+  isShortWord: boolean,
+  emotion: ContextualEmotionLevel = "neutral",
+  pressure: TtsPressureLevel = "low"
+): string {
+  const cadenceCue =
+    style === "slow_clarity"
+      ? tl === "zh-TW"
+        ? "unhurried everyday conversational Taiwanese pace with smooth melodic rise and fall, warm connected phrasing, never stiff or robotic"
+        : "unhurried conversational American cadence with smooth connected linking, natural stress-timed melody, warm clear vowels, never choppy or robotic"
+      : style === "cleanroom"
+      ? tl === "zh-TW"
+        ? "fluent everyday conversational cadence with natural melodic inflection, crisp clarity on key terms, and effortless human flow"
+        : "fluent, conversational American male cadence with natural connected speech, light unstressed function words, crisp emphasis on technical terms, and smooth flow"
+      : tl === "zh-TW"
+      ? "ultra-natural everyday conversational Mandarin with fluid human breath rhythm, lively natural pitch melody, and relaxed warmth—like a real friend talking effortlessly, never flat or announcer-like"
+      : "ultra-natural everyday conversational American English with effortless connected speech, smooth word linking, relaxed stress-timed rhythm, light function words like the/to/in, and warm human intonation—like a native speaker chatting naturally, never flat, stiff, or robotic";
+
+  const unitCue = isShortWord
+    ? tl === "zh-TW"
+      ? "Natural, warm, relaxed spoken pronunciation"
+      : "Natural, warm, conversational American pronunciation with authentic stress"
+    : tl === "zh-TW"
+    ? "Continuous, fluent human conversation with natural breath rhythm and smooth sentence melody"
+    : "Continuous, fluent human conversation with smooth linking, natural breath rhythm, and rising-and-falling melody";
+
+  const pressureRhythmCue =
+    pressure === "high"
+      ? tl === "zh-TW"
+        ? "high-pressure cleanroom repair rhythm with crisp compressed clause pauses and brisk forward momentum"
+        : "high-pressure fab tool-down rhythm with brisk compressed clause pauses and purposeful forward momentum"
+      : pressure === "moderate"
+      ? tl === "zh-TW"
+        ? "relaxed shift-handover conversational rhythm with comfortable natural breath spacing"
+        : "relaxed shift-handover conversational rhythm with easy, unhurried breath spacing"
+      : "";
+
+  // 上下文情緒感知：晶圓廠故障碼與重度警報情境（注入真實的微焦慮、呼吸緊湊與聲帶張力，而非單純加速）
+  if (emotion === "critical_alarm") {
+    return tl === "zh-TW"
+      ? `Slightly anxious, tense yet focused senior male fab engineer reporting an active cleanroom alarm or fault code over intercom: tighter breath support, subtle vocal strain and edge on fault codes and safety actions, clipped short clause pauses, heightened forward-leaning pitch inflection—convey authentic urgency and mild anxiety through vocal tension and breath rhythm rather than merely speeding up (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${unitCue})`
+      : `Slightly anxious, tense yet focused American male cleanroom engineer calling out a live fab alarm or fault code over radio: tighter breath support, subtle vocal strain and crisp edge on fault codes and critical nouns, clipped short pauses between clauses, slightly elevated urgent pitch inflection—convey authentic mild anxiety and pressing urgency through tone, breath tightness, and intonation rather than merely rushing the tempo (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${unitCue})`;
+  }
+
+  if (emotion === "caution_alert") {
+    return tl === "zh-TW"
+      ? `Vigilant, slightly uneasy senior male engineer flagging an equipment fault or warning in the cleanroom: subtly heightened vocal tension, earnest concerned intonation, crisp stress on error/fault terms, slightly compressed clause breathing—clearly more tense and alert than routine speech without rushing (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${cadenceCue})`
+      : `Vigilant, slightly uneasy American male field service engineer flagging an active equipment fault or warning: subtly heightened vocal cord tension, crisp consonant attack on diagnostic terms, earnest concerned rising-and-falling inflection, slightly tighter breathing—distinct from relaxed routine speech without rushing (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${cadenceCue})`;
+  }
+
+  if (tone === "urgent") {
+    return tl === "zh-TW"
+      ? `Focused, decisive male senior engineer speaking fluently inside an active cleanroom repair bay with brisk conversational energy and natural emphasis on urgent actions (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${cadenceCue}; ${unitCue})`
+      : `Focused, decisive American male senior engineer speaking fluently inside an active cleanroom tool bay with brisk energetic cadence and natural connected speech (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${cadenceCue}; ${unitCue})`;
+  }
+  if (tone === "friendly") {
+    return tl === "zh-TW"
+      ? `Warm, upbeat male colleague chatting naturally during a cleanroom shift handover with smiling conversational melody and effortless smoothness (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${cadenceCue}; ${unitCue})`
+      : `Warm, upbeat American male colleague chatting face-to-face during a cleanroom shift handover with smiling conversational melody and effortless connected rhythm (${pressureRhythmCue ? `${pressureRhythmCue}; ` : ""}${cadenceCue}; ${unitCue})`;
+  }
+  // calm (default warm melodic male host/mentor)
+  return tl === "zh-TW"
+    ? `Warm, relaxed male host speaking in smooth, fluent, conversational Mandarin (${cadenceCue}; ${unitCue})`
+    : `Warm, resonant American male mentor speaking with smooth, fluent, conversational American intonation (${cadenceCue}; ${unitCue})`;
+}
+
+function resolveDefaultVoiceForTone(
+  tone: TtsToneMode,
+  _tl: "en" | "zh-TW",
+  emotion: ContextualEmotionLevel = "neutral"
+): string {
+  // Strictly natural male voices across all tones and languages; switch to taut incisive Fenrir on fab alarms
+  if (emotion === "critical_alarm" || emotion === "caution_alert" || tone === "urgent") {
+    return "Fenrir";
+  }
+  if (tone === "friendly") {
+    return "Puck";
+  }
+  return "Charon";
+}
+
+function quantizeNeuralSpeedBucket(rawSpeed: number): number {
+  if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return 0.85;
+  if (rawSpeed <= 0.76) return 0.72;
+  if (rawSpeed <= 0.92) return 0.85;
+  if (rawSpeed <= 1.07) return 1.0;
+  return 1.15;
+}
+
+function escapeXmlForSsml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function resolveEdgeNeuralVoices(
+  tl: "en" | "zh-TW",
+  tone: TtsToneMode,
+  emotion: ContextualEmotionLevel = "neutral"
+): Array<{ voice: string; locale: string }> {
+  if (tl === "zh-TW") {
+    // 故障碼／重度警報：切換至張力更強、咬字果斷急促的男聲 YunjianNeural
+    if (emotion === "critical_alarm" || tone === "urgent") {
+      return [
+        { voice: "zh-CN-YunjianNeural", locale: "zh-CN" },
+        { voice: "zh-CN-YunyangNeural", locale: "zh-CN" },
+      ];
+    }
+    // 警戒異常：切換至專注緊繃的專業播報男聲 YunyangNeural
+    if (emotion === "caution_alert") {
+      return [
+        { voice: "zh-CN-YunyangNeural", locale: "zh-CN" },
+        { voice: "zh-CN-YunjianNeural", locale: "zh-CN" },
+      ];
+    }
+    if (tone === "friendly") {
+      return [
+        { voice: "zh-CN-YunxiNeural", locale: "zh-CN" },
+        { voice: "zh-CN-YunyangNeural", locale: "zh-CN" },
+      ];
+    }
+    // calm: smooth, warm, ultra-conversational male Mandarin host
+    return [
+      { voice: "zh-CN-YunxiNeural", locale: "zh-CN" },
+      { voice: "zh-CN-YunyangNeural", locale: "zh-CN" },
+    ];
+  }
+  // English (en-US): studio-grade ultra-conversational American male AI voices
+  // 故障碼／重度警報：切換至緊繃、急迫感更明顯的 SteffanNeural / GuyNeural
+  if (emotion === "critical_alarm" || tone === "urgent") {
+    return [
+      { voice: "en-US-SteffanNeural", locale: "en-US" },
+      { voice: "en-US-GuyNeural", locale: "en-US" },
+    ];
+  }
+  // 警戒異常：切換至專注警覺的 GuyNeural / SteffanNeural
+  if (emotion === "caution_alert") {
+    return [
+      { voice: "en-US-GuyNeural", locale: "en-US" },
+      { voice: "en-US-SteffanNeural", locale: "en-US" },
+    ];
+  }
+  if (tone === "friendly") {
+    return [
+      { voice: "en-US-GuyNeural", locale: "en-US" },
+      { voice: "en-US-BrianMultilingualNeural", locale: "en-US" },
+    ];
+  }
+  // calm: flagship warm fluent conversational American male
+  return [
+    { voice: "en-US-BrianMultilingualNeural", locale: "en-US" },
+    { voice: "en-US-EricNeural", locale: "en-US" },
+  ];
+}
+
+async function synthesizeViaEdgeNeuralTts(
+  text: string,
+  tl: "en" | "zh-TW",
+  tone: TtsToneMode,
+  style: TtsStyleMode,
+  speedBucket: number,
+  emotion: ContextualEmotionLevel = "neutral",
+  pressure: TtsPressureLevel = "low"
+): Promise<{ buffer: Buffer; voiceName: string; bakedRate: number } | null> {
+  const candidates = resolveEdgeNeuralVoices(tl, tone, emotion);
+  const safeXmlText = escapeXmlForSsml(shapeTextForMelodicSpeech(text, tl, emotion));
+  if (!safeXmlText) return null;
+
+  // 多維度神經韻律參數：
+  // 警報／故障碼情境重點在於「基頻張力 (+3~+6Hz) + 人聲投射 (+3~+6%) + 角色音色切換 + 標點緊湊停頓」，
+  // 並搭配晶圓廠壓力等級微調發音節奏（high: +3% 緊湊搶修 / moderate: -1% 舒緩交接）
+  const basePercent = Math.round((speedBucket - 1.0) * 100);
+  const toneOffset = tone === "urgent" ? 4 : tone === "calm" ? -2 : 0;
+  const pressureRateOffset = pressure === "high" ? 3 : pressure === "moderate" ? -1 : 0;
+  const emotionRateNudge = emotion === "critical_alarm" ? 3 : emotion === "caution_alert" ? 1 : 0;
+  const styleOffset = style === "slow_clarity" && speedBucket >= 0.9 ? -8 : 0;
+  const clampedPercent = Math.max(
+    -32,
+    Math.min(24, basePercent + toneOffset + pressureRateOffset + emotionRateNudge + styleOffset)
+  );
+  const ssmlRate = `${clampedPercent >= 0 ? "+" : ""}${clampedPercent}%`;
+
+  const basePitchHz = tone === "urgent" ? 2 : tone === "friendly" ? 1 : 0;
+  const emotionPitchHz = emotion === "critical_alarm" ? 5 : emotion === "caution_alert" ? 3 : 0;
+  const totalPitchHz = Math.min(7, basePitchHz + emotionPitchHz);
+  const ssmlPitch = `${totalPitchHz >= 0 ? "+" : ""}${totalPitchHz}Hz`;
+
+  const volumeBoost = emotion === "critical_alarm" ? 6 : emotion === "caution_alert" ? 3 : 0;
+  const ssmlVolume = `+${volumeBoost}%`;
+
+  const effectiveBakedRate = Number(Math.max(0.68, Math.min(1.24, 1 + clampedPercent / 100)).toFixed(2));
+
+  for (const candidate of candidates) {
+    const inst = new MsEdgeTTS();
+    try {
+      const buf = await withTimeout(
+        (async () => {
+          await inst.setMetadata(
+            candidate.voice,
+            OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3,
+            { voiceLocale: candidate.locale }
+          );
+          const { audioStream } = inst.toStream(safeXmlText, {
+            rate: ssmlRate,
+            pitch: ssmlPitch,
+            volume: ssmlVolume,
+          });
+          const chunks: Buffer[] = [];
+          for await (const chunk of audioStream) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          return Buffer.concat(chunks);
+        })(),
+        6500,
+        `EdgeNeural:${candidate.voice}`
+      );
+      if (buf.length > 256 && isValidMpegAudioBuffer(buf)) {
+        return { buffer: buf, voiceName: candidate.voice, bakedRate: effectiveBakedRate };
+      }
+    } catch {
+      // Try secondary neural voice seamlessly
+    } finally {
+      try {
+        inst.close();
+      } catch {}
+    }
+  }
+  return null;
+}
+
+function wrapPcmAsWavIfNeeded(rawBuf: Buffer, inlineMime: string): Buffer {
+  if (isValidWavAudioBuffer(rawBuf)) return rawBuf;
+  if (rawBuf.length >= 64 && (inlineMime.includes("l16") || inlineMime.includes("pcm"))) {
+    const dataSize = rawBuf.length;
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0, 4, "ascii");
+    header.writeUInt32LE(36 + dataSize, 4);
+    header.write("WAVE", 8, 4, "ascii");
+    header.write("fmt ", 12, 4, "ascii");
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(24000, 24);
+    header.writeUInt32LE(48000, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write("data", 36, 4, "ascii");
+    header.writeUInt32LE(dataSize, 40);
+    return Buffer.concat([header, rawBuf]);
+  }
+  return rawBuf;
+}
+
 app.get("/api/tts", ttsRateLimiter, async (req, res) => {
   try {
     const rawText = String(req.query.text || "")
@@ -569,37 +982,174 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
       .slice(0, 600);
     const langParam = String(req.query.lang || "en-US").trim();
     const requestedVoice = String(req.query.voice || "").trim();
+    const requestedToneRaw = String(req.query.tone || "calm").trim().toLowerCase();
+    const tone: TtsToneMode = ALLOWED_TTS_TONES.has(requestedToneRaw)
+      ? (requestedToneRaw as TtsToneMode)
+      : "calm";
+    const requestedStyleRaw = String(req.query.style || "natural").trim().toLowerCase();
+    const style: TtsStyleMode = ALLOWED_TTS_STYLES.has(requestedStyleRaw)
+      ? (requestedStyleRaw as TtsStyleMode)
+      : "natural";
+    const requestedEmotionRaw = String(req.query.emotion || "auto").trim().toLowerCase();
+    const emotionParam = ALLOWED_TTS_EMOTIONS.has(requestedEmotionRaw) ? requestedEmotionRaw : "auto";
+    const requestedPressureRaw = String(req.query.pressure || "").trim().toLowerCase();
+    const pressure: TtsPressureLevel = ALLOWED_TTS_PRESSURES.has(requestedPressureRaw)
+      ? (requestedPressureRaw as TtsPressureLevel)
+      : tone === "urgent"
+      ? "high"
+      : tone === "friendly"
+      ? "moderate"
+      : "low";
+    const requestedSpeedRaw = parseFloat(String(req.query.speed || "0.85"));
+    const speedBucket = quantizeNeuralSpeedBucket(requestedSpeedRaw);
     if (!rawText) {
       return res.status(400).json({ error: "Missing text parameter" });
     }
 
     const tl = langParam.toLowerCase().startsWith("zh") ? "zh-TW" : "en";
-    const voiceName = ALLOWED_TTS_VOICES.has(requestedVoice)
+    const resolvedEmotion: ContextualEmotionLevel =
+      emotionParam === "auto"
+        ? analyzeSpeechContextEmotion(rawText).level
+        : (emotionParam as ContextualEmotionLevel);
+    // Always guarantee a natural male voice (remap any non-male/female request to male default)
+    const voiceName = MALE_TTS_VOICES.has(requestedVoice)
       ? requestedVoice
-      : tl === "zh-TW"
-      ? "Zephyr"
-      : "Kore";
-    const cacheKey = `${tl}:${voiceName}:std:${rawText.toLowerCase()}`;
+      : resolveDefaultVoiceForTone(tone, tl, resolvedEmotion);
+    const cacheKey = `${tl}:${tone}:${style}:emo_${resolvedEmotion}:prs_${pressure}:${voiceName}:spd${speedBucket.toFixed(2)}:fluent-ai-v12:${rawText.toLowerCase()}`;
 
     if (ttsAudioCache.has(cacheKey)) {
       const cached = ttsAudioCache.get(cacheKey)!;
-      // Refresh LRU recency so hot cleanroom phrases remain cached longest
-      ttsAudioCache.delete(cacheKey);
-      ttsAudioCache.set(cacheKey, cached);
-      res.setHeader("Content-Type", cached.contentType);
-      res.setHeader("Content-Length", String(cached.buffer.length));
-      res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.setHeader("X-TTS-Cache", "HIT");
-      res.setHeader("X-TTS-Engine", cached.engine);
-      return res.send(cached.buffer);
+      if (cached.expiresAt && Date.now() >= cached.expiresAt) {
+        deleteTtsCacheEntry(cacheKey);
+      } else {
+        // Refresh LRU recency so hot cleanroom phrases remain cached longest
+        ttsAudioCache.delete(cacheKey);
+        ttsAudioCache.set(cacheKey, cached);
+        res.setHeader("Content-Type", cached.contentType);
+        res.setHeader("Content-Length", String(cached.buffer.length));
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Cache-Control", cached.engine === "legacy-tts" ? "no-store" : "public, max-age=86400");
+        res.setHeader("X-TTS-Cache", "HIT");
+        res.setHeader("X-TTS-Engine", cached.engine);
+        res.setHeader("X-TTS-Voice", cached.engine === "legacy-tts" ? "fallback-legacy" : (cached.voiceName || voiceName));
+        res.setHeader("X-TTS-Baked-Rate", String(cached.bakedRate ?? 1.0));
+        res.setHeader("X-TTS-Tone", tone);
+        res.setHeader("X-TTS-Style", style);
+        res.setHeader("X-TTS-Emotion", cached.emotion || resolvedEmotion);
+        res.setHeader("X-TTS-Pressure", pressure);
+        return res.send(cached.buffer);
+      }
     }
 
     let fetchPromise = ttsInFlightRequests.get(cacheKey);
     if (!fetchPromise) {
       fetchPromise = (async (): Promise<CachedTtsEntry | null> => {
         try {
-          // 1. Primary Low-Latency Multi-Chunk MPEG Stream (homogeneous provider & Xing/ID3-safe concatenation)
+          // 1. Tier 1: Gemini 3.8 Neural Conversational TTS (when API key has active TTS quota)
+          const ttsAi = getTtsGenAIClient();
+          if (ttsAi) {
+            const isShortWord = isShortIsolatedPhrase(rawText, tl);
+            const melodicText = shapeTextForMelodicSpeech(rawText, tl, resolvedEmotion);
+            const metadataStyle = resolveTtsSpeechMetadataStyle(tone, style, tl, isShortWord, resolvedEmotion, pressure);
+            const neuralModels: Array<"gemini-3.8-flash-tts" | "gemini-3.8-flash-lite-tts"> = [
+              "gemini-3.8-flash-tts",
+              "gemini-3.8-flash-lite-tts",
+            ];
+
+            for (const neuralModel of neuralModels) {
+              if (isModelCoolingDown(neuralModel)) {
+                continue;
+              }
+              try {
+                const ttsResponse = await withTimeout(
+                  ttsAi.models.generateContent({
+                    model: neuralModel,
+                    contents: [
+                      {
+                        role: "user",
+                        parts: [
+                          {
+                            text: melodicText,
+                            speechMetadata: {
+                              style: metadataStyle,
+                            },
+                          } as any,
+                        ],
+                      },
+                    ],
+                    config: {
+                      responseModalities: ["AUDIO"],
+                      speechConfig: {
+                        voiceConfig: {
+                          prebuiltVoiceConfig: { voiceName },
+                        },
+                      },
+                    },
+                  }),
+                  neuralModel === "gemini-3.8-flash-tts" ? 7500 : 6000,
+                  `Gemini:${neuralModel}`
+                );
+
+                const responseParts = ttsResponse.candidates?.[0]?.content?.parts || [];
+                const audioPart = responseParts.find((p: any) => Boolean(p?.inlineData?.data));
+                const base64Audio = audioPart?.inlineData?.data;
+                const inlineMime = String(audioPart?.inlineData?.mimeType || "").toLowerCase();
+                if (base64Audio) {
+                  const wavBuffer = wrapPcmAsWavIfNeeded(Buffer.from(base64Audio, "base64"), inlineMime);
+                  if (isValidWavAudioBuffer(wavBuffer)) {
+                    modelCongestionCooldown.delete(neuralModel);
+                    const entry: CachedTtsEntry = {
+                      buffer: wavBuffer,
+                      contentType: "audio/wav",
+                      engine: neuralModel,
+                      voiceName,
+                      bakedRate: 1.0,
+                      emotion: resolvedEmotion,
+                    };
+                    setTtsCacheEntry(cacheKey, entry);
+                    return entry;
+                  }
+                }
+              } catch (ttsErr: any) {
+                const errSummary = sanitizeErrorSummary(ttsErr);
+                lastTtsFailureInfo = {
+                  model: neuralModel,
+                  message: errSummary,
+                  at: new Date().toISOString(),
+                };
+                const isQuotaOrRate =
+                  errSummary.includes("429") ||
+                  errSummary.includes("RESOURCE_EXHAUSTED") ||
+                  errSummary.includes("quota");
+                const isUnavailable =
+                  errSummary.includes("503") ||
+                  errSummary.includes("UNAVAILABLE");
+                if (isQuotaOrRate) {
+                  // Cool down for 90s when quota is exhausted so requests route instantaneously to Tier 2 Conversational Neural AI
+                  markModelCongested(neuralModel, 90000);
+                } else if (isUnavailable) {
+                  markModelCongested(neuralModel, 20000);
+                }
+              }
+            }
+          }
+
+          // 2. Tier 2: Studio Multilingual Conversational Male Neural AI TTS (24kHz 96kbps MP3 with contextual emotion & pressure-matched rhythm)
+          const edgeResult = await synthesizeViaEdgeNeuralTts(rawText, tl, tone, style, speedBucket, resolvedEmotion, pressure);
+          if (edgeResult && edgeResult.buffer.length > 256) {
+            const entry: CachedTtsEntry = {
+              buffer: edgeResult.buffer,
+              contentType: "audio/mpeg",
+              engine: "edge-neural-tts",
+              voiceName: edgeResult.voiceName,
+              bakedRate: edgeResult.bakedRate,
+              emotion: resolvedEmotion,
+            };
+            setTtsCacheEntry(cacheKey, entry);
+            return entry;
+          }
+
+          // 3. Tier 3: Emergency Multi-Chunk MPEG Fallback (short 20s TTL only if both neural AI engines are unreachable)
           const textChunks = splitServerTtsChunks(rawText, 165);
           if (textChunks.length > 0) {
             const firstResult = await fetchSingleUpstreamMpegChunk(textChunks[0], tl);
@@ -610,15 +1160,13 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
                   buffer: firstResult.buffer,
                   contentType: isWav ? "audio/wav" : "audio/mpeg",
                   engine: "legacy-tts",
+                  bakedRate: 1.0,
+                  emotion: resolvedEmotion,
+                  expiresAt: Date.now() + 20000,
                 };
-                if (ttsAudioCache.size >= MAX_TTS_CACHE_ITEMS) {
-                  const oldestKey = ttsAudioCache.keys().next().value;
-                  if (oldestKey) ttsAudioCache.delete(oldestKey);
-                }
-                ttsAudioCache.set(cacheKey, entry);
+                setTtsCacheEntry(cacheKey, entry);
                 return entry;
               } else {
-                // Multi-chunk: lock to the same providerGroup so MPEG sample rate & channel layout stay 100% uniform
                 const restResults = await Promise.all(
                   textChunks.slice(1).map((chunk) =>
                     fetchSingleUpstreamMpegChunk(chunk, tl, firstResult.providerGroup)
@@ -635,12 +1183,11 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
                       buffer: combinedBuffer,
                       contentType: "audio/mpeg",
                       engine: "legacy-tts",
+                      bakedRate: 1.0,
+                      emotion: resolvedEmotion,
+                      expiresAt: Date.now() + 20000,
                     };
-                    if (ttsAudioCache.size >= MAX_TTS_CACHE_ITEMS) {
-                      const oldestKey = ttsAudioCache.keys().next().value;
-                      if (oldestKey) ttsAudioCache.delete(oldestKey);
-                    }
-                    ttsAudioCache.set(cacheKey, entry);
+                    setTtsCacheEntry(cacheKey, entry);
                     return entry;
                   }
                 }
@@ -648,90 +1195,6 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
             }
           }
 
-          // 2. Secondary Fallback: Gemini Neural TTS (24kHz WAV) with single transient retry
-          const ai = getGenAIClient();
-          if (ai && !isModelCoolingDown("gemini-3.8-flash-lite-tts")) {
-            let lastErr: any = null;
-            for (let geminiAttempt = 0; geminiAttempt < 2; geminiAttempt++) {
-              try {
-                const ttsResponse = await withTimeout(
-                  ai.models.generateContent({
-                    model: "gemini-3.8-flash-lite-tts",
-                    contents: [
-                      {
-                        role: "user",
-                        parts: [{ text: rawText }],
-                      },
-                    ],
-                    config: {
-                      responseModalities: ["AUDIO"],
-                      speechConfig: {
-                        voiceConfig: {
-                          prebuiltVoiceConfig: { voiceName },
-                        },
-                      },
-                    },
-                  }),
-                  geminiAttempt === 0 ? 6000 : 7500,
-                  "Gemini:gemini-3.8-flash-lite-tts"
-                );
-
-                const audioPart = ttsResponse.candidates?.[0]?.content?.parts?.[0];
-                const base64Audio = audioPart?.inlineData?.data;
-                const inlineMime = String(audioPart?.inlineData?.mimeType || "").toLowerCase();
-                if (base64Audio) {
-                  let wavBuffer = Buffer.from(base64Audio, "base64");
-                  if (!isValidWavAudioBuffer(wavBuffer) && wavBuffer.length >= 64 && (inlineMime.includes("l16") || inlineMime.includes("pcm"))) {
-                    const dataSize = wavBuffer.length;
-                    const header = Buffer.alloc(44);
-                    header.write("RIFF", 0, 4, "ascii");
-                    header.writeUInt32LE(36 + dataSize, 4);
-                    header.write("WAVE", 8, 4, "ascii");
-                    header.write("fmt ", 12, 4, "ascii");
-                    header.writeUInt32LE(16, 16);
-                    header.writeUInt16LE(1, 20);
-                    header.writeUInt16LE(1, 22);
-                    header.writeUInt32LE(24000, 24);
-                    header.writeUInt32LE(48000, 28);
-                    header.writeUInt16LE(2, 32);
-                    header.writeUInt16LE(16, 34);
-                    header.write("data", 36, 4, "ascii");
-                    header.writeUInt32LE(dataSize, 40);
-                    wavBuffer = Buffer.concat([header, wavBuffer]);
-                  }
-                  if (isValidWavAudioBuffer(wavBuffer)) {
-                    modelCongestionCooldown.delete("gemini-3.8-flash-lite-tts");
-                    const entry: CachedTtsEntry = {
-                      buffer: wavBuffer,
-                      contentType: "audio/wav",
-                      engine: "gemini-3.8-flash-lite-tts",
-                    };
-                    if (ttsAudioCache.size >= MAX_TTS_CACHE_ITEMS) {
-                      const oldestKey = ttsAudioCache.keys().next().value;
-                      if (oldestKey) ttsAudioCache.delete(oldestKey);
-                    }
-                    ttsAudioCache.set(cacheKey, entry);
-                    return entry;
-                  }
-                }
-                lastErr = new Error("Empty or invalid Gemini TTS audio payload");
-              } catch (ttsErr: any) {
-                lastErr = ttsErr;
-              }
-              if (geminiAttempt === 0) {
-                await new Promise((r) => setTimeout(r, 250));
-              }
-            }
-            if (lastErr) {
-              lastTtsFailureInfo = {
-                model: "gemini-3.8-flash-lite-tts",
-                message: sanitizeErrorSummary(lastErr),
-                at: new Date().toISOString(),
-              };
-              // 90s 短冷卻窗口，避免單次網路波動導致長達 10 分鐘無法使用備援神經語音
-              markModelCongested("gemini-3.8-flash-lite-tts", 90000);
-            }
-          }
           return null;
         } catch {
           return null;
@@ -750,9 +1213,15 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
     res.setHeader("Content-Type", entry.contentType);
     res.setHeader("Content-Length", String(entry.buffer.length));
     res.setHeader("Accept-Ranges", "bytes");
-    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("Cache-Control", entry.engine === "legacy-tts" ? "no-store" : "public, max-age=86400");
     res.setHeader("X-TTS-Cache", "MISS");
     res.setHeader("X-TTS-Engine", entry.engine);
+    res.setHeader("X-TTS-Voice", entry.engine === "legacy-tts" ? "fallback-legacy" : (entry.voiceName || voiceName));
+    res.setHeader("X-TTS-Baked-Rate", String(entry.bakedRate ?? 1.0));
+    res.setHeader("X-TTS-Tone", tone);
+    res.setHeader("X-TTS-Style", style);
+    res.setHeader("X-TTS-Emotion", entry.emotion || resolvedEmotion);
+    res.setHeader("X-TTS-Pressure", pressure);
     return res.send(entry.buffer);
   } catch {
     return res.status(503).json({ error: "TTS proxy fallback" });
@@ -2267,7 +2736,10 @@ app.post("/api/3day-auto-update", async (req, res) => {
 
 // POST /api/analyze-speech - AI Speech & Taiwanese Phonetic Diagnostics
 app.post("/api/analyze-speech", async (req, res) => {
-  const { targetSentence, userTranscript } = req.body || {};
+  const rawTarget = String(req.body?.targetSentence || "").trim().slice(0, 400);
+  const rawTranscript = String(req.body?.userTranscript || "").trim().slice(0, 600);
+  const targetSentence = sanitizeTextToPublicSafe(rawTarget).text || rawTarget;
+  const userTranscript = sanitizeTextToPublicSafe(rawTranscript).text || rawTranscript;
   const defaultSpeechAnalysis = {
     score: targetSentence && userTranscript ? 92 : 88,
     fluencyScore: 90,
@@ -2327,7 +2799,11 @@ app.post("/api/analyze-speech", async (req, res) => {
 
 // POST /api/error-code-handover - AI Machine Error Code & Emergency Handover Sentence Generator
 app.post("/api/error-code-handover", async (req, res) => {
-  const { errorCode, machineType, issueDescription } = req.body || {};
+  const errorCode = String(req.body?.errorCode || "ALM-01").trim().slice(0, 60);
+  const machineType = String(req.body?.machineType || "Process Chamber").trim().slice(0, 80);
+  const issueDescription = sanitizeTextToPublicSafe(
+    String(req.body?.issueDescription || "機台訊號異常與傳輸停滯").trim().slice(0, 400)
+  ).text || "機台訊號異常與傳輸停滯";
   const defaultHandover = {
     errorCode: errorCode || "ALM-01",
     handoverReport: "I test the sensor. We reset the alarm.",
@@ -2486,13 +2962,14 @@ function buildSmartLocalDecomposition(rawSentence: string) {
 
 // POST /api/decompose-sentence - Instant AI SVO Decomposer & Taiwanese Phonetic Memory
 app.post("/api/decompose-sentence", async (req, res) => {
-  const { sentenceText, fastMode } = req.body || {};
+  const rawSentenceInput = req.body?.sentenceText ?? req.body?.sentence;
+  const { fastMode } = req.body || {};
 
-  if (!sentenceText || typeof sentenceText !== "string" || !sentenceText.trim()) {
+  if (!rawSentenceInput || typeof rawSentenceInput !== "string" || !rawSentenceInput.trim()) {
     return res.status(400).json({ error: "請提供英文句子" });
   }
 
-  const trimmedSentence = sentenceText.trim().slice(0, 500);
+  const trimmedSentence = rawSentenceInput.trim().slice(0, 500);
   const dynamicFallback = buildSmartLocalDecomposition(trimmedSentence);
 
   if (fastMode) {
@@ -2598,6 +3075,184 @@ function splitWordToSyllables(word: string, dictSyllables?: string): string[] {
   }
   return [clean];
 }
+
+function buildLocalWordDecomposeFallback(term: string) {
+  const cleanTerm = sanitizeTextToPublicSafe(term).text.trim() || term.trim();
+  const syllables = splitWordToSyllables(cleanTerm);
+  const elementary_breakdown = syllables.map((part, idx) => ({
+    part,
+    reading: part.toLowerCase(),
+    explanation: idx === 0 ? "第 1 節字首重音區塊" : idx === syllables.length - 1 ? "收尾音節區塊" : `第 ${idx + 1} 節自然連讀音節`,
+  }));
+  return {
+    term: cleanTerm,
+    meaning_zh: `無塵室專業術語「${cleanTerm}」`,
+    kk_phonetic: `/${cleanTerm.toLowerCase()}/`,
+    elementary_breakdown,
+    taiwan_phonetic: `【${syllables.join(" ｜ ")}】`,
+    memory_story: `把「${cleanTerm}」切成 ${syllables.length} 段（${syllables.join(" - ")}），跟著節奏慢慢唸三次，就能輕鬆記住拼法與讀音。`,
+    fab_sentence_en: `We check the ${cleanTerm.toLowerCase()} status.`,
+    fab_sentence_zh: `我們檢查 ${cleanTerm} 的狀態。`,
+    fab_sentence_svo: {
+      subject: "We (我們)",
+      action: "check (檢查)",
+      object: `the ${cleanTerm.toLowerCase()} status (${cleanTerm}狀態)`,
+    },
+    fab_sentence_phonetic: `【威 ｜ 卻克 ｜ 德 ｜ ${syllables.join(" ｜ ")} ｜ 史戴特斯】`,
+    source: "local-fallback",
+  };
+}
+
+const wordDecomposeCache = new Map<string, any>();
+const MAX_WORD_DECOMPOSE_CACHE = 300;
+
+app.post("/api/decompose-word", async (req, res) => {
+  const rawTerm = req.body?.term ?? req.body?.word;
+  if (!rawTerm || typeof rawTerm !== "string" || !rawTerm.trim()) {
+    return res.status(400).json({ error: "請輸入要拆解的專業術語或英文單字" });
+  }
+
+  const cleanInput = sanitizeTextToPublicSafe(rawTerm.trim().slice(0, 120)).text.trim() || rawTerm.trim().slice(0, 120);
+  const cacheKey = cleanInput.toLowerCase();
+  if (wordDecomposeCache.has(cacheKey)) {
+    const cached = wordDecomposeCache.get(cacheKey);
+    wordDecomposeCache.delete(cacheKey);
+    wordDecomposeCache.set(cacheKey, cached);
+    return res.json({ ...cached, cached: true });
+  }
+
+  const localFallback = buildLocalWordDecomposeFallback(cleanInput);
+
+  try {
+    const ai = getGenAIClient();
+    if (!ai || areAllModelsCoolingDown(["gemini-4-hydrogen", "gemini-3.1-flash-lite"])) {
+      return res.json(localFallback);
+    }
+
+    const promptText = `你是專精半導體無塵室英文的「國小拆解法 ✕ 台味諧音」教練。
+請針對輸入術語進行簡潔精準的拆解，輸出 JSON：
+輸入術語："${cleanInput}"
+規則：遵守公開資訊原則（不提及特定企業、廠商或機型編號）。
+1. term: 標準英文單字或術語（若為中文請轉對應半導體英文）
+2. meaning_zh: 白話台灣晶圓廠繁體中文釋義
+3. kk_phonetic: 標準 KK 音標（/.../）
+4. elementary_breakdown: 2~4 項國小音節/字根拆解陣列（part, reading, explanation）
+5. taiwan_phonetic: 【】與｜分隔的台味諧音（例 【立 ｜ 殺 ｜ 刮 ｜ 飛】）
+6. memory_story: 1~2 句無塵室畫面台味諧音記憶法
+7. fab_sentence_en: 4~7 字含該 term 的晶圓廠情境短句
+8. fab_sentence_zh: 繁體中文翻譯
+9. fab_sentence_svo: { subject, action, object }
+10. fab_sentence_phonetic: 該短句【台味諧音】`;
+
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        contents: promptText,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              term: { type: Type.STRING },
+              meaning_zh: { type: Type.STRING },
+              kk_phonetic: { type: Type.STRING },
+              elementary_breakdown: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    part: { type: Type.STRING },
+                    reading: { type: Type.STRING },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ["part", "reading", "explanation"],
+                },
+              },
+              taiwan_phonetic: { type: Type.STRING },
+              memory_story: { type: Type.STRING },
+              fab_sentence_en: { type: Type.STRING },
+              fab_sentence_zh: { type: Type.STRING },
+              fab_sentence_svo: {
+                type: Type.OBJECT,
+                properties: {
+                  subject: { type: Type.STRING },
+                  action: { type: Type.STRING },
+                  object: { type: Type.STRING },
+                },
+                required: ["subject", "action", "object"],
+              },
+              fab_sentence_phonetic: { type: Type.STRING },
+            },
+            required: [
+              "term",
+              "meaning_zh",
+              "kk_phonetic",
+              "elementary_breakdown",
+              "taiwan_phonetic",
+              "memory_story",
+              "fab_sentence_en",
+              "fab_sentence_zh",
+              "fab_sentence_svo",
+              "fab_sentence_phonetic",
+            ],
+          },
+        },
+      },
+      "gemini-4-hydrogen",
+      ["gemini-3.1-flash-lite"],
+      { primaryTimeoutMs: 9000, fallbackTimeoutMs: 10000 }
+    );
+
+    const parsed = safeParseJson<any>(response.text, {});
+    const safeText = (val: unknown, fb: string) =>
+      typeof val === "string" && val.trim()
+        ? sanitizeTextToPublicSafe(val.trim()).text || val.trim()
+        : fb;
+
+    const rawBreakdown = Array.isArray(parsed.elementary_breakdown)
+      ? parsed.elementary_breakdown
+          .filter((b: any) => b && typeof b.part === "string" && b.part.trim())
+          .slice(0, 5)
+          .map((b: any) => ({
+            part: safeText(b.part, ""),
+            reading: safeText(b.reading, b.part),
+            explanation: safeText(b.explanation, "拆解音節"),
+          }))
+      : localFallback.elementary_breakdown;
+
+    const safeSvo = {
+      subject: safeText(parsed?.fab_sentence_svo?.subject, localFallback.fab_sentence_svo.subject),
+      action: safeText(parsed?.fab_sentence_svo?.action, localFallback.fab_sentence_svo.action),
+      object: safeText(parsed?.fab_sentence_svo?.object, localFallback.fab_sentence_svo.object),
+    };
+
+    const resultPayload = {
+      term: safeText(parsed.term, localFallback.term),
+      meaning_zh: safeText(parsed.meaning_zh, localFallback.meaning_zh),
+      kk_phonetic: safeText(parsed.kk_phonetic, localFallback.kk_phonetic),
+      elementary_breakdown:
+        rawBreakdown.length > 0 ? rawBreakdown : localFallback.elementary_breakdown,
+      taiwan_phonetic: safeText(parsed.taiwan_phonetic, localFallback.taiwan_phonetic),
+      memory_story: safeText(parsed.memory_story, localFallback.memory_story),
+      fab_sentence_en: safeText(parsed.fab_sentence_en, localFallback.fab_sentence_en),
+      fab_sentence_zh: safeText(parsed.fab_sentence_zh, localFallback.fab_sentence_zh),
+      fab_sentence_svo: safeSvo,
+      fab_sentence_phonetic: safeText(parsed.fab_sentence_phonetic, localFallback.fab_sentence_phonetic),
+      source: "gemini",
+    };
+
+    if (wordDecomposeCache.size >= MAX_WORD_DECOMPOSE_CACHE) {
+      const oldest = wordDecomposeCache.keys().next().value;
+      if (oldest) wordDecomposeCache.delete(oldest);
+    }
+    wordDecomposeCache.set(cacheKey, resultPayload);
+    return res.json(resultPayload);
+  } catch (err: any) {
+    console.info("[Decompose-Word] Using local syllable breakdown fallback.");
+    return res.json(localFallback);
+  }
+});
 
 // Smart Grapheme-to-Taiwan-Phonetic & Zhuyin inference for any English syllable
 const SYLLABLE_PHONETIC_MAP: Record<string, { homophone: string; zhuyin: string }> = {
@@ -3023,27 +3678,53 @@ app.post("/api/import-media-english", async (req, res) => {
       });
     }
 
+    const ALLOWED_IMPORT_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"]);
+    const MAX_IMPORT_IMAGE_BASE64_CHARS = 11_000_000; // ~8MB binary cap per image
+    const normalizeImportImageMime = (rawMime: unknown): string | null => {
+      const normalized = String(rawMime || "image/png").trim().toLowerCase().split(";")[0];
+      if (!ALLOWED_IMPORT_IMAGE_MIMES.has(normalized)) return null;
+      return normalized === "image/jpg" ? "image/jpeg" : normalized;
+    };
+
     const parts: any[] = [];
     if (hasBatchImages) {
       for (const img of images.slice(0, 4)) {
         if (img?.data && typeof img.data === "string") {
-          const cleanBase64 = img.data.replace(/^data:[^;]+;base64,/, "");
-          parts.push({
-            inlineData: {
-              mimeType: img.mimeType || "image/png",
-              data: cleanBase64,
-            },
-          });
+          const safeMime = normalizeImportImageMime(img.mimeType);
+          if (!safeMime) {
+            return res.status(400).json({ error: "僅支援 PNG、JPEG、WebP 或 GIF 格式的圖片檔案。" });
+          }
+          const cleanBase64 = img.data.replace(/^data:[^;]+;base64,/, "").trim();
+          if (cleanBase64.length > MAX_IMPORT_IMAGE_BASE64_CHARS) {
+            return res.status(413).json({ error: "單張圖片檔案過大，請壓縮至 8MB 以下再上傳。" });
+          }
+          if (cleanBase64.length > 0) {
+            parts.push({
+              inlineData: {
+                mimeType: safeMime,
+                data: cleanBase64,
+              },
+            });
+          }
         }
       }
     } else if (imageBase64 && typeof imageBase64 === "string") {
-      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, "");
-      parts.push({
-        inlineData: {
-          mimeType: mimeType || "image/png",
-          data: cleanBase64,
-        },
-      });
+      const safeMime = normalizeImportImageMime(mimeType);
+      if (!safeMime) {
+        return res.status(400).json({ error: "僅支援 PNG、JPEG、WebP 或 GIF 格式的圖片檔案。" });
+      }
+      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, "").trim();
+      if (cleanBase64.length > MAX_IMPORT_IMAGE_BASE64_CHARS) {
+        return res.status(413).json({ error: "上傳圖片過大，請壓縮至 8MB 以下再試。" });
+      }
+      if (cleanBase64.length > 0) {
+        parts.push({
+          inlineData: {
+            mimeType: safeMime,
+            data: cleanBase64,
+          },
+        });
+      }
     }
 
     const promptText = `你是一位專精於「英文單音自然發音拆解」與「半導體工程通用實務英文」的導師。
@@ -3294,10 +3975,11 @@ app.post("/api/stress-test", async (req, res) => {
       },
     });
   } catch (err: any) {
+    console.error("[System Stress Test] Unexpected error:", sanitizeErrorSummary(err));
     fabDatabase.deleteUserProfile(probeUserId);
     return res.status(500).json({
       success: false,
-      error: err?.message || "Stress test encountered an unexpected error",
+      error: "系統壓力測試執行異常，請稍後再試。",
     });
   }
 });
@@ -3333,9 +4015,17 @@ function writeServerPresetOverrides(overrides: Record<string, any>): void {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  const tmpPath = `${PRESET_OVERRIDES_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(overrides, null, 2), "utf-8");
-  fs.renameSync(tmpPath, PRESET_OVERRIDES_FILE);
+  const nonce = crypto.randomBytes(4).toString("hex");
+  const tmpPath = `${PRESET_OVERRIDES_FILE}.${process.pid}.${Date.now()}_${nonce}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(overrides, null, 2), "utf-8");
+    fs.renameSync(tmpPath, PRESET_OVERRIDES_FILE);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    throw err;
+  }
 }
 
 app.get("/api/preset-lessons/overrides", (_req, res) => {
@@ -3343,7 +4033,8 @@ app.get("/api/preset-lessons/overrides", (_req, res) => {
     const overrides = readServerPresetOverrides();
     return res.json({ success: true, overrides, count: Object.keys(overrides).length });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: sanitizeErrorSummary(err) });
+    console.error("[Preset Overrides] Read failed:", sanitizeErrorSummary(err));
+    return res.status(500).json({ success: false, error: "讀取教材覆寫設定失敗，請稍後再試。" });
   }
 });
 
@@ -3396,7 +4087,8 @@ app.post("/api/preset-lessons/batch-update", (req, res) => {
       overrides: current,
     });
   } catch (err: any) {
-    return res.status(500).json({ success: false, error: sanitizeErrorSummary(err) });
+    console.error("[Preset Overrides] Batch update failed:", sanitizeErrorSummary(err));
+    return res.status(500).json({ success: false, error: "批量更新教材失敗，請稍後再試。" });
   }
 });
 
@@ -3558,7 +4250,13 @@ ${JSON.stringify(batch, null, 2)}
 
 // POST /api/chat - AI Tutor Chat / Roleplay / Grammar Q&A
 app.post("/api/chat", async (req, res) => {
-  const { messages, userQuestion } = req.body || {};
+  const { messages, userQuestion, message } = req.body || {};
+  const resolvedQuestion = userQuestion ?? message;
+  const trimmedQuestion = typeof resolvedQuestion === "string" ? resolvedQuestion.trim() : "";
+  const hasHistory = Array.isArray(messages) && messages.some((m: any) => typeof m?.content === "string" && m.content.trim().length > 0);
+  if (!trimmedQuestion && !hasHistory) {
+    return res.status(400).json({ error: "請輸入想詢問的英文問題" });
+  }
   const defaultReply = "我是 FSE 晶圓級英文導師！記住無塵室核心法則：先抓『主角 (S)』加『動作 (V)』，例如「We replace the valve.（我們更換閥門）」，溝通迅速又精準！";
 
   try {
@@ -3583,15 +4281,21 @@ app.post("/api/chat", async (req, res) => {
     const chatMessages = recentMessages
       .map((m: any) => `${m?.role === 'user' ? 'User' : 'Tutor'}: ${String(m?.content || '').slice(0, 1500)}`)
       .join('\n');
-    const safeQuestion = String(userQuestion || '請介紹一下 FSE 無塵室最常見的三句實用英文！').slice(0, 2000);
+    const safeQuestion = String(resolvedQuestion || '請介紹一下 FSE 無塵室最常見的三句實用英文！').slice(0, 2000);
     const prompt = `${chatMessages}\nUser: ${safeQuestion}\nTutor:`;
 
-    const response = await generateContentWithRetry(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction
-      }
-    });
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        contents: prompt,
+        config: {
+          systemInstruction
+        }
+      },
+      "gemini-4-hydrogen",
+      ["gemini-3.1-flash-lite"],
+      { primaryTimeoutMs: 12000, fallbackTimeoutMs: 12000 }
+    );
 
     const safeReply = sanitizeTextToPublicSafe(response.text || defaultReply).text;
     res.json({ reply: safeReply });
@@ -3603,7 +4307,8 @@ app.post("/api/chat", async (req, res) => {
 
 // POST /api/chat-stream - Real-Time SSE Streaming AI Tutor Coach
 app.post("/api/chat-stream", async (req, res) => {
-  const { messages, userQuestion } = req.body || {};
+  const { messages, userQuestion, message } = req.body || {};
+  const resolvedQuestion = userQuestion ?? message;
   const defaultReply = "我是 FSE 晶圓級英文導師！記住無塵室核心法則：先抓『主角 (S)』加『動作 (V)』，例如「We replace the valve.（我們更換閥門）」，溝通迅速又精準！";
 
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -3642,7 +4347,7 @@ app.post("/api/chat-stream", async (req, res) => {
     const chatMessages = recentMessages
       .map((m: any) => `${m?.role === "user" ? "User" : "Tutor"}: ${String(m?.content || "").slice(0, 1500)}`)
       .join("\n");
-    const safeQuestion = String(userQuestion || "請介紹一下 FSE 無塵室最常見的三句實用英文！").slice(0, 2000);
+    const safeQuestion = String(resolvedQuestion || "請介紹一下 FSE 無塵室最常見的三句實用英文！").slice(0, 2000);
     const prompt = `${chatMessages}\nUser: ${safeQuestion}\nTutor:`;
 
     const allCandidates = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
@@ -3674,9 +4379,15 @@ app.post("/api/chat-stream", async (req, res) => {
           `GeminiStream:${model}`
         );
 
-        for await (const chunk of stream) {
-          if (clientDisconnected) break;
-          const piece = chunk?.text;
+        const iterator = stream[Symbol.asyncIterator]();
+        while (!clientDisconnected) {
+          const nextResult = await withTimeout(
+            iterator.next(),
+            12000,
+            `GeminiStreamChunk:${model}`
+          );
+          if (nextResult.done) break;
+          const piece = nextResult.value?.text;
           if (piece) {
             fullText += piece;
             sendEvent({ delta: piece });
@@ -3738,16 +4449,12 @@ app.post("/api/chat-stream", async (req, res) => {
   }
 });
 
-// Global Express Error-Handling Middleware
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error(`[Server Protected Error] ${req.method} ${req.url}:`, sanitizeErrorSummary(err));
-  if (res.headersSent) {
-    return next(err);
-  }
-  res.status(500).json({
-    error: "Internal Server Protected Error",
-    message: "An unexpected error occurred; system handled gracefully.",
-    timestamp: new Date().toISOString()
+// Explicit 404 JSON catch-all for unknown /api/* endpoints (prevents falling through to SPA HTML)
+app.all("/api/*", (req, res) => {
+  res.status(404).json({
+    success: false,
+    error: "API endpoint not found",
+    path: req.path,
   });
 });
 
@@ -3852,6 +4559,19 @@ async function startServer() {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
+
+  // Global Express Error-Handling Middleware (registered last so it catches both API and Vite/static errors)
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    console.error(`[Server Protected Error] ${req.method} ${req.url}:`, sanitizeErrorSummary(err));
+    if (res.headersSent) {
+      return next(err);
+    }
+    res.status(500).json({
+      error: "Internal Server Protected Error",
+      message: "An unexpected error occurred; system handled gracefully.",
+      timestamp: new Date().toISOString()
+    });
+  });
 
   activeHttpServer = app.listen(PORT, "0.0.0.0", () => {
     console.log(`[FSE English Tutor] Server listening on http://0.0.0.0:${PORT}`);

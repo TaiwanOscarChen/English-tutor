@@ -6,8 +6,110 @@ import { speakEnglish } from '../utils/speech';
 import { prefetchAdjacentLessons } from '../utils/speechPrefetcher';
 import { playClickSound, playSuccessChime } from '../utils/audioEffects';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
+import { motion, AnimatePresence } from 'motion/react';
 
 import confetti from 'canvas-confetti';
+
+type SvoRoleKey = 'subject' | 'action' | 'bridge' | 'object';
+
+const SVO_ROLE_STYLES: Record<
+  SvoRoleKey,
+  {
+    code: string;
+    shortTitle: string;
+    fullTitle: string;
+    beam: string;
+    badge: string;
+    poolTile: string;
+    placedTile: string;
+    placedBadge: string;
+    slotActive: string;
+    slotIdle: string;
+    slotLabel: string;
+    slotEmptyBox: string;
+    filledChip: string;
+    rippleRing: string;
+  }
+> = {
+  subject: {
+    code: 'S',
+    shortTitle: '主角',
+    fullTitle: '1. 主角 (Subject)',
+    beam: 'bg-cyan-400',
+    badge: 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/45',
+    poolTile:
+      'bg-slate-900/95 hover:bg-cyan-950/60 text-slate-100 border-cyan-500/40 hover:border-cyan-300 shadow-cyan-950/40',
+    placedTile:
+      'bg-cyan-400 text-slate-950 border-cyan-200 shadow-lg shadow-cyan-500/35',
+    placedBadge: 'bg-slate-950/20 text-slate-950',
+    slotActive:
+      'border-cyan-400 bg-cyan-950/35 ring-2 ring-cyan-400/35 shadow-lg shadow-cyan-500/20',
+    slotIdle: 'border-slate-800 bg-slate-950 hover:border-cyan-500/45',
+    slotLabel: 'text-cyan-300',
+    slotEmptyBox: 'border-cyan-400/70 text-cyan-200 bg-cyan-950/40',
+    filledChip: 'bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-500/30',
+    rippleRing: 'border-cyan-300',
+  },
+  action: {
+    code: 'V',
+    shortTitle: '動作',
+    fullTitle: '2. 動作 (Verb)',
+    beam: 'bg-rose-400',
+    badge: 'bg-rose-500/20 text-rose-200 border border-rose-400/45',
+    poolTile:
+      'bg-slate-900/95 hover:bg-rose-950/60 text-slate-100 border-rose-500/40 hover:border-rose-300 shadow-rose-950/40',
+    placedTile:
+      'bg-rose-400 text-slate-950 border-rose-200 shadow-lg shadow-rose-500/35',
+    placedBadge: 'bg-slate-950/20 text-slate-950',
+    slotActive:
+      'border-rose-400 bg-rose-950/35 ring-2 ring-rose-400/35 shadow-lg shadow-rose-500/20',
+    slotIdle: 'border-slate-800 bg-slate-950 hover:border-rose-500/45',
+    slotLabel: 'text-rose-300',
+    slotEmptyBox: 'border-rose-400/70 text-rose-200 bg-rose-950/40',
+    filledChip: 'bg-rose-400 text-slate-950 shadow-lg shadow-rose-500/30',
+    rippleRing: 'border-rose-300',
+  },
+  bridge: {
+    code: 'B',
+    shortTitle: '橋樑',
+    fullTitle: '3. 橋樑 (Bridge)',
+    beam: 'bg-indigo-400',
+    badge: 'bg-indigo-500/20 text-indigo-200 border border-indigo-400/45',
+    poolTile:
+      'bg-slate-900/95 hover:bg-indigo-950/60 text-slate-100 border-indigo-500/40 hover:border-indigo-300 shadow-indigo-950/40',
+    placedTile:
+      'bg-indigo-400 text-slate-950 border-indigo-200 shadow-lg shadow-indigo-500/35',
+    placedBadge: 'bg-slate-950/20 text-slate-950',
+    slotActive:
+      'border-indigo-400 bg-indigo-950/35 ring-2 ring-indigo-400/35 shadow-lg shadow-indigo-500/20',
+    slotIdle: 'border-slate-800 bg-slate-950 hover:border-indigo-500/45',
+    slotLabel: 'text-indigo-300',
+    slotEmptyBox: 'border-indigo-400/70 text-indigo-200 bg-indigo-950/40',
+    filledChip: 'bg-indigo-400 text-slate-950 shadow-lg shadow-indigo-500/30',
+    rippleRing: 'border-indigo-300',
+  },
+  object: {
+    code: 'O',
+    shortTitle: '東西',
+    fullTitle: '4. 東西 (Object)',
+    beam: 'bg-emerald-400',
+    badge: 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/45',
+    poolTile:
+      'bg-slate-900/95 hover:bg-emerald-950/60 text-slate-100 border-emerald-500/40 hover:border-emerald-300 shadow-emerald-950/40',
+    placedTile:
+      'bg-emerald-400 text-slate-950 border-emerald-200 shadow-lg shadow-emerald-500/35',
+    placedBadge: 'bg-slate-950/20 text-slate-950',
+    slotActive:
+      'border-emerald-400 bg-emerald-950/35 ring-2 ring-emerald-400/35 shadow-lg shadow-emerald-500/20',
+    slotIdle: 'border-slate-800 bg-slate-950 hover:border-emerald-500/45',
+    slotLabel: 'text-emerald-300',
+    slotEmptyBox: 'border-emerald-400/70 text-emerald-200 bg-emerald-950/40',
+    filledChip: 'bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/30',
+    rippleRing: 'border-emerald-300',
+  },
+};
+
+const SVO_ROLE_ORDER: SvoRoleKey[] = ['subject', 'action', 'bridge', 'object'];
 
 const cleanSvoTileText = (raw: string | undefined): string => {
   if (!raw) return '';
@@ -60,6 +162,9 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [wrongAttemptHint, setWrongAttemptHint] = useState<string | null>(null);
   const [activeTargetSlot, setActiveTargetSlot] = useState<'subject' | 'action' | 'bridge' | 'object'>('subject');
+  const [shakeCount, setShakeCount] = useState(0);
+  const [lastFilledSlot, setLastFilledSlot] = useState<SvoRoleKey | null>(null);
+  const [slotPulseCount, setSlotPulseCount] = useState(0);
 
   const lastStepTimestampRef = useRef<number>(Date.now());
   const autoAdvanceTimerRef = useRef<number | null>(null);
@@ -186,6 +291,7 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
             wrongPos = 4;
           }
 
+          setShakeCount((c) => c + 1);
           setWrongAttemptHint(
             `第 ${wrongPos} 格應放「${SLOT_LABELS[wrongType]}」，請點擊錯誤積木退回，或按「重置」重新依 S → V → Bridge → O 組裝。`
           );
@@ -209,6 +315,8 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
 
     if (tile.type === targetType) {
       setWrongAttemptHint(null);
+      setLastFilledSlot(targetType);
+      setSlotPulseCount((c) => c + 1);
       setSlots((prev) => {
         const updated = { ...prev, [targetType]: tile };
         const order: Array<'subject' | 'action' | 'bridge' | 'object'> = ['subject', 'action', 'bridge', 'object'];
@@ -224,6 +332,7 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
       });
       setAvailableTiles((prev) => prev.filter((t) => t.id !== tile.id));
     } else {
+      setShakeCount((c) => c + 1);
       setWrongAttemptHint(
         `「${tile.text}」屬於 ${SLOT_LABELS[tile.type]}，目前鎖定的目標槽位是「${SLOT_LABELS[targetType]}」。可點擊上方任一空槽位切換目標！`
       );
@@ -436,10 +545,39 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
       {/* Mode 1: Sequential Assembly */}
       {gameMode === 'assembly' && (
         <div className="space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-slate-400">
-              <span className="tabular-nums">請依語序點選組裝 (已選 {selectedTiles.length} / 4)</span>
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-bold text-slate-400">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="tabular-nums">語序軌道 ({selectedTiles.length}/4)：</span>
+                {SVO_ROLE_ORDER.map((roleKey, idx) => {
+                  const style = SVO_ROLE_STYLES[roleKey];
+                  const placed = selectedTiles[idx];
+                  const isFilledCorrect = placed && placed.type === roleKey;
+                  const isFilledWrong = placed && placed.type !== roleKey;
+                  const isNextStep = idx === selectedTiles.length && !isSuccess;
+                  return (
+                    <React.Fragment key={roleKey}>
+                      {idx > 0 && <span className="text-slate-600 font-mono text-[10px]">➔</span>}
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-black transition-all ${
+                          isFilledWrong
+                            ? 'bg-rose-500/25 text-rose-200 border border-rose-400/80'
+                            : isFilledCorrect
+                            ? `${style.placedTile} border`
+                            : isNextStep
+                            ? `${style.badge} ring-1 ring-white/25`
+                            : 'bg-slate-900 text-slate-500 border border-slate-800'
+                        }`}
+                      >
+                        <span>{style.code}</span>
+                        <span>{style.shortTitle}</span>
+                      </span>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
               <button
+                type="button"
                 onClick={handleResetRound}
                 className="min-h-[36px] px-2 text-slate-400 hover:text-white flex items-center gap-1 text-xs cursor-pointer font-medium"
               >
@@ -448,65 +586,111 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
               </button>
             </div>
 
-            <div className="min-h-[88px] bg-slate-950/90 border-2 border-dashed border-indigo-500/50 rounded-2xl p-4 flex flex-wrap items-center gap-3 justify-center shadow-inner">
+            <motion.div
+              key={`assembly-tray-${shakeCount}`}
+              animate={shakeCount > 0 && wrongAttemptHint ? { x: [0, -8, 8, -5, 5, 0] } : { x: 0 }}
+              transition={{ duration: 0.32, ease: 'easeOut' }}
+              className={`min-h-[96px] bg-slate-950/90 border-2 border-dashed rounded-2xl p-4 flex flex-wrap items-center gap-3 justify-center shadow-inner transition-colors ${
+                isSuccess
+                  ? 'border-emerald-400/80 bg-emerald-950/20'
+                  : wrongAttemptHint
+                  ? 'border-rose-400/75 bg-rose-950/15'
+                  : 'border-indigo-500/50'
+              }`}
+            >
               {selectedTiles.length === 0 ? (
                 <span className="text-xs text-slate-500 font-medium italic">
-                  請從下方點擊零件放入這裡...
+                  請依 S 主角 ➔ V 動作 ➔ B 橋樑 ➔ O 東西，從下方點擊零件飛入組裝...
                 </span>
               ) : (
-                selectedTiles.map((tile, idx) => {
-                  const expectedOrder = ['subject', 'action', 'bridge', 'object'];
-                  const isPosMismatch = selectedTiles.length === 4 && !isSuccess && tile.type !== expectedOrder[idx];
-                  return (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      onClick={() => handleRemoveTile(tile)}
-                      className={`min-h-[44px] px-4 py-2 rounded-2xl font-black text-base font-mono shadow-lg active:scale-95 transition-colors flex items-center gap-2 cursor-pointer border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                        isPosMismatch
-                          ? 'bg-rose-500/20 text-rose-200 border-rose-400'
-                          : 'bg-yellow-400 text-indigo-950 border-yellow-300'
-                      }`}
-                      title="點擊收回此零件"
-                    >
-                      <span>{tile.text}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded font-black ${
-                        isPosMismatch ? 'bg-rose-950 text-rose-200' : 'bg-indigo-950/20 text-indigo-950'
-                      }`}>
-                        {tile.label}
-                      </span>
-                    </button>
-                  );
-                })
+                <AnimatePresence mode="popLayout">
+                  {selectedTiles.map((tile, idx) => {
+                    const expectedOrder: SvoRoleKey[] = ['subject', 'action', 'bridge', 'object'];
+                    const isPosMismatch = selectedTiles.length === 4 && !isSuccess && tile.type !== expectedOrder[idx];
+                    const style = SVO_ROLE_STYLES[tile.type];
+                    return (
+                      <motion.button
+                        key={tile.id}
+                        layout
+                        type="button"
+                        initial={{ opacity: 0, scale: 0.82, y: 12 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.82, y: 8 }}
+                        whileHover={{ y: -2, scale: 1.03 }}
+                        whileTap={{ scale: 0.94 }}
+                        transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                        onClick={() => handleRemoveTile(tile)}
+                        className={`relative overflow-hidden min-h-[46px] px-4 py-2 rounded-2xl font-black text-base font-mono flex items-center gap-2 cursor-pointer border-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                          isPosMismatch
+                            ? 'bg-rose-500/20 text-rose-100 border-rose-400 shadow-lg shadow-rose-500/25'
+                            : style.placedTile
+                        }`}
+                        title="點擊收回此零件"
+                      >
+                        <span
+                          className={`text-[10px] w-5 h-5 rounded-md font-black inline-flex items-center justify-center shrink-0 ${
+                            isPosMismatch ? 'bg-rose-500 text-slate-950' : style.placedBadge
+                          }`}
+                        >
+                          {style.code}
+                        </span>
+                        <span>{tile.text}</span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-black ${
+                            isPosMismatch ? 'bg-rose-950 text-rose-200' : style.placedBadge
+                          }`}
+                        >
+                          {style.shortTitle}
+                        </span>
+                      </motion.button>
+                    );
+                  })}
+                </AnimatePresence>
               )}
-            </div>
+            </motion.div>
           </div>
 
           {/* Available Tiles Pool */}
           <div className="space-y-2">
             <span className="text-xs font-bold text-slate-400">
-              待組裝英文零件庫 (點擊組裝)
+              待組裝英文零件庫 (點擊組裝，零件依詞性自動顯色)
             </span>
-            <div className="flex flex-wrap items-center justify-center gap-3 p-5 bg-slate-950/60 border-2 border-slate-800/80 rounded-2xl shadow-inner">
+            <div className="flex flex-wrap items-center justify-center gap-3 p-5 bg-slate-950/60 border-2 border-slate-800/80 rounded-2xl shadow-inner min-h-[88px]">
               {availableTiles.length === 0 && !isSuccess && selectedTiles.length === 4 && (
                 <div className="text-xs text-amber-300 font-extrabold">
                   可點擊上方紅框零件退回微調，或按「一鍵重排」重新組裝！
                 </div>
               )}
 
-              {availableTiles.map((tile) => (
-                <button
-                  key={tile.id}
-                  type="button"
-                  onClick={() => handleTileClick(tile)}
-                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-indigo-900/80 text-slate-100 font-black text-base font-mono border-2 border-slate-700/80 hover:border-cyan-400 shadow-md active:scale-95 transition-colors flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                >
-                  <span>{tile.text}</span>
-                  <span className="text-[10px] bg-slate-900 text-indigo-200 px-1.5 py-0.5 rounded font-bold">
-                    {tile.label}
-                  </span>
-                </button>
-              ))}
+              <AnimatePresence mode="popLayout">
+                {availableTiles.map((tile) => {
+                  const style = SVO_ROLE_STYLES[tile.type];
+                  return (
+                    <motion.button
+                      key={tile.id}
+                      layout
+                      type="button"
+                      initial={{ opacity: 0, scale: 0.86, y: -8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.82, y: -10 }}
+                      whileHover={{ y: -3, scale: 1.04 }}
+                      whileTap={{ scale: 0.94 }}
+                      transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                      onClick={() => handleTileClick(tile)}
+                      className={`relative overflow-hidden min-h-[46px] px-4 py-2.5 rounded-2xl font-black text-base font-mono border-2 shadow-md flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${style.poolTile}`}
+                    >
+                      <span className={`absolute top-0 left-0 right-0 h-1 ${style.beam} opacity-75`} />
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-black ${style.badge}`}>
+                        {style.code}
+                      </span>
+                      <span>{tile.text}</span>
+                      <span className="text-[10px] bg-slate-950/80 text-slate-300 px-1.5 py-0.5 rounded font-bold">
+                        {style.shortTitle}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </AnimatePresence>
             </div>
           </div>
         </div>
@@ -518,6 +702,7 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
           <div className="flex items-center justify-between text-xs font-bold text-slate-400">
             <span>先點選目標槽位（或依序填滿），再從下方點選正確詞性放入：</span>
             <button
+              type="button"
               onClick={handleResetRound}
               className="min-h-[36px] px-2 text-slate-400 hover:text-white flex items-center gap-1 text-xs cursor-pointer font-medium"
             >
@@ -527,48 +712,84 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {(
-              [
-                { key: 'subject', title: '1. 主角 (Subject)', tone: 'text-cyan-400' },
-                { key: 'action', title: '2. 動作 (Verb)', tone: 'text-emerald-400' },
-                { key: 'bridge', title: '3. 橋樑 (Bridge)', tone: 'text-purple-400' },
-                { key: 'object', title: '4. 東西 (Object)', tone: 'text-amber-400' }
-              ] as const
-            ).map((slotMeta) => {
-              const filled = slots[slotMeta.key];
-              const isSelectedTarget = !filled && activeTargetSlot === slotMeta.key;
+            {SVO_ROLE_ORDER.map((slotKey) => {
+              const style = SVO_ROLE_STYLES[slotKey];
+              const filled = slots[slotKey];
+              const isSelectedTarget = !filled && activeTargetSlot === slotKey;
+              const shouldShake = Boolean(wrongAttemptHint && isSelectedTarget);
+              const showRipple = Boolean(filled && lastFilledSlot === slotKey && slotPulseCount > 0);
               return (
-                <button
-                  key={slotMeta.key}
+                <motion.button
+                  key={`${slotKey}-${shouldShake ? shakeCount : 0}`}
+                  layout
                   type="button"
+                  animate={shouldShake ? { x: [0, -7, 7, -4, 4, 0] } : { x: 0 }}
+                  whileHover={!filled ? { y: -2, scale: 1.02 } : undefined}
+                  whileTap={!filled ? { scale: 0.97 } : undefined}
+                  transition={{ type: 'spring', stiffness: 450, damping: 28 }}
                   onClick={() => {
                     if (!filled) {
                       playClickSound();
-                      setActiveTargetSlot(slotMeta.key);
+                      setActiveTargetSlot(slotKey);
                       setWrongAttemptHint(null);
                     }
                   }}
-                  className={`bg-slate-950 border-2 rounded-2xl p-3.5 text-center space-y-2 min-h-[110px] flex flex-col justify-between transition-all cursor-pointer ${
-                    isSelectedTarget
-                      ? 'border-cyan-400 ring-2 ring-cyan-400/20'
-                      : 'border-slate-800 hover:border-slate-700'
+                  className={`relative overflow-hidden border-2 rounded-2xl p-3.5 text-center space-y-2 min-h-[116px] flex flex-col justify-between transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    filled
+                      ? `${style.slotActive}`
+                      : isSelectedTarget
+                      ? style.slotActive
+                      : style.slotIdle
                   }`}
                 >
-                  <span className={`text-[11px] font-black ${slotMeta.tone}`}>{slotMeta.title}</span>
+                  {/* Top Semantic Energy Beam */}
+                  <motion.span
+                    aria-hidden="true"
+                    className={`absolute top-0 left-0 right-0 h-1 origin-left ${style.beam}`}
+                    animate={{
+                      scaleX: filled || isSelectedTarget ? 1 : 0.25,
+                      opacity: filled || isSelectedTarget ? 1 : 0.45,
+                    }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                  />
+
+                  {/* Expanding Click/Snap Ripple Ring when filled */}
+                  {showRipple && (
+                    <motion.span
+                      key={`slot-ripple-${slotKey}-${slotPulseCount}`}
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute inset-0 rounded-2xl border-2 ${style.rippleRing}`}
+                      initial={{ opacity: 0.85, scale: 0.94 }}
+                      animate={{ opacity: 0, scale: 1.12 }}
+                      transition={{ duration: 0.48, ease: 'easeOut' }}
+                    />
+                  )}
+
+                  <span className={`text-[11px] font-black font-mono ${style.slotLabel}`}>
+                    {style.fullTitle}
+                  </span>
+
                   {filled ? (
-                    <div className="py-2 px-3 rounded-xl bg-yellow-400 text-indigo-950 font-black text-sm font-mono shadow-md animate-fade-in">
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.8, y: 8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      transition={{ type: 'spring', stiffness: 480, damping: 24 }}
+                      className={`py-2 px-3 rounded-xl font-black text-sm font-mono ${style.filledChip}`}
+                    >
                       {filled.text}
-                    </div>
+                    </motion.div>
                   ) : (
-                    <div className={`py-3 rounded-xl border-2 border-dashed text-xs font-bold ${
-                      isSelectedTarget
-                        ? 'border-cyan-400/70 text-cyan-300 bg-cyan-950/30'
-                        : 'border-slate-800 text-slate-500'
-                    }`}>
-                      {isSelectedTarget ? '目標槽位 ▾' : '點擊選此槽位'}
+                    <div
+                      className={`py-3 rounded-xl border-2 border-dashed text-xs font-bold transition-colors ${
+                        isSelectedTarget
+                          ? style.slotEmptyBox
+                          : 'border-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {isSelectedTarget ? '鎖定目標槽位 ▾' : '點擊選此槽位'}
                     </div>
                   )}
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -576,23 +797,36 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
           {/* Available Tiles Pool */}
           <div className="space-y-2">
             <span className="text-xs font-bold text-slate-400">
-              請將對應詞性零件放入「<span className="text-cyan-300">{SLOT_LABELS[activeTargetSlot]}</span>」：
+              請將對應詞性零件放入「
+              <span className={SVO_ROLE_STYLES[activeTargetSlot].slotLabel}>
+                {SLOT_LABELS[activeTargetSlot]}
+              </span>
+              」：
             </span>
-            <div className="flex flex-wrap items-center justify-center gap-3 p-4 bg-slate-950/60 border-2 border-slate-800 rounded-2xl">
+            <div className="flex flex-wrap items-center justify-center gap-3 p-4 bg-slate-950/60 border-2 border-slate-800 rounded-2xl min-h-[82px]">
               {availableTiles.length === 0 && !isSuccess && (
                 <div className="text-xs text-slate-400">全部零件已放入槽位</div>
               )}
 
-              {availableTiles.map((tile) => (
-                <button
-                  key={tile.id}
-                  type="button"
-                  onClick={() => handleMatchSlot(activeTargetSlot, tile)}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-indigo-900/80 text-white font-black text-sm font-mono border border-slate-700 hover:border-yellow-400 cursor-pointer transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                >
-                  {tile.text}
-                </button>
-              ))}
+              <AnimatePresence mode="popLayout">
+                {availableTiles.map((tile) => (
+                  <motion.button
+                    key={tile.id}
+                    layout
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.86 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.78, y: -12 }}
+                    whileHover={{ y: -3, scale: 1.05 }}
+                    whileTap={{ scale: 0.93 }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                    onClick={() => handleMatchSlot(activeTargetSlot, tile)}
+                    className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-sm font-mono border-2 border-slate-700 hover:border-cyan-400 cursor-pointer shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                  >
+                    {tile.text}
+                  </motion.button>
+                ))}
+              </AnimatePresence>
             </div>
           </div>
         </div>

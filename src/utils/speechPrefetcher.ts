@@ -15,13 +15,17 @@ import {
   findTaiwanChineseVoice,
   getAllAvailableVoices,
   getPreferredSpeechPitch,
+  getPreferredSpeechStyle,
+  getPreferredVoiceTone,
+  resolveEffectiveEmotionForText,
   unlockAudioContext,
   splitTtsChunks,
   fetchAndBufferCloudAudioBlob,
   getAudioBufferStats
 } from './speech';
 import {
-  getCachedAudioSnippet
+  getCachedAudioSnippet,
+  quantizeSpeedBucket
 } from './audioCacheDB';
 import { getLessonAllSentences } from './lessonSentenceHelper';
 import { Lesson } from '../types';
@@ -63,7 +67,11 @@ let prefetchStats = {
  */
 export function getPrefetchKey(text: string, lang: string = 'en-US', rate: number = 0.95, pitch: number = 1.0): string {
   const normText = text.trim().toLowerCase();
-  return `${lang}__${rate.toFixed(2)}__${pitch.toFixed(2)}__${normText}`;
+  const tone = getPreferredVoiceTone();
+  const style = getPreferredSpeechStyle();
+  const emotion = resolveEffectiveEmotionForText(text).level;
+  const speedBucket = quantizeSpeedBucket(rate);
+  return `${lang}__${tone}__${style}__emo_${emotion}__spd${speedBucket}__${pitch.toFixed(2)}__${normText}`;
 }
 
 /**
@@ -106,10 +114,10 @@ export async function prefetchSpeechText(
   // 2. 檢查記憶體快取
   if (memorySpeechCache.has(key)) {
     const existing = memorySpeechCache.get(key)!;
-    // 確保共用 RAM Blob 快取亦已根據對應語速 (rate) 就緒
-    const chunks = splitTtsChunks(cleanedText, 155);
+    // 確保共用 RAM Blob 快取亦已根據對應語速 (rate) 就緒（與 speech.ts 統一使用 280 字元切分）
+    const chunks = splitTtsChunks(cleanedText, 280);
     chunks.forEach((c) => {
-      fetchAndBufferCloudAudioBlob(c, targetLang, 4500, rate, true).catch(() => {});
+      fetchAndBufferCloudAudioBlob(c, targetLang, 8000, rate, true).catch(() => {});
     });
     return existing;
   }
@@ -133,9 +141,9 @@ export async function prefetchSpeechText(
 
   // 4. 背景預載實體雲端音訊 Blob 至共用 RAM 快取與 IndexedDB（根據 rate 提前緩存，確保切換關卡或點擊時 0ms 瞬發播放）
   if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
-    const chunks = splitTtsChunks(cleanedText, 155);
+    const chunks = splitTtsChunks(cleanedText, 280);
     for (const chunk of chunks) {
-      fetchAndBufferCloudAudioBlob(chunk, targetLang, 5000, rate, true).catch(() => {});
+      fetchAndBufferCloudAudioBlob(chunk, targetLang, 8000, rate, true).catch(() => {});
     }
   }
 
@@ -372,14 +380,14 @@ export async function prefetchCloudAudioBatch(
     const lang: 'en-US' | 'zh-TW' = item.lang === 'zh-TW' ? 'zh-TW' : 'en-US';
     const itemSpeed =
       typeof item.speechSpeed === 'number' && item.speechSpeed > 0 ? item.speechSpeed : defaultSpeed;
-    const speedTier = itemSpeed <= 0.72 ? 'slow' : 'std';
+    const speedBucket = quantizeSpeedBucket(itemSpeed);
     const isEn = lang === 'en-US';
     const cleaned = isEn ? cleanEnglishText(item.text) : preprocessSpeechText(item.text, false);
     if (!cleaned) continue;
 
-    const chunks = splitTtsChunks(cleaned, 155);
+    const chunks = splitTtsChunks(cleaned, 280);
     for (const chunkText of chunks) {
-      const dedupeKey = `${lang}::${speedTier}::${chunkText.toLowerCase()}`;
+      const dedupeKey = `${lang}::${speedBucket}::${chunkText.toLowerCase()}`;
       if (!seen.has(dedupeKey)) {
         seen.add(dedupeKey);
         chunkTasks.push({ chunkText, lang, speed: itemSpeed });
@@ -552,9 +560,12 @@ export function scheduleIdleSafetyAudioPrefetch(
 
     for (const item of items) {
       if (cancelled || uncached.length >= maxNewClipsPerSession) break;
-      const cleaned = cleanEnglishText(item.text);
+      const cleaned =
+        item.lang === 'zh-TW'
+          ? preprocessSpeechText(item.text, false)
+          : cleanEnglishText(item.text);
       if (!cleaned) continue;
-      const existing = await getCachedAudioSnippet(cleaned, item.lang, 1.0).catch(() => null);
+      const existing = await getCachedAudioSnippet(cleaned, item.lang, speechSpeed).catch(() => null);
       if (!existing?.audioBlob) {
         uncached.push({ text: cleaned, lang: item.lang });
       }

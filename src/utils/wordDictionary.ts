@@ -1890,18 +1890,73 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     sequence: '[ˋsikwəns]',
     damaged: '[ˋdæmɪdʒd]',
     safety: '[ˋseftɪ]',
-    interlock: '[ˋɪntɚ͵lɑk]'
+    interlock: '[ˋɪntɚ͵lɑk]',
+    foup: '[fup]',
+    mfc: '[͵ɛm ɛf ˋsi]',
+    surface: '[ˋsɝfɪs]',
+    present: '[ˋprɛznt]',
+    placement: '[ˋplesmənt]',
+    trace: '[tres]',
+    initial: '[ɪˋnɪʃəl]',
+    press: '[prɛs]',
+    timer: '[ˋtaɪmɚ]',
+    export: '[ɪkˋsport]',
+    port: '[port]',
+    loadport: '[ˋlod͵port]',
+    position: '[pəˋzɪʃən]',
+    status: '[ˋstetəs]',
+    now: '[naʊ]',
+    machine: '[məˋʃin]',
+    manual: '[ˋmænjuəl]',
+    clamp: '[klæmp]',
+    clamps: '[klæmps]',
+    replaces: '[rɪˋplesɪz]',
+    tunes: '[tunz]',
+    verifies: '[ˋvɛrə͵faɪz]',
+    submit: '[səbˋmɪt]',
+    submits: '[səbˋmɪts]',
+    cylinder: '[ˋsɪlɪndɚ]',
+    generator: '[ˋdʒɛnə͵retɚ]',
+    scrubber: '[ˋskrʌbɚ]',
+    slurry: '[ˋslɝɪ]',
+    notch: '[nɑtʃ]',
+    barcode: '[ˋbɑr͵kod]',
+    breaker: '[ˋbrekɚ]',
+    supply: '[səˋplaɪ]',
+    lube: '[lub]',
+    oil: '[ɔɪl]',
+    lid: '[lɪd]',
+    dry: '[draɪ]',
+    count: '[kaʊnt]',
+    particle: '[ˋpɑrtɪk!]',
+    point: '[pɔɪnt]',
+    match: '[mætʃ]',
+    could: '[kʊd]',
+    right: '[raɪt]',
+    robot: '[ˋrobɑt]',
+    test: '[tɛst]',
+    set: '[sɛt]',
+    fix: '[fɪks]',
+    fill: '[fɪl]',
+    swap: '[swɑp]',
+    swaps: '[swɑps]',
+    read: '[rid]',
+    lock: '[lɑk]'
   };
 
+  function formatCleanKk(raw: string): string {
+    return raw.replace(/ˋ/g, 'ˈ').replace(/͵/g, 'ˌ');
+  }
+
   /**
-   * 將 IPA 國際音標或英文單字轉為台灣學習者最熟悉的標準 KK 音標 (如 [ɪnˋspɛkʃən])
+   * 將 IPA 國際音標或英文單字轉為台灣學習者最熟悉的標準 KK 音標 (如 [ɪnˈspɛkʃən])
    */
   export function getWordKKPhonetic(rawWord: string, ipa?: string): string {
     const clean = rawWord.replace(/^[^a-zA-Z0-9-]+|[^a-zA-Z0-9-]+$/g, '').toLowerCase().trim();
     if (!clean) return '';
 
     if (KK_EXACT_MAP[clean]) {
-      return KK_EXACT_MAP[clean];
+      return formatCleanKk(KK_EXACT_MAP[clean]);
     }
 
     // 若處理複合詞 (如 Die Jump Sensor)
@@ -1912,7 +1967,7 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
         .map((w) => getWordKKPhonetic(w).replace(/^\[|\]$/g, '').trim())
         .filter(Boolean);
       if (parts.length > 0) {
-        return `[${parts.join(' ')}]`;
+        return formatCleanKk(`[${parts.join(' ')}]`);
       }
     }
 
@@ -1921,8 +1976,8 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     if (sourceIpa) {
       const inner = sourceIpa
         .replace(/^[/[\s]+|[/\]\s]+$/g, '')
-        .replace(/ˈ/g, 'ˋ')
-        .replace(/ˌ/g, '͵')
+        .replace(/ˋ/g, 'ˈ')
+        .replace(/͵/g, 'ˌ')
         .replace(/\./g, '')
         .replace(/eɪ/g, 'e')
         .replace(/oʊ/g, 'o')
@@ -1939,17 +1994,17 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
         .replace(/ɡ/g, 'g')
         .replace(/ː/g, '')
         .trim();
-      return `[${inner}]`;
+      return formatCleanKk(`[${inner}]`);
     }
 
     // 嘗試詞型還原查找
     const candidates = getStemmedCandidates(clean);
     for (const cand of candidates) {
       if (KK_EXACT_MAP[cand]) {
-        return KK_EXACT_MAP[cand];
+        return formatCleanKk(KK_EXACT_MAP[cand]);
       }
       if (DICTIONARY_MAP[cand]?.kkPhonetic) {
-        return DICTIONARY_MAP[cand].kkPhonetic!;
+        return formatCleanKk(DICTIONARY_MAP[cand].kkPhonetic!);
       }
       if (DICTIONARY_MAP[cand]?.ipa) {
         return getWordKKPhonetic(cand, DICTIONARY_MAP[cand].ipa);
@@ -1988,10 +2043,10 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
       .replace(/j/g, 'dʒ')
       .replace(/x/g, 'ks');
 
-    if (clean.length >= 5 && !kk.includes('ˋ')) {
-      kk = `ˋ${kk}`;
+    if (clean.length >= 5 && !kk.includes('ˈ') && !kk.includes('ˋ')) {
+      kk = `ˈ${kk}`;
     }
-    return `[${kk}]`;
+    return formatCleanKk(`[${kk}]`);
   }
 
   /**
@@ -2014,30 +2069,59 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     const clean = word.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!clean) return '【 — 】';
     const syllableRules: Array<[RegExp, string]> = [
+      [/^2d$/g, '兔迪'],
+      [/^c4$/g, '西佛'],
+      [/^plc$/g, '批艾歐西'],
+      [/^secs$/g, '賽克斯'],
+      [/^aoi$/g, '欸歐愛'],
+      [/^ocv$/g, '歐西微'],
+      [/^ocr$/g, '歐西阿爾'],
+      [/^foup$/g, '伏普'],
+      [/^mfc$/g, '艾姆艾夫西'],
+      [/^rf$/g, '阿爾艾夫'],
+      [/^cu$/g, '卡珀'],
       [/0/g, '零'],
-      [/1/g, '一'],
-      [/2/g, '二'],
-      [/3/g, '三'],
-      [/4/g, '四'],
-      [/5/g, '五'],
-      [/6/g, '六'],
-      [/7/g, '七'],
-      [/8/g, '八'],
-      [/9/g, '九'],
-      [/tion/g, '宣'],
-      [/sion/g, '遜'],
-      [/ture/g, '雀'],
-      [/ment/g, '門特'],
-      [/ness/g, '尼斯'],
-      [/able/g, '額伯'],
-      [/ible/g, '伊伯'],
-      [/ing/g, '英'],
-      [/ed$/g, '特'],
+      [/1/g, '萬'],
+      [/2/g, '兔'],
+      [/3/g, '斯瑞'],
+      [/4/g, '佛'],
+      [/5/g, '發夫'],
+      [/6/g, '西克斯'],
+      [/7/g, '賽文'],
+      [/8/g, '欸特'],
+      [/9/g, '奈恩'],
+      [/tion$/g, '宣'],
+      [/sion$/g, '遜'],
+      [/ture$/g, '雀'],
+      [/ment$/g, '門特'],
+      [/ness$/g, '尼斯'],
+      [/able$/g, '額伯'],
+      [/ible$/g, '伊伯'],
+      [/ight/g, '賴特'],
+      [/ace$/g, '雷斯'],
+      [/ice$/g, '賴斯'],
+      [/ake$/g, '雷克'],
+      [/ate$/g, '瑞特'],
+      [/ite$/g, '賴特'],
+      [/ode$/g, '歐德'],
+      [/ote$/g, '歐特'],
+      [/ope$/g, '歐普'],
+      [/use$/g, '優斯'],
+      [/ing$/g, '英'],
+      [/ed$/g, '德'],
       [/er$/g, '爾'],
       [/or$/g, '爾'],
       [/ar$/g, '阿爾'],
       [/al$/g, '歐'],
       [/le$/g, '歐'],
+      [/tr/g, '吹'],
+      [/pl/g, '普雷'],
+      [/pr/g, '普瑞'],
+      [/cl/g, '克雷'],
+      [/cr/g, '克瑞'],
+      [/st/g, '史特'],
+      [/sp/g, '史普'],
+      [/sc/g, '史克'],
       [/ch/g, '取'],
       [/sh/g, '許'],
       [/th/g, '斯'],
@@ -2052,6 +2136,8 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
       [/ai/g, '艾'],
       [/ay/g, '欸'],
       [/oi/g, '歐伊'],
+      [/e$/g, ''],
+      [/c(?=[eiy])/g, '斯'],
       [/a/g, '阿'],
       [/e/g, '欸'],
       [/i/g, '伊'],
@@ -2078,13 +2164,13 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
       [/y/g, '伊'],
       [/z/g, '茲']
     ];
-  let result = clean;
-  for (const [pattern, rep] of syllableRules) {
-    result = result.replace(pattern, rep);
+    let result = clean;
+    for (const [pattern, rep] of syllableRules) {
+      result = result.replace(pattern, rep);
+    }
+    const compact = result.slice(0, 6);
+    return `【 ${compact || clean} 】`;
   }
-  const compact = result.slice(0, 6);
-  return `【 ${compact || clean} 】`;
-}
 
 /**
  * 詞型還原規則 (Lemmatization & Suffix Stripping)

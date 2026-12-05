@@ -3,15 +3,18 @@
  * 提供本地二進位/音訊合成快取與離線高可靠朗讀支援
  */
 
+import { analyzeSpeechContextEmotion, ContextualEmotionLevel } from './contextEmotionAnalyzer';
+
 const DB_NAME = 'CleanroomDriveAudioCacheDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'audio_snippets';
 
 export interface CachedAudioSnippet {
-  id: string; // 唯一快取鍵 (如: text_lang_rate)
+  id: string; // 唯一快取鍵 (如: lang_tone_style_speedBucket_text)
   text: string;
   lang: string;
   rate: number;
+  bakedRate?: number; // 伺服器神經語音原生合成之語速基準（供前端零失真 1.0x 原音播放）
   audioBlob?: Blob; // 二進位音訊資料 (若有音訊流)
   base64Audio?: string;
   timestamp: number;
@@ -56,7 +59,17 @@ export function getAudioCacheDB(): Promise<IDBDatabase | null> {
       };
 
       request.onsuccess = (event: Event) => {
-        dbInstance = (event.target as IDBOpenDBRequest).result;
+        const db = (event.target as IDBOpenDBRequest).result;
+        db.onclose = () => {
+          if (dbInstance === db) dbInstance = null;
+        };
+        db.onversionchange = () => {
+          try {
+            db.close();
+          } catch {}
+          if (dbInstance === db) dbInstance = null;
+        };
+        dbInstance = db;
         isOpening = false;
         resolve(dbInstance);
         openWaiters.forEach((cb) => cb(dbInstance));
@@ -70,10 +83,19 @@ export function getAudioCacheDB(): Promise<IDBDatabase | null> {
         openWaiters.forEach((cb) => cb(null));
         openWaiters.length = 0;
       };
+
+      request.onblocked = () => {
+        isOpening = false;
+        resolve(null);
+        openWaiters.forEach((cb) => cb(null));
+        openWaiters.length = 0;
+      };
     } catch (e) {
       console.warn("IndexedDB initialization exception:", e);
       isOpening = false;
       resolve(null);
+      openWaiters.forEach((cb) => cb(null));
+      openWaiters.length = 0;
     }
   });
 }
@@ -82,9 +104,96 @@ export function getAudioCacheDB(): Promise<IDBDatabase | null> {
  * 產生一致性音訊指紋鍵值 (Cache Key)
  * 統一以標準母語原音鍵值儲存，由前端透過 preservesPitch=true 進行無損變速，讓單一快取支援所有語速 (0.7x ~ 1.2x)
  */
-export function generateAudioCacheKey(text: string, lang: string, _rate: number = 1.0): string {
+function resolveActiveVoiceTone(explicitTone?: string): 'calm' | 'urgent' | 'friendly' {
+  if (explicitTone === 'calm' || explicitTone === 'urgent' || explicitTone === 'friendly') {
+    return explicitTone;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('CLEANROOM_PREFERRED_VOICE_TONE');
+      if (saved === 'calm' || saved === 'urgent' || saved === 'friendly') {
+        return saved;
+      }
+    } catch {}
+  }
+  return 'calm';
+}
+
+function resolveActiveSpeechStyle(): 'natural' | 'cleanroom' | 'slow_clarity' {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('CLEANROOM_SPEECH_STYLE');
+      if (saved === 'natural' || saved === 'cleanroom' || saved === 'slow_clarity') {
+        return saved;
+      }
+    } catch {}
+  }
+  return 'natural';
+}
+
+function resolveActiveContextualEmotion(
+  text: string,
+  explicitEmotion?: ContextualEmotionLevel
+): ContextualEmotionLevel {
+  if (
+    explicitEmotion === 'neutral' ||
+    explicitEmotion === 'caution_alert' ||
+    explicitEmotion === 'critical_alarm'
+  ) {
+    return explicitEmotion;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const enabled = localStorage.getItem('CLEANROOM_CONTEXTUAL_EMOTION_ENABLED');
+      if (enabled === 'false') return 'neutral';
+    } catch {}
+  }
+  return analyzeSpeechContextEmotion(text).level;
+}
+
+export type FabPressureTier = 'low' | 'moderate' | 'high';
+
+function resolveActiveFabPressureTier(
+  tone: 'calm' | 'urgent' | 'friendly',
+  explicitPressure?: FabPressureTier
+): FabPressureTier {
+  if (explicitPressure === 'low' || explicitPressure === 'moderate' || explicitPressure === 'high') {
+    return explicitPressure;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const enabled = localStorage.getItem('CLEANROOM_FAB_AMBIENCE_SIMULATION_ENABLED');
+      if (enabled === 'false') return 'low';
+    } catch {}
+  }
+  if (tone === 'urgent') return 'high';
+  if (tone === 'friendly') return 'moderate';
+  return 'low';
+}
+
+export function quantizeSpeedBucket(rawRate: number): string {
+  if (!Number.isFinite(rawRate) || rawRate <= 0) return '0.85';
+  if (rawRate <= 0.76) return '0.72';
+  if (rawRate <= 0.92) return '0.85';
+  if (rawRate <= 1.07) return '1.00';
+  return '1.15';
+}
+
+export function generateAudioCacheKey(
+  text: string,
+  lang: string,
+  rate: number = 0.85,
+  tone?: string,
+  emotion?: ContextualEmotionLevel,
+  pressure?: FabPressureTier
+): string {
   const normText = text.trim().toLowerCase().replace(/\s+/g, ' ');
-  return `${lang}__v6_studio_clean__${normText}`;
+  const safeTone = resolveActiveVoiceTone(tone);
+  const safeStyle = resolveActiveSpeechStyle();
+  const safeEmotion = resolveActiveContextualEmotion(text, emotion);
+  const safePressure = resolveActiveFabPressureTier(safeTone, pressure);
+  const speedBucket = quantizeSpeedBucket(rate);
+  return `${lang}__${safeTone}__${safeStyle}__emo_${safeEmotion}__prs_${safePressure}__spd${speedBucket}__v12_fab_sim__${normText}`;
 }
 
 /**
@@ -93,16 +202,27 @@ export function generateAudioCacheKey(text: string, lang: string, _rate: number 
 export async function getCachedAudioSnippet(
   text: string,
   lang: string,
-  rate: number
+  rate: number,
+  tone?: string,
+  emotion?: ContextualEmotionLevel,
+  pressure?: FabPressureTier
 ): Promise<CachedAudioSnippet | null> {
   const db = await getAudioCacheDB();
   if (!db) return null;
 
-  const primaryKey = generateAudioCacheKey(text, lang, rate);
+  const primaryKey = generateAudioCacheKey(text, lang, rate, tone, emotion, pressure);
 
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val: CachedAudioSnippet | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => finish(null);
+      tx.onerror = () => finish(null);
       const store = tx.objectStore(STORE_NAME);
       const request = store.get(primaryKey);
 
@@ -110,38 +230,43 @@ export async function getCachedAudioSnippet(
         const result = request.result as CachedAudioSnippet | undefined;
         if (result && result.audioBlob && result.audioBlob.size > 64) {
           updateHitCount(primaryKey);
-          resolve(result);
+          finish(result);
         } else {
-          resolve(null);
+          finish(null);
         }
       };
 
       request.onerror = () => {
-        resolve(null);
+        finish(null);
       };
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
 
-/**
- * 將音訊片段存入 IndexedDB 快取（保留既有 audioBlob，避免無 Blob 寫入覆蓋實體音檔）
- */
-export async function saveAudioSnippetToCache(
+function writeSnippetOnce(
+  db: IDBDatabase,
+  key: string,
   text: string,
   lang: string,
   rate: number,
-  data?: { audioBlob?: Blob; base64Audio?: string; durationMs?: number }
-): Promise<boolean> {
-  const db = await getAudioCacheDB();
-  if (!db) return false;
-
-  const key = generateAudioCacheKey(text, lang, rate);
-
+  data?: { audioBlob?: Blob; base64Audio?: string; durationMs?: number; bakedRate?: number }
+): Promise<{ ok: boolean; quotaExceeded: boolean }> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean, quotaExceeded = false) => {
+      if (settled) return;
+      settled = true;
+      resolve({ ok, quotaExceeded });
+    };
+    const isQuotaErr = (err: any) =>
+      err?.name === 'QuotaExceededError' || err?.code === 22 || err?.code === 1014;
+
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.onabort = () => finish(false, isQuotaErr(tx.error));
+      tx.onerror = () => finish(false, isQuotaErr(tx.error));
       const store = tx.objectStore(STORE_NAME);
       const getReq = store.get(key);
 
@@ -152,7 +277,7 @@ export async function saveAudioSnippetToCache(
 
         // 若既無新音訊 Blob 也無舊音訊 Blob，不寫入空殼紀錄
         if (!mergedBlob && !mergedBase64) {
-          resolve(false);
+          finish(false, false);
           return;
         }
 
@@ -161,6 +286,7 @@ export async function saveAudioSnippetToCache(
           text,
           lang,
           rate,
+          bakedRate: data?.bakedRate ?? existing?.bakedRate,
           audioBlob: mergedBlob,
           base64Audio: mergedBase64,
           durationMs: data?.durationMs ?? existing?.durationMs,
@@ -169,15 +295,50 @@ export async function saveAudioSnippetToCache(
         };
 
         const putReq = store.put(snippet);
-        putReq.onsuccess = () => resolve(true);
-        putReq.onerror = () => resolve(false);
+        putReq.onsuccess = () => finish(true, false);
+        putReq.onerror = () => finish(false, isQuotaErr(putReq.error));
       };
 
-      getReq.onerror = () => resolve(false);
-    } catch {
-      resolve(false);
+      getReq.onerror = () => finish(false, isQuotaErr(getReq.error));
+    } catch (err) {
+      finish(false, isQuotaErr(err));
     }
   });
+}
+
+/**
+ * 將音訊片段存入 IndexedDB 快取（保留既有 audioBlob，並內建容量滿載自動清理重試保護）
+ */
+export async function saveAudioSnippetToCache(
+  text: string,
+  lang: string,
+  rate: number,
+  data?: { audioBlob?: Blob; base64Audio?: string; durationMs?: number; bakedRate?: number },
+  tone?: string,
+  emotion?: ContextualEmotionLevel,
+  pressure?: FabPressureTier
+): Promise<boolean> {
+  const db = await getAudioCacheDB();
+  if (!db) return false;
+
+  const key = generateAudioCacheKey(text, lang, rate, tone, emotion, pressure);
+  const firstAttempt = await writeSnippetOnce(db, key, text, lang, rate, data);
+  if (firstAttempt.ok) return true;
+
+  // 若行動裝置 IndexedDB 空間滿載，自動清除最舊且低命中率的 30% 快取後重試一次
+  if (firstAttempt.quotaExceeded) {
+    try {
+      const pruned = await pruneOldestAudioCache(0.3);
+      if (pruned.deletedCount > 0) {
+        const retryAttempt = await writeSnippetOnce(db, key, text, lang, rate, data);
+        return retryAttempt.ok;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 /**

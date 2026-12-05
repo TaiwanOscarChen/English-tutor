@@ -470,7 +470,7 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({
                   </div>
 
                   <div className="text-xs text-slate-300 space-y-1 font-mono text-[11px] bg-slate-900/90 p-2 rounded-lg border border-slate-800/80 tabular-nums">
-                    <div><span className="text-slate-500">聲學技術：</span><span className="text-amber-200 font-bold">Web Speech API + 術語重音</span></div>
+                    <div><span className="text-slate-500">聲學技術：</span><span className="text-amber-200 font-bold">AI 雙軌神經人聲 + 術語重音</span></div>
                     <div><span className="text-slate-500">特殊名詞：</span><span className="text-cyan-200">EUV, FOUP, CMP, LOTO, MFC, AOI</span></div>
                     <div><span className="text-slate-500">聲線支援：</span><span className="text-emerald-300">{report?.audioSpeech.voiceCount || 0} 組可用聲線</span></div>
                   </div>

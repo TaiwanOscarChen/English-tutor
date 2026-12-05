@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -192,24 +193,26 @@ class FabDatabase {
   }
 
   /**
-   * 原子級寫入檔案：寫入帶有高精度時間與隨機 Nonce 的臨時檔再透過 OS atomic rename 替換，防止斷電/並行寫入異常
+   * 原子級寫入檔案：寫入帶有高精度時間與加密隨機 Nonce 的臨時檔再透過 OS atomic rename 替換，防止斷電/並行寫入異常
    */
-  private atomicWriteFile(targetPath: string, content: string): void {
-    const nonce = Math.random().toString(36).substring(2, 8);
-    const tempPath = `${targetPath}.tmp.${Date.now()}_${nonce}`;
+  private atomicWriteFile(targetPath: string, content: string): boolean {
+    const nonce = crypto.randomBytes(4).toString('hex');
+    const tempPath = `${targetPath}.tmp.${process.pid}_${Date.now()}_${nonce}`;
     try {
       fs.writeFileSync(tempPath, content, 'utf-8');
       fs.renameSync(tempPath, targetPath);
+      return true;
     } catch (err) {
       console.error('[FabDB] Atomic file write failed:', err);
       try {
         if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
       } catch {}
+      return false;
     }
   }
 
   /**
-   * 立即將記憶體數據持久化寫入磁碟（具備排隊互斥保護）
+   * 立即將記憶體數據持久化寫入磁碟（具備排隊互斥保護與寫入失敗自動重試保留）
    */
   public flushToDisk(): void {
     if (this.isFlushing) {
@@ -220,8 +223,10 @@ class FabDatabase {
     try {
       this.memoryData.lastFlushedAt = new Date().toISOString();
       const content = JSON.stringify(this.memoryData, null, 2);
-      this.atomicWriteFile(this.dbFilePath, content);
-      this.isDirty = false;
+      const written = this.atomicWriteFile(this.dbFilePath, content);
+      if (written) {
+        this.isDirty = false;
+      }
     } catch (err) {
       console.error('[FabDB] Flush to disk error:', err);
     } finally {
@@ -339,16 +344,22 @@ class FabDatabase {
         : undefined;
     const incomingSpeedTs = Number(incomingData.speechSpeedUpdatedAt) || 0;
 
+    const safeDiagnostics = clampSafeRecord<any>(incomingData.diagnostics, 60);
+    const safeShiftSettings = clampSafeRecord<any>(incomingData.shiftSettings, 60);
+
     if (!existing) {
+      if (Object.keys(this.memoryData.userProfiles).length >= 200) {
+        throw new Error('Maximum user profile capacity reached');
+      }
       const newRecord: UserProfileRecord = {
         userId,
         bookmarks: safeBookmarks,
         visitedLessonIds: safeVisited,
         readArticleIds: safeReadArticles,
         bookmarkedArticleIds: safeBookmarkedArticles,
-        diagnostics: incomingData.diagnostics && typeof incomingData.diagnostics === 'object' ? incomingData.diagnostics : {},
+        diagnostics: safeDiagnostics,
         streakCount: Math.max(1, Math.min(9999, Number(incomingData.streakCount) || 1)),
-        shiftSettings: incomingData.shiftSettings && typeof incomingData.shiftSettings === 'object' ? incomingData.shiftSettings : {},
+        shiftSettings: safeShiftSettings,
         lessonNotes: safeLessonNotes,
         vocabNotes: safeVocabNotes,
         noteTimestamps: safeNoteTimestamps,
@@ -429,7 +440,7 @@ class FabDatabase {
 
     // 5. Diagnostics: Deep merge SVO stats, mastered topics, and pause hotspots
     const exDiag = existing.diagnostics || {};
-    const inDiag = incomingData.diagnostics || {};
+    const inDiag = safeDiagnostics;
     const exSvo = exDiag.svoStats || {};
     const inSvo = inDiag.svoStats || {};
     const mergedSvoStats = (exDiag.svoStats || inDiag.svoStats) ? {
@@ -618,8 +629,8 @@ class FabDatabase {
       bookmarkedArticleIds: mergedBookmarkedArticles,
       diagnostics: mergedDiagnostics,
       streakCount: mergedStreak,
-      shiftSettings: incomingData.shiftSettings && Object.keys(incomingData.shiftSettings).length > 0
-        ? { ...(existing.shiftSettings || {}), ...incomingData.shiftSettings }
+      shiftSettings: Object.keys(safeShiftSettings).length > 0
+        ? { ...(existing.shiftSettings || {}), ...safeShiftSettings }
         : (existing.shiftSettings || {}),
       lessonNotes: mergedLessonNotes,
       vocabNotes: mergedVocabNotes,

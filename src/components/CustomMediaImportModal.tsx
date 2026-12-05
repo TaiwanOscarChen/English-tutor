@@ -206,7 +206,7 @@ export const CustomMediaImportModal: React.FC<CustomMediaImportModalProps> = ({
   onJumpToImportedLessons,
 }) => {
   const [importMode, setImportMode] = useState<'aoi-notes' | 'photo' | 'file' | 'library'>('aoi-notes');
-  const [selectedAoiSheet, setSelectedAoiSheet] = useState<'all' | 'sheet-1' | 'sheet-2' | 'sheet-3'>('all');
+  const [selectedAoiSheet, setSelectedAoiSheet] = useState<'all' | 'sheet-1' | 'sheet-2' | 'sheet-3' | 'sheet-4'>('all');
   const [activeResultTab, setActiveResultTab] = useState<'phonics' | 'sentences' | 'quiz'>('phonics');
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
@@ -663,6 +663,7 @@ export const CustomMediaImportModal: React.FC<CustomMediaImportModalProps> = ({
             if (selectedAoiSheet === 'sheet-1') return l.scenario.includes('單元 1');
             if (selectedAoiSheet === 'sheet-2') return l.scenario.includes('單元 2');
             if (selectedAoiSheet === 'sheet-3') return l.scenario.includes('單元 3');
+            if (selectedAoiSheet === 'sheet-4') return l.scenario.includes('單元 4');
             return true;
           })
       : importMode === 'library'

@@ -55,6 +55,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 // Code-split secondary tabs (loaded on demand to keep first-paint bundle lean)
 const FabVocabBank = lazyWithRetry(() => import('./components/FabVocabBank').then((m) => ({ default: m.FabVocabBank })));
 const CleanroomArticlesTab = lazyWithRetry(() => import('./components/CleanroomArticlesTab').then((m) => ({ default: m.CleanroomArticlesTab })));
+const AoiStudyGuidePanel = lazyWithRetry(() => import('./components/AoiStudyGuidePanel').then((m) => ({ default: m.AoiStudyGuidePanel })));
 const FabEmergencySection = lazyWithRetry(() => import('./components/FabEmergencySection').then((m) => ({ default: m.FabEmergencySection })));
 const FabScenarioSection = lazyWithRetry(() => import('./components/FabScenarioSection').then((m) => ({ default: m.FabScenarioSection })));
 const CleanroomSpeechShadowing = lazyWithRetry(() => import('./components/CleanroomSpeechShadowing').then((m) => ({ default: m.CleanroomSpeechShadowing })));
@@ -85,6 +86,7 @@ const SystemHealthModal = lazyWithRetry(() => import('./components/SystemHealthM
 const CustomMediaImportModal = lazyWithRetry(() => import('./components/CustomMediaImportModal').then((m) => ({ default: m.CustomMediaImportModal })));
 const CleanroomScenarioModal = lazyWithRetry(() => import('./components/CleanroomScenarioModal').then((m) => ({ default: m.CleanroomScenarioModal })));
 const ShiftHandoverTimedDrillModal = lazyWithRetry(() => import('./components/ShiftHandoverTimedDrillModal').then((m) => ({ default: m.ShiftHandoverTimedDrillModal })));
+const StoryLearningModal = lazyWithRetry(() => import('./components/StoryLearningModal').then((m) => ({ default: m.StoryLearningModal })));
 import { ToastProvider } from './context/ToastContext';
 import { useThreeDayAutoUpdate } from './hooks/useThreeDayAutoUpdate';
 import { useOfflineStatus } from './hooks/useOfflineStatus';
@@ -104,11 +106,11 @@ import { runStorageSelfHealing, runFullSystemDiagnostics } from './utils/systemS
 import { pushLocalProgressToServer, queueAutoServerSync } from './utils/serverSyncService';
 import { useScrollToTop } from './hooks/useScrollToTop';
 import { loadSrsMap, rateLessonMemory, isLessonDueForReview, getDueLessonsCount, SrsCardState, MemoryRating } from './utils/srsScheduler';
-import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Headphones, Upload, FolderOpen, Bot } from 'lucide-react';
+import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge'>('daily');
-  const [knowledgeSubTab, setKnowledgeSubTab] = useState<'vocab' | 'articles' | 'emergency' | 'scenario' | 'bookmarks' | 'tutor' | 'diagnostics'>('vocab');
+  const [knowledgeSubTab, setKnowledgeSubTab] = useState<'aoi-guide' | 'vocab' | 'articles' | 'emergency' | 'scenario' | 'bookmarks' | 'tutor' | 'diagnostics'>('aoi-guide');
   const [showAiGenerator, setShowAiGenerator] = useState<boolean>(false);
 
   const mainContainerRef = useRef<HTMLElement | null>(null);
@@ -143,9 +145,15 @@ export default function App() {
     if (isAutoPilot && tab !== 'daily') {
       setIsAutoPilot(false);
     }
-    setActiveTab(tab);
-    if (tab === 'knowledge' && subTab) {
-      setKnowledgeSubTab(subTab as any);
+    const normalizedTab = tab === 'vendors' ? 'knowledge' : tab;
+    setActiveTab(normalizedTab);
+    if (normalizedTab === 'knowledge') {
+      const visibleKnowledgeTabs = new Set(['vocab', 'aoi-guide', 'bookmarks', 'tutor']);
+      if (subTab && visibleKnowledgeTabs.has(subTab)) {
+        setKnowledgeSubTab(subTab as any);
+      } else if (!visibleKnowledgeTabs.has(knowledgeSubTab)) {
+        setKnowledgeSubTab('vocab');
+      }
     }
   };
   const [speechSpeed, setSpeechSpeedState] = useState<number>(() => getStoredGlobalSpeechSpeed(0.85));
@@ -224,6 +232,7 @@ export default function App() {
   const [isCleanroomAmbienceModalOpen, setIsCleanroomAmbienceModalOpen] = useState<boolean>(false);
   const [isMediaImportModalOpen, setIsMediaImportModalOpen] = useState<boolean>(false);
   const [isHandoverDrillOpen, setIsHandoverDrillOpen] = useState<boolean>(false);
+  const [isStoryLearningModalOpen, setIsStoryLearningModalOpen] = useState<boolean>(false);
   const [customSpeechTarget, setCustomSpeechTarget] = useState<{ sentence: string; phonetic: string } | null>(null);
   const [importedVocab, setImportedVocab] = useState<VocabItem[]>(AOI_HANDWRITTEN_VOCAB);
   const [importedLessons, setImportedLessons] = useState<Lesson[]>(AOI_HANDWRITTEN_LESSONS);
@@ -231,7 +240,6 @@ export default function App() {
   const [showOnlyDueLessons, setShowOnlyDueLessons] = useState<boolean>(false);
   const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>(() => loadSrsMap());
   const [decomposerInitialSentence, setDecomposerInitialSentence] = useState<string>('');
-  const [showDailyToolbox, setShowDailyToolbox] = useState<boolean>(false);
 
   // Cleanroom Scenario Atmosphere & Contrast State
   const [currentScenario, setCurrentScenario] = useState<CleanroomScenarioId>(() => getStoredScenario());
@@ -290,6 +298,7 @@ export default function App() {
     isCleanroomAmbienceModalOpen ||
     isMediaImportModalOpen ||
     isHandoverDrillOpen ||
+    isStoryLearningModalOpen ||
     offlineStatus.isFlashcardsModalOpen;
 
   const anyModalOpenRef = useRef(anyModalOpen);
@@ -331,6 +340,7 @@ export default function App() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable ||
           target.getAttribute('role') === 'textbox');
 
@@ -359,6 +369,7 @@ export default function App() {
         setIsSystemHealthModalOpen(false);
         setIsCleanroomAmbienceModalOpen(false);
         setIsMediaImportModalOpen(false);
+        setIsStoryLearningModalOpen(false);
         offlineStatus.closeOfflineFlashcards();
         return;
       }
@@ -1275,6 +1286,52 @@ export default function App() {
           onOpenKeyboardShortcuts={() => setIsShortcutsOpen(true)}
           onOpenDecomposerModal={() => setIsDecomposerModalOpen(true)}
           onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
+          streakCount={streakCount}
+          visitedCount={visitedLessonIds.length}
+          totalLessonsCount={baseLessons.length}
+          dueLessonsCount={dueLessonsCount}
+          isMinimal={isMinimal}
+          onToggleMinimalMode={toggleMinimalMode}
+          isAutoPilot={isAutoPilot}
+          onToggleAutoPilot={() => setIsAutoPilot((prev) => !prev)}
+          showOnlyDueLessons={showOnlyDueLessons}
+          onToggleOnlyDue={() => {
+            setShowOnlyDueLessons((prev) => !prev);
+            setCurrentDailyIndex(0);
+          }}
+          showOnlyImportedLessons={showOnlyImportedLessons}
+          onToggleOnlyImported={() => {
+            if (importedLessons.length === 0) {
+              setIsMediaImportModalOpen(true);
+              return;
+            }
+            setShowOnlyImportedLessons((prev) => !prev);
+            setCurrentDailyIndex(0);
+          }}
+          importedLessonsCount={importedLessons.length}
+          showAiGenerator={showAiGenerator}
+          onToggleAiGenerator={() => {
+            setShowAiGenerator((prev) => {
+              const next = !prev;
+              if (next) {
+                if (scrollTimerRef.current) {
+                  clearTimeout(scrollTimerRef.current);
+                }
+                scrollTimerRef.current = setTimeout(() => {
+                  scrollTimerRef.current = null;
+                  aiDrawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }, 120);
+              }
+              return next;
+            });
+          }}
+          onOpenHandoverDrill={() => setIsHandoverDrillOpen(true)}
+          onOpenStoryLearning={() => {
+            cancelSpeech();
+            setIsStoryLearningModalOpen(true);
+          }}
+          onOpenErrorCodeModal={() => setIsErrorCodeModalOpen(true)}
+          onOpenMatchGameModal={() => setIsMatchGameModalOpen(true)}
         />
 
       {/* Cleanroom Offline Cache Preload Prompt Banner */}
@@ -1291,104 +1348,58 @@ export default function App() {
 
       {/* Main Container with Motion Animation Transitions */}
       <main ref={mainContainerRef} className={`flex-1 max-w-6xl w-full mx-auto transition-all min-w-0 ${
-        isCompact ? 'px-2.5 sm:px-5 pt-2 pb-18 md:pb-4 space-y-2' : 'px-3 sm:px-5 pt-2.5 sm:pt-4 pb-20 md:pb-5 space-y-2.5'
+        isCompact ? 'px-2.5 sm:px-5 pt-2 pb-20 md:pb-4 space-y-2' : 'px-3 sm:px-5 pt-2.5 sm:pt-4 pb-22 md:pb-5 space-y-2.5'
       }`}>
 
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.15 }}
-            className="w-full min-w-0 max-w-full"
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full min-w-0 max-w-full gpu-smooth"
           >
             {/* Tab 1: Daily Featured Cleanroom Lesson */}
             {activeTab === 'daily' && (
               <div className="w-full min-w-0 space-y-2.5">
                 
-                {/* Minimal Mode Active Banner */}
-                {isMinimal && (
-                  <div className="bg-cyan-950/80 border border-cyan-500/40 rounded-xl px-3.5 py-2 flex items-center justify-between text-xs text-cyan-200 backdrop-blur-md break-words">
-                    <span className="font-bold">極簡專注模式</span>
-                    <button
-                      onClick={toggleMinimalMode}
-                      className="text-cyan-300 hover:text-white font-bold cursor-pointer shrink-0 ml-2 px-2 py-0.5 rounded-lg bg-cyan-500/15"
-                    >
-                      退出
-                    </button>
+                {/* Quiet Single-Line Focus Status Strip (All tools moved into Header Hamburger Menu) */}
+                <div className="px-1 flex items-center justify-between gap-2 text-xs font-mono text-slate-400 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
+                      <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>連續 {streakCount} 天</span>
+                    </span>
+                    <span className="text-slate-700">·</span>
+                    <span>
+                      進度 <strong className="text-slate-200">{visitedLessonIds.length}</strong>/{baseLessons.length}
+                    </span>
+                    {!isMinimal && (
+                      <>
+                        <span className="text-slate-700 hidden sm:inline">·</span>
+                        <span className="hidden sm:inline text-cyan-300/90">
+                          {dueLessonsCount > 0 ? `待複習 ${dueLessonsCount} 句` : '今日記憶已清空'}
+                        </span>
+                      </>
+                    )}
                   </div>
-                )}
-
-                {/* Daily Readiness Summary Strip (Clean Unboxed Editorial Metadata) */}
-                {!isMinimal && (
-                  <div className="px-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs font-mono text-slate-400 tabular-nums">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                      <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                        <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        <span>連續 {streakCount} 天</span>
-                      </span>
-                      <span className="text-slate-700">·</span>
-                      <span>
-                        今日進度 <strong className="text-slate-200">{visitedLessonIds.length}</strong>/{baseLessons.length} 關
-                      </span>
-                      <span className="text-slate-700">·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          setShowOnlyDueLessons((prev) => !prev);
-                          setCurrentDailyIndex(0);
-                        }}
-                        className={`cursor-pointer transition-colors ${
-                          showOnlyDueLessons
-                            ? 'text-amber-300 font-black underline underline-offset-4'
-                            : dueLessonsCount > 0
-                            ? 'text-cyan-300 hover:text-cyan-200 font-bold'
-                            : 'text-emerald-400 font-bold'
-                        }`}
-                        title="點擊切換只練習待複習關卡"
-                      >
-                        {dueLessonsCount > 0 ? `待複習 ${dueLessonsCount} 句` : '今日記憶已清空'}
-                      </button>
-                      <span className="text-slate-700 hidden sm:inline">·</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          handleSetActiveTab('knowledge', 'bookmarks');
-                        }}
-                        className="hidden sm:inline text-slate-300 hover:text-amber-300 transition-colors cursor-pointer"
-                      >
-                        收藏 {bookmarkedLessons.length} 句
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          setIsHandoverDrillOpen(true);
-                        }}
-                        className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <Timer className="w-3.5 h-3.5 shrink-0" />
-                        <span>60s 交接考核</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          handleSetActiveTab('knowledge', 'tutor');
-                        }}
-                        className="text-emerald-300 hover:text-emerald-200 font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <Bot className="w-3.5 h-3.5 shrink-0" />
-                        <span>AI 教練提問</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playClickSound();
+                      toggleMinimalMode();
+                    }}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      isMinimal
+                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/80'
+                    }`}
+                    title={isMinimal ? '退出極簡專注模式' : '開啟極簡專注模式，減少視覺干擾'}
+                  >
+                    {isMinimal ? '退出專注' : '極簡專注'}
+                  </button>
+                </div>
 
                 {showOnlyDueLessons && filteredLessons.length === 0 && (
                   <div className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-emerald-200">
@@ -1429,263 +1440,106 @@ export default function App() {
                   onRateMemory={handleRateMemory}
                 />
 
-                {/* Cleanroom Bottom Action Bar */}
-                {!isMinimal && (
-                  <div className="bg-slate-900/95 border border-slate-700/80 rounded-2xl px-3 sm:px-3.5 py-2.5 sm:py-3 space-y-2.5 shadow-xl shadow-black/30 backdrop-blur-md">
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
-                      {/* Left: Auto-Pilot Cruise & Imported Filter */}
-                      <div className="grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2 flex-wrap w-full sm:w-auto">
-                        <button
-                          type="button"
-                          aria-pressed={isAutoPilot}
-                          onClick={() => {
-                            playClickSound();
-                            setIsAutoPilot((prev) => !prev);
-                          }}
-                          className={`min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-xl text-xs font-black flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer border whitespace-nowrap active:scale-95 tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                            isAutoPilot
-                              ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md shadow-amber-500/20'
-                              : 'bg-slate-950/90 hover:bg-slate-800 text-cyan-200 border-slate-700/80 hover:border-cyan-400/50'
-                          }`}
-                          title="免動手自動巡航朗讀所有關卡句型"
-                        >
-                          {isAutoPilot ? <Pause className="w-3.5 h-3.5 shrink-0" /> : <Headphones className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
-                          <span>{isAutoPilot ? `連播 (${isSpeakingInCruise ? '讀' : `${autoPilotCountdown}s`})` : '自動連播'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-pressed={showOnlyDueLessons}
-                          onClick={() => {
-                            playClickSound();
-                            setShowOnlyDueLessons((prev) => !prev);
-                            setCurrentDailyIndex(0);
-                          }}
-                          className={`min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border whitespace-nowrap active:scale-95 tabular-nums flex items-center justify-center gap-1 sm:gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                            showOnlyDueLessons
-                              ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-md shadow-amber-500/20'
-                              : 'bg-slate-950/90 text-amber-200 border-slate-700/80 hover:bg-slate-800 hover:border-amber-400/50'
-                          }`}
-                          title="依 SM-2 記憶曲線篩選目前需要複習的句型"
-                        >
-                          <Clock className={`w-3.5 h-3.5 shrink-0 ${showOnlyDueLessons ? 'text-slate-950' : 'text-amber-400'}`} />
-                          <span>
-                            {showOnlyDueLessons
-                              ? `複習 (${filteredLessons.length})`
-                              : `待複習 (${dueLessonsCount})`}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          aria-pressed={showOnlyImportedLessons}
-                          onClick={() => {
-                            playClickSound();
-                            if (importedLessons.length === 0) {
-                              setIsMediaImportModalOpen(true);
-                              return;
-                            }
-                            setShowOnlyImportedLessons((prev) => !prev);
-                            setCurrentDailyIndex(0);
-                          }}
-                          className={`min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border whitespace-nowrap active:scale-95 tabular-nums flex items-center justify-center gap-1 sm:gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                            showOnlyImportedLessons && importedLessons.length > 0
-                              ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black shadow-md shadow-cyan-500/20'
-                              : 'bg-slate-950/90 text-cyan-200 border-slate-700/80 hover:bg-slate-800 hover:border-cyan-400/50'
-                          }`}
-                          title={importedLessons.length > 0 ? '切換僅練習導入教材或全部教材' : '尚無導入教材，點擊立即導入'}
-                        >
-                          <FolderOpen className={`w-3.5 h-3.5 shrink-0 ${showOnlyImportedLessons ? 'text-slate-950' : 'text-cyan-400'}`} />
-                          <span>
-                            {importedLessons.length === 0
-                              ? '導入 (0)'
-                              : showOnlyImportedLessons
-                              ? `導入 (${importedLessons.length})`
-                              : `導入 (${importedLessons.length})`}
-                          </span>
-                        </button>
-                      </div>
-
+                {/* Active Mode Bar — Only renders when Auto-Pilot or a Filter is toggled ON from the Hamburger Menu */}
+                {!isMinimal && (isAutoPilot || showOnlyDueLessons || showOnlyImportedLessons) && (
+                  <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-lg shadow-black/25 backdrop-blur-md">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {isAutoPilot && (
-                        <div className="flex items-center justify-between sm:justify-start gap-1 bg-slate-950/95 p-1 rounded-xl border border-slate-700/80 flex-wrap w-full sm:w-auto">
-                          {[
-                            { id: 'english', label: '純英' },
-                            { id: 'bilingual', label: '雙語' },
-                            { id: 'svo', label: 'SVO' }
-                          ].map((m) => (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClickSound();
+                              setIsAutoPilot(false);
+                            }}
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap tabular-nums"
+                          >
+                            <Pause className="w-3.5 h-3.5 shrink-0" />
+                            <span>連播中 ({isSpeakingInCruise ? '讀' : `${autoPilotCountdown}s`})</span>
+                          </button>
+                          <div className="flex items-center gap-1 bg-slate-950/90 p-0.5 rounded-lg border border-slate-700/80">
+                            {[
+                              { id: 'english', label: '純英' },
+                              { id: 'bilingual', label: '雙語' },
+                              { id: 'svo', label: 'SVO' }
+                            ].map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                aria-pressed={autoPilotMode === m.id}
+                                onClick={() => {
+                                  playClickSound();
+                                  setAutoPilotMode(m.id as any);
+                                }}
+                                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                  autoPilotMode === m.id
+                                    ? 'bg-cyan-400 text-slate-950 font-black'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            ))}
                             <button
-                              key={m.id}
                               type="button"
-                              aria-pressed={autoPilotMode === m.id}
+                              aria-pressed={autoPilotRepeat}
                               onClick={() => {
                                 playClickSound();
-                                setAutoPilotMode(m.id as any);
+                                setAutoPilotRepeat((prev) => !prev);
                               }}
-                              className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                                autoPilotMode === m.id
-                                  ? 'bg-cyan-400 text-slate-950 font-black'
+                              className={`px-2 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                                autoPilotRepeat
+                                  ? 'bg-amber-400 text-slate-950 font-black'
                                   : 'text-slate-400 hover:text-slate-200'
                               }`}
                             >
-                              {m.label}
+                              <Repeat className="w-3 h-3 shrink-0" />
+                              <span>循環</span>
                             </button>
-                          ))}
-                          <button
-                            type="button"
-                            aria-pressed={autoPilotRepeat}
-                            onClick={() => {
-                              playClickSound();
-                              setAutoPilotRepeat((prev) => !prev);
-                            }}
-                            className={`min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                              autoPilotRepeat
-                                ? 'bg-amber-400 text-slate-950 font-black'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                            title="單句循環模式"
-                          >
-                            <Repeat className="w-3 h-3 shrink-0" />
-                            <span>循環</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              playClickSound();
-                              setAutoPilotInterval((prev) => (prev === 3 ? 5 : prev === 5 ? 8 : 3));
-                            }}
-                            className="min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-mono font-bold text-cyan-300 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 cursor-pointer whitespace-nowrap tabular-nums"
-                            title="切換每句切換間隔秒數 (3s / 5s / 8s)"
-                          >
-                            間隔 {autoPilotInterval}s
-                          </button>
-                        </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playClickSound();
+                                setAutoPilotInterval((prev) => (prev === 3 ? 5 : prev === 5 ? 8 : 3));
+                              }}
+                              className="px-2 py-1 rounded-md text-[11px] font-mono font-bold text-cyan-300 bg-slate-900 hover:bg-slate-800 cursor-pointer whitespace-nowrap tabular-nums"
+                            >
+                              {autoPilotInterval}s
+                            </button>
+                          </div>
+                        </>
                       )}
 
-                      {/* Right: Primary AI Toggle + Collapsible Toolbox Toggle */}
-                      <div className="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                      {showOnlyDueLessons && (
                         <button
                           type="button"
-                          aria-expanded={showAiGenerator}
                           onClick={() => {
                             playClickSound();
-                            setShowAiGenerator((prev) => {
-                              const next = !prev;
-                              if (next) {
-                                if (scrollTimerRef.current) {
-                                  clearTimeout(scrollTimerRef.current);
-                                }
-                                scrollTimerRef.current = setTimeout(() => {
-                                  scrollTimerRef.current = null;
-                                  aiDrawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                                }, 120);
-                              }
-                              return next;
-                            });
+                            setShowOnlyDueLessons(false);
+                            setCurrentDailyIndex(0);
                           }}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                            showAiGenerator
-                              ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-md shadow-amber-500/20'
-                              : 'bg-slate-950/90 hover:bg-slate-800 text-amber-300 border-slate-700/80 hover:border-amber-400/50'
-                          }`}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                          <span>{showAiGenerator ? '收起生成' : 'AI 生成'}</span>
+                          <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span>待複習篩選 ({filteredLessons.length}) · 點此關閉</span>
                         </button>
+                      )}
 
+                      {showOnlyImportedLessons && (
                         <button
                           type="button"
-                          aria-expanded={showDailyToolbox}
                           onClick={() => {
                             playClickSound();
-                            setShowDailyToolbox((prev) => !prev);
+                            setShowOnlyImportedLessons(false);
+                            setCurrentDailyIndex(0);
                           }}
-                          className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                            showDailyToolbox
-                              ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black shadow-md shadow-cyan-500/20'
-                              : 'bg-slate-950/90 hover:bg-slate-800 text-slate-200 border-slate-700/80 hover:border-cyan-400/40'
-                          }`}
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-cyan-400/15 hover:bg-cyan-400/25 text-cyan-200 border border-cyan-400/40 text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          <span>工具箱 {showDailyToolbox ? '▴' : '▾'}</span>
+                          <FolderOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                          <span>只看導入教材 ({importedLessons.length}) · 點此關閉</span>
                         </button>
-                      </div>
+                      )}
                     </div>
-
-                    {/* Collapsible Secondary Tools Drawer */}
-                    {showDailyToolbox && (
-                      <div className="pt-2.5 border-t border-slate-800/90 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClickSound();
-                            setIsMediaImportModalOpen(true);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Upload className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                          <span>導入單音</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClickSound();
-                            setIsDecomposerModalOpen(true);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-amber-300 border border-slate-700/80 hover:border-amber-400/50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Wand2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span>AI 拆句</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClickSound();
-                            setIsErrorCodeModalOpen(true);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-rose-300 border border-slate-700/80 hover:border-rose-400/50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Cpu className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                          <span>警報交接</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClickSound();
-                            setIsMatchGameModalOpen(true);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-emerald-300 border border-slate-700/80 hover:border-emerald-400/50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span>術語配對</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClickSound();
-                            setIsScenarioModalOpen(true);
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-indigo-300 border border-slate-700/80 hover:border-indigo-400/50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Zap className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                          <span>情境闖關</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playClickSound();
-                            handleSetActiveTab('knowledge', 'bookmarks');
-                          }}
-                          className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-cyan-300 border border-slate-700/80 hover:border-cyan-400/50 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Bookmark className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                          <span>收藏 ({bookmarkedLessons.length})</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -1760,17 +1614,14 @@ export default function App() {
             {/* Tab 5: Fab Knowledge & Diagnostics Bank */}
             {activeTab === 'knowledge' && (
               <div className="space-y-2 w-full min-w-0">
-                {/* Cleanroom Knowledge Subtab Console Bar */}
+                {/* Cleanroom Knowledge Subtab Console Bar (Simplified 4 Core Tabs) */}
                 <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-1.5 w-full backdrop-blur-md shadow-lg overflow-hidden litho-laser-line">
-                  <div className="grid grid-cols-4 sm:grid-cols-4 lg:grid-cols-7 gap-1 sm:gap-1.5 w-full relative">
+                  <div className="grid grid-cols-4 gap-1 sm:gap-1.5 w-full relative">
                     {[
-                      { id: 'vocab', label: '單字', icon: BookOpen, count: FAB_VOCAB.length + importedVocab.length },
-                      { id: 'articles', label: '長文', icon: FileText, count: null },
-                      { id: 'emergency', label: 'SOS', icon: ShieldAlert, count: null },
-                      { id: 'scenario', label: '闖關', icon: Zap, count: null },
+                      { id: 'vocab', label: '單字庫', icon: BookOpen, count: FAB_VOCAB.length + importedVocab.length },
+                      { id: 'aoi-guide', label: 'AOI 講義', icon: GraduationCap, count: 4 },
                       { id: 'bookmarks', label: '收藏', icon: Bookmark, count: bookmarkedLessons.length },
-                      { id: 'tutor', label: 'AI教練', icon: Bot, count: null },
-                      { id: 'diagnostics', label: '診斷', icon: Activity, count: null }
+                      { id: 'tutor', label: 'AI 教練', icon: Bot, count: null }
                     ].map((sub) => {
                       const isSelected = knowledgeSubTab === sub.id;
                       const Icon = sub.icon;
@@ -1821,6 +1672,10 @@ export default function App() {
                     className="w-full min-w-0 gpu-smooth"
                   >
                     <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入無塵室知識庫模組...</div>}>
+                    {knowledgeSubTab === 'aoi-guide' && (
+                      <AoiStudyGuidePanel speechSpeed={speechSpeed} />
+                    )}
+
                     {knowledgeSubTab === 'vocab' && (
                       <FabVocabBank
                         speechSpeed={speechSpeed}
@@ -2257,26 +2112,30 @@ export default function App() {
             onRefresh3DayCycle={triggerManualUpdate}
           />
         )}
+
+        {isStoryLearningModalOpen && (
+          <StoryLearningModal
+            isOpen={isStoryLearningModalOpen}
+            onClose={() => setIsStoryLearningModalOpen(false)}
+            lessons={displayedLessons}
+            initialLessonId={currentDailyLesson?.id}
+            speechSpeed={speechSpeed}
+            onMarkLessonVisited={handleMarkVisited}
+            onOpenFullDriveMode={() => handleSetActiveTab('drive')}
+          />
+        )}
       </Suspense>
 
-      {/* Geometric Footer - Public Information & InfoSec Compliance Declaration */}
-      <footer className="border-t border-slate-800/90 bg-slate-950/95 py-2.5 text-center text-xs text-slate-400 mt-auto pb-18 md:pb-3 relative z-10 w-full max-w-full overflow-hidden">
-        <div className="max-w-6xl mx-auto px-3 sm:px-5 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 min-w-0">
+      {/* Minimal Clean Footer */}
+      <footer className="border-t border-slate-800/80 bg-slate-950/95 py-2.5 text-center text-xs text-slate-400 mt-auto pb-20 md:pb-3 relative z-10 w-full max-w-full overflow-hidden">
+        <div className="max-w-6xl mx-auto px-3 sm:px-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
             <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="font-bold text-slate-200 whitespace-nowrap">FSE Studio</span>
-            <span className="px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/35 text-emerald-300 font-mono text-[10px] font-bold whitespace-nowrap">
-              公開資訊 · 去識別合規
-            </span>
           </div>
-
-          <p className="text-[11px] text-slate-400 font-medium leading-snug break-words">
-            所有單字、KK音標、句型與設備教學皆屬通用公開資訊，無企業機密或資安疑慮。
+          <p className="text-[11px] text-slate-400 leading-snug break-words">
+            公開工程教材 · S + V + O 拆解與實戰發音訓練
           </p>
-
-          <div className="hidden lg:flex items-center gap-2 shrink-0 text-slate-500 font-mono text-[11px] whitespace-nowrap">
-            <span>S + V + O 國小拆解</span>
-          </div>
         </div>
       </footer>
 

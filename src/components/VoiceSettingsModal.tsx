@@ -116,6 +116,7 @@ import {
   AmbientSoundType
 } from '../utils/audioEffects';
 import { getPrefetchStats, clearPrefetchCache } from '../utils/speechPrefetcher';
+import { VoiceToneSelector } from './VoiceToneSelector';
 
 interface VoiceSettingsModalProps {
   isOpen: boolean;
@@ -786,8 +787,8 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     unlockAudioContext();
     primeMobileSpeechEngine();
     restoreDefaultVoiceSettings();
-    setSelectedVoiceURI(null);
-    setSelectedTaiwanVoiceURI(null);
+    setSelectedVoiceURI('');
+    setSelectedTaiwanVoiceURI('');
     setResetSuccess(true);
     if (resetSuccessTimerRef.current !== null) {
       window.clearTimeout(resetSuccessTimerRef.current);
@@ -1020,9 +1021,9 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   };
 
   const getSpeechStyleLabel = (style: SpeechStylePreset): string => {
-    if (style === 'slow_clarity') return '慢速清晰咬字';
-    if (style === 'cleanroom') return '無塵室指令清晰';
-    return '自然流暢對話';
+    if (style === 'slow_clarity') return '慢速旋律拆解';
+    if (style === 'cleanroom') return '實戰重音流暢';
+    return '自然旋律對話';
   };
 
   const getLoudnessBoostLabel = (mode: LoudnessBoostMode): string => {
@@ -1636,6 +1637,13 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
                   </div>
                 </div>
 
+                {/* Voice Tone Adjuster (專業冷靜 / 急促維修 / 友善交接) */}
+                <VoiceToneSelector
+                  variant="detailed"
+                  speechSpeed={speechSpeed}
+                  showPreviewButton={true}
+                />
+
                 {/* Speech Style Preset */}
                 <div className="p-3.5 bg-slate-950/60 rounded-2xl border border-slate-800/80 space-y-2">
                   <div className="flex items-center justify-between text-xs font-bold">
@@ -1646,9 +1654,9 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     {[
-                      { id: 'cleanroom', label: '🎯 晶圓無塵室實戰', desc: '強調術語重音與字字清晰' },
-                      { id: 'natural', label: '🎙️ 母語自然流暢', desc: '美語連音與自然語調' },
-                      { id: 'slow_clarity', label: '⚡ 音節清晰拆解', desc: '清晰慢速音節強化' },
+                      { id: 'natural', label: '🎵 自然旋律流暢', desc: '真人抑揚起伏與順口連音' },
+                      { id: 'cleanroom', label: '🎯 實戰重音流暢', desc: '自然語調加強術語重音' },
+                      { id: 'slow_clarity', label: '⚡ 慢速旋律拆解', desc: '放慢節奏同時保有自然語調' },
                     ].map((s) => {
                       const isCur = speechStyle === s.id;
                       return (

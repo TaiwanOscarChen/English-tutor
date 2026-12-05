@@ -279,7 +279,7 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   viscosity: "微斯卡斯替",
   die: "代",
   dies: "代斯",
-  jump: "強普",
+  jump: "醬普",
   jig: "吉格",
   tuning: "吞寧",
   light: "賴特",
@@ -305,7 +305,88 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   plc: "批艾歐西",
   mark: "馬克",
   remote: "瑞莫特",
-  mode: "莫德"
+  mode: "莫德",
+  export: "艾克斯珀特",
+  trace: "吹斯",
+  initial: "以尼秀",
+  press: "普瑞斯",
+  timer: "太默",
+  present: "普瑞森特",
+  placement: "普雷斯門特",
+  surface: "瑟菲斯",
+  load: "洛德",
+  port: "珀特",
+  loadport: "洛德珀特",
+  process: "普羅賽斯",
+  end: "恩德",
+  state: "斯戴特",
+  secs: "賽克斯",
+  aoi: "欸歐愛",
+  machine: "馬興",
+  wait: "威特",
+  for: "佛",
+  and: "安德",
+  to: "吐",
+  of: "歐夫",
+  in: "因",
+  on: "昂",
+  at: "艾特",
+  with: "威斯",
+  from: "弗朗",
+  by: "拜",
+  please: "普利斯",
+  could: "庫德",
+  should: "許德",
+  right: "賴特",
+  main: "梅恩",
+  panel: "潘諾",
+  host: "吼斯特",
+  data: "戴塔",
+  file: "發爾",
+  result: "瑞佐特",
+  shift: "雪夫特",
+  need: "尼德",
+  help: "黑爾普",
+  call: "扣",
+  send: "仙德",
+  unload: "安洛德",
+  hold: "吼德",
+  change: "圈橘",
+  part: "帕特",
+  camera: "凱默拉",
+  setup: "塞特阿普",
+  execute: "艾克塞Q特",
+  apply: "額普賴",
+  system: "西斯頓",
+  slot: "斯拉特",
+  optics: "阿普提克斯",
+  damaged: "戴密居德",
+  immediately: "以米迪特利",
+  sequence: "西昆斯",
+  enable: "因欸伯",
+  disable: "迪斯欸伯",
+  monitor: "瑪尼特",
+  next: "內克斯",
+  gate: "給特",
+  water: "沃特",
+  helium: "希利恩",
+  nitrogen: "奈抽真",
+  euv: "伊優微",
+  pm: "批艾姆",
+  sop: "艾斯歐批",
+  map: "麥普",
+  here: "希爾",
+  there: "賊爾",
+  my: "麥",
+  your: "優爾",
+  our: "奧爾",
+  bad: "貝德",
+  one: "萬",
+  two: "兔",
+  three: "斯瑞",
+  four: "佛",
+  five: "發夫",
+  ten: "天"
 };
 
 export function getMandarinPhoneticFromSentence(english: string, taiwanPhonetic?: string): string {
@@ -1165,16 +1246,20 @@ export function getSentenceComponents(lesson: Lesson, sentenceItem: LessonSenten
     .split(/\s+/)
     .filter(Boolean);
 
-  // Pattern A: "... is/are <adj/state>" (e.g. "The sensor signal is back", "Motor calibration is done", "Oil level is full now")
-  const beIdx = words.findIndex((w, i) => i > 0 && /^(is|are|was|were)$/i.test(w));
-  if (beIdx > 0 && beIdx < words.length - 1) {
-    const subjWords = words.slice(0, beIdx);
-    const beWord = words[beIdx];
-    const restWords = words.slice(beIdx + 1);
+  // Pattern A: "... is/are/looks/seems/stays <adj/state>" (e.g. "The sensor signal is back", "The O-ring looks good", "Motor calibration is done")
+  const linkingIdx = words.findIndex(
+    (w, i) =>
+      i > 0 &&
+      /^(is|are|was|were|looks|look|seems|seem|sounds|sound|feels|feel|stays|stay|remains|remain|becomes|become)$/i.test(w)
+  );
+  if (linkingIdx > 0 && linkingIdx < words.length - 1) {
+    const subjWords = words.slice(0, linkingIdx);
+    const linkVerb = words[linkingIdx];
+    const restWords = words.slice(linkingIdx + 1);
     return {
       subject: subjWords.join(' '),
-      action: beWord,
-      bridge: subjWords[0]?.toLowerCase() === 'the' ? 'the' : beWord,
+      action: linkVerb,
+      bridge: subjWords[0]?.toLowerCase() === 'the' ? 'the' : linkVerb,
       object: restWords.join(' ')
     };
   }
@@ -1202,8 +1287,15 @@ export function getSentenceComponents(lesson: Lesson, sentenceItem: LessonSenten
     };
   }
 
-  // Pattern C: Standard 4+ words fallback
-  if (words.length >= 4) {
+  // Pattern C: Standard 4+ words fallback (keep leading determiner + noun together as subject, e.g. "The O-ring seals well")
+  if (words.length >= 4 && /^(the|a|an|this|that|my|our)$/i.test(words[0])) {
+    return {
+      subject: sanitize(`${words[0]} ${words[1]}`),
+      action: sanitize(words[2]),
+      bridge: sanitize(words[0]),
+      object: sanitize(words.slice(3).join(' '))
+    };
+  } else if (words.length >= 4) {
     return {
       subject: sanitize(words[0]),
       action: sanitize(words[1]),

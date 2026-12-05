@@ -36,7 +36,7 @@ export const ScrollToTopButton: React.FC = () => {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.8, y: 15 }}
           transition={{ duration: 0.2 }}
-          className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-40 pointer-events-auto"
+          className="fixed bottom-20 md:bottom-14 right-4 sm:right-6 z-40 pointer-events-auto"
         >
           <button
             type="button"

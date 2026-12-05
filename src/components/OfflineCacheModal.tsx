@@ -93,6 +93,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
   const [preloadProgress, setPreloadProgress] = useState<CloudAudioBatchProgress | null>(null);
   const preloadAbortRef = React.useRef<AbortController | null>(null);
   const copyTimerRef = React.useRef<number | null>(null);
+  const pruneTimerRef = React.useRef<number | null>(null);
 
   const playlist = useOfflineSpeechPlaylist();
 
@@ -131,7 +132,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
     for (const item of items) {
       const cleaned = cleanEnglishText(item.text);
       if (!cleaned) continue;
-      for (const chunkText of splitTtsChunks(cleaned, 155)) {
+      for (const chunkText of splitTtsChunks(cleaned, 280)) {
         const dedupeKey = `${item.lang}::${chunkText.toLowerCase()}`;
         if (!seen.has(dedupeKey)) {
           seen.add(dedupeKey);
@@ -286,7 +287,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
       for (const item of pack.rawItems) {
         const cleaned = cleanEnglishText(item.text);
         if (!cleaned) continue;
-        for (const chunkText of splitTtsChunks(cleaned, 155)) {
+        for (const chunkText of splitTtsChunks(cleaned, 280)) {
           const key = `${item.lang}::${chunkText.toLowerCase()}`;
           if (!seen.has(key)) {
             seen.add(key);
@@ -390,6 +391,10 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
+      }
+      if (pruneTimerRef.current !== null) {
+        window.clearTimeout(pruneTimerRef.current);
+        pruneTimerRef.current = null;
       }
     };
   }, [isOpen]);
@@ -754,7 +759,13 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
                     refreshCacheStats();
                     if (res.deletedCount > 0) {
                       setPruneNotice(`已釋放 ${res.deletedCount} 段最久未用音檔 (${(res.freedBytes / 1024).toFixed(0)} KB)`);
-                      window.setTimeout(() => setPruneNotice(null), 3500);
+                      if (pruneTimerRef.current !== null) {
+                        window.clearTimeout(pruneTimerRef.current);
+                      }
+                      pruneTimerRef.current = window.setTimeout(() => {
+                        setPruneNotice(null);
+                        pruneTimerRef.current = null;
+                      }, 3500);
                     }
                   }}
                   className="px-2 py-0.5 rounded-lg bg-slate-950 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-200 font-bold text-[10px] cursor-pointer transition-colors"

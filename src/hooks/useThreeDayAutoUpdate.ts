@@ -88,42 +88,62 @@ export function useThreeDayAutoUpdate() {
   }, []);
 
   // Fetch or load bundle for current cycle
-  const fetchThreeDayBundle = useCallback(async (targetCycle: number, force = false) => {
+  const fetchThreeDayBundle = useCallback(async (targetCycle: number, force = false, signal?: AbortSignal) => {
     setIsUpdating(true);
     try {
       const response = await fetch('/api/3day-auto-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cycleNumber: targetCycle, forceRefresh: force })
+        body: JSON.stringify({ cycleNumber: targetCycle, forceRefresh: force }),
+        signal
       });
       if (response.ok) {
         const data: ThreeDayUpdateBundle = await response.json();
-        setThreeDayBundle(data);
-        localStorage.setItem(`fse_3day_bundle_v${targetCycle}`, JSON.stringify(data));
-        localStorage.setItem('fse_last_3day_cycle', targetCycle.toString());
-        queueAutoServerSync(500);
+        if (signal?.aborted) return;
+        if (data && Array.isArray(data.lessons)) {
+          setThreeDayBundle(data);
+          try {
+            localStorage.setItem(`fse_3day_bundle_v${targetCycle}`, JSON.stringify(data));
+            localStorage.setItem('fse_last_3day_cycle', targetCycle.toString());
+          } catch {}
+          queueAutoServerSync(500);
+        }
       }
-    } catch (err) {
-      console.info('Using local cached 3-day update bundle.');
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        console.info('Using local cached 3-day update bundle.');
+      }
     } finally {
-      setIsUpdating(false);
+      if (!signal?.aborted) {
+        setIsUpdating(false);
+      }
     }
   }, []);
 
   // Check on load or when cycle changes
   useEffect(() => {
-    const savedBundle = localStorage.getItem(`fse_3day_bundle_v${cycleNumber}`);
+    const controller = new AbortController();
+    let savedBundle: string | null = null;
+    try {
+      savedBundle = localStorage.getItem(`fse_3day_bundle_v${cycleNumber}`);
+    } catch {}
 
     if (savedBundle) {
       try {
         const parsed = JSON.parse(savedBundle);
-        setThreeDayBundle(parsed);
-      } catch (e) {
-        fetchThreeDayBundle(cycleNumber);
+        if (parsed && Array.isArray(parsed.lessons)) {
+          setThreeDayBundle(parsed);
+        } else {
+          fetchThreeDayBundle(cycleNumber, false, controller.signal);
+        }
+      } catch {
+        fetchThreeDayBundle(cycleNumber, false, controller.signal);
       }
     } else {
-      fetchThreeDayBundle(cycleNumber);
+      fetchThreeDayBundle(cycleNumber, false, controller.signal);
     }
+
+    return () => controller.abort();
   }, [cycleNumber, fetchThreeDayBundle]);
 
   const triggerManualUpdate = async () => {

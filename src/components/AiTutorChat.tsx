@@ -1,14 +1,38 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Bot, User, Send, Volume2, Sparkles, RefreshCw, Copy, Check, Wrench, FileText, Cpu, Wand2 } from 'lucide-react';
+import { Bot, User, Send, Volume2, Sparkles, RefreshCw, Copy, Check, Wrench, FileText, Cpu, Wand2, Scissors, Lightbulb } from 'lucide-react';
 import { speakEnglish, cancelSpeech } from '../utils/speech';
 import { sanitizeTextToPublicSafe } from '../utils/pipSanitizer';
 import { motion, AnimatePresence } from 'motion/react';
+
+interface WordBreakdownChunk {
+  part: string;
+  reading: string;
+  explanation: string;
+}
+
+interface WordBreakdownData {
+  term: string;
+  meaning_zh: string;
+  kk_phonetic: string;
+  elementary_breakdown: WordBreakdownChunk[];
+  taiwan_phonetic: string;
+  memory_story: string;
+  fab_sentence_en: string;
+  fab_sentence_zh: string;
+  fab_sentence_svo: {
+    subject: string;
+    action: string;
+    object: string;
+  };
+  fab_sentence_phonetic: string;
+}
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   timestamp?: string;
+  wordBreakdown?: WordBreakdownData;
 }
 
 interface AiTutorChatProps {
@@ -21,9 +45,18 @@ const MAX_STORED_MESSAGES = 40;
 
 const COACH_MODES = [
   { id: 'all', name: '全能解答', icon: Sparkles, promptPrefix: '' },
+  { id: 'word_decompose', name: '單字拆解', icon: Scissors, promptPrefix: '' },
   { id: 'troubleshoot', name: '機台排錯', icon: Wrench, promptPrefix: '【機台排錯情境】請協助解答以下問題：' },
   { id: 'handover', name: '交接報告', icon: FileText, promptPrefix: '【無塵室交接報告】請提供英文說法與拆解：' },
   { id: 'pronounce', name: '語序拆解', icon: Cpu, promptPrefix: '【國小拆解 ✕ 台味諧音】請幫我拆解這句英文：' },
+];
+
+const SAMPLE_DECOMPOSE_TERMS = [
+  { term: 'calibration', zh: '校正' },
+  { term: 'lithography', zh: '微影製程' },
+  { term: 'substrate', zh: '基板' },
+  { term: 'interlock', zh: '安全連鎖' },
+  { term: 'contamination', zh: '微粒汙染' },
 ];
 
 const CATEGORIZED_QUESTIONS = [
@@ -58,7 +91,11 @@ function loadPersistedMessages(): Message[] {
           id: String(m.id || `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
           role: m.role as 'user' | 'assistant',
           content: sanitizeTextToPublicSafe(m.content).text || m.content,
-          timestamp: typeof m.timestamp === 'string' ? m.timestamp : undefined
+          timestamp: typeof m.timestamp === 'string' ? m.timestamp : undefined,
+          wordBreakdown:
+            m.wordBreakdown && typeof m.wordBreakdown.term === 'string'
+              ? m.wordBreakdown
+              : undefined,
         }));
       if (valid.length > 0) return valid;
     }
@@ -170,8 +207,10 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [activeMode, setActiveMode] = useState('all');
+  const [showTermSuggestions, setShowTermSuggestions] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const fallbackAbortRef = useRef<AbortController | null>(null);
   const fallbackTimeoutRef = useRef<number | null>(null);
@@ -204,9 +243,125 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
+  /**
+   * 立即呼叫「國小拆解法 ✕ 台味諧音 ✕ 晶圓廠情境短句」單字拆解引擎，直接於對話中呈現
+   */
+  const handleWordDecompose = async (explicitTerm?: string) => {
+    const rawTerm = (explicitTerm ?? input).trim();
+    if (isLoading) return;
+
+    if (!rawTerm) {
+      setActiveMode('word_decompose');
+      setShowTermSuggestions(true);
+      inputRef.current?.focus();
+      return;
+    }
+
+    const safeTerm = sanitizeTextToPublicSafe(rawTerm).text.trim() || rawTerm;
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const userMsg: Message = {
+      id: 'u-wd-' + Date.now(),
+      role: 'user',
+      content: `【單字拆解】${safeTerm}`,
+      timestamp: nowTime,
+    };
+    const assistantMsgId = 'a-wd-' + (Date.now() + 1);
+
+    setMessages((prev) => [
+      ...prev,
+      userMsg,
+      { id: assistantMsgId, role: 'assistant', content: '', timestamp: nowTime },
+    ]);
+    setStreamingMsgId(assistantMsgId);
+    if (!explicitTerm) setInput('');
+    setShowTermSuggestions(false);
+    setIsLoading(true);
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 14000);
+
+    try {
+      const res = await fetch('/api/decompose-word', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ term: safeTerm }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        throw new Error(`Decompose failed (${res.status})`);
+      }
+
+      const data: WordBreakdownData = await res.json();
+      if (!isMountedRef.current || (controller.signal.aborted && !timedOut)) return;
+
+      const summaryText = `已為你拆解「${data.term}」（${data.meaning_zh}）！\n台味諧音：${data.taiwan_phonetic}\n記憶法：${data.memory_story}\n晶圓廠短句：「${data.fab_sentence_en}」（${data.fab_sentence_zh}）`;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? { ...m, content: summaryText, wordBreakdown: data }
+            : m
+        )
+      );
+    } catch {
+      if (!isMountedRef.current || (controller.signal.aborted && !timedOut)) return;
+      const fallbackParts = safeTerm.replace(/[^a-zA-Z0-9-]/g, '').match(/.{1,4}/g) || [safeTerm];
+      const fallbackData: WordBreakdownData = {
+        term: safeTerm,
+        meaning_zh: `無塵室專業術語「${safeTerm}」`,
+        kk_phonetic: `/${safeTerm.toLowerCase()}/`,
+        elementary_breakdown: fallbackParts.map((p, idx) => ({
+          part: p,
+          reading: p.toLowerCase(),
+          explanation: `第 ${idx + 1} 段音節拆解`,
+        })),
+        taiwan_phonetic: `【${fallbackParts.join(' ｜ ')}】`,
+        memory_story: `把「${safeTerm}」拆成 ${fallbackParts.join(' - ')} 分段慢唸三次，搭配現場動作立刻記牢！`,
+        fab_sentence_en: `Please check the ${safeTerm.toLowerCase()} status.`,
+        fab_sentence_zh: `請確認 ${safeTerm} 的狀態。`,
+        fab_sentence_svo: {
+          subject: 'You (你)',
+          action: 'check (檢查)',
+          object: `the ${safeTerm.toLowerCase()} status`,
+        },
+        fab_sentence_phonetic: `【普利斯 ｜ 卻克 ｜ 德 ｜ ${fallbackParts.join(' ｜ ')} ｜ 史戴特斯】`,
+      };
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                content: `已為你拆解「${fallbackData.term}」：\n台味諧音：${fallbackData.taiwan_phonetic}\n晶圓廠短句：「${fallbackData.fab_sentence_en}」`,
+                wordBreakdown: fallbackData,
+              }
+            : m
+        )
+      );
+    } finally {
+      window.clearTimeout(timeoutId);
+      if (isMountedRef.current) {
+        setIsLoading(false);
+        setStreamingMsgId(null);
+      }
+    }
+  };
+
   const handleSend = async (customQuestion?: string) => {
     const rawInput = customQuestion || input.trim();
     if (!rawInput || isLoading) return;
+
+    // 若使用者目前在「單字拆解」模式，直接自動呼叫國小拆解法引擎
+    if (activeMode === 'word_decompose' && !customQuestion) {
+      await handleWordDecompose(rawInput);
+      return;
+    }
 
     const safeQuestion = sanitizeTextToPublicSafe(rawInput).text || rawInput;
     const currentModeObj = COACH_MODES.find((m) => m.id === activeMode);
@@ -238,7 +393,11 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 16000);
+    let streamTimedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      streamTimedOut = true;
+      controller.abort();
+    }, 16000);
 
     try {
       const streamRes = await fetch('/api/chat-stream', {
@@ -306,7 +465,8 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
         throw new Error('Empty stream response');
       }
     } catch {
-      if (!isMountedRef.current || controller.signal.aborted) return;
+      if (!isMountedRef.current || (controller.signal.aborted && !streamTimedOut)) return;
+      let fallbackTimedOut = false;
       try {
         fallbackAbortRef.current?.abort();
         const fallbackCtrl = new AbortController();
@@ -314,7 +474,10 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
         if (fallbackTimeoutRef.current !== null) {
           window.clearTimeout(fallbackTimeoutRef.current);
         }
-        fallbackTimeoutRef.current = window.setTimeout(() => fallbackCtrl.abort(), 9000);
+        fallbackTimeoutRef.current = window.setTimeout(() => {
+          fallbackTimedOut = true;
+          fallbackCtrl.abort();
+        }, 9000);
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -329,7 +492,7 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
           fallbackTimeoutRef.current = null;
         }
         const data = await res.json();
-        if (!isMountedRef.current || fallbackCtrl.signal.aborted) return;
+        if (!isMountedRef.current || (fallbackCtrl.signal.aborted && !fallbackTimedOut)) return;
         const cleanReply = sanitizeTextToPublicSafe(
           data.reply || '建議使用極簡 4 字 SVO 句型：「I test the sensor.」（我測試感應器）或「We tune the light.」（我們調整光源）。'
         ).text;
@@ -337,7 +500,7 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
           prev.map((m) => (m.id === assistantMsgId ? { ...m, content: cleanReply } : m))
         );
       } catch {
-        if (!isMountedRef.current || fallbackAbortRef.current?.signal.aborted) return;
+        if (!isMountedRef.current || (fallbackAbortRef.current?.signal.aborted && !fallbackTimedOut)) return;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
@@ -445,14 +608,30 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
             <button
               key={mode.id}
               type="button"
-              onClick={() => setActiveMode(mode.id)}
+              onClick={() => {
+                setActiveMode(mode.id);
+                setShowTermSuggestions(mode.id === 'word_decompose');
+                if (mode.id === 'word_decompose') {
+                  inputRef.current?.focus();
+                }
+              }}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/60 shadow-sm'
+                  ? mode.id === 'word_decompose'
+                    ? 'bg-amber-400/20 text-amber-200 border border-amber-400/60 shadow-sm'
+                    : 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/60 shadow-sm'
                   : 'bg-slate-900/80 text-slate-400 hover:text-slate-200 border border-slate-800'
               }`}
             >
-              <Icon className={`w-3 h-3 ${isActive ? 'text-cyan-400' : 'text-slate-400'}`} />
+              <Icon
+                className={`w-3 h-3 ${
+                  isActive
+                    ? mode.id === 'word_decompose'
+                      ? 'text-amber-300'
+                      : 'text-cyan-400'
+                    : 'text-slate-400'
+                }`}
+              />
               <span>{mode.name}</span>
             </button>
           );
@@ -523,6 +702,148 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
                 >
                   {msg.role === 'user' ? (
                     <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+                  ) : msg.wordBreakdown ? (
+                    <div className="space-y-2.5">
+                      {/* Header: Term + KK + Meaning + Audio */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-2">
+                            <span className="text-base sm:text-lg font-mono font-black text-amber-300">
+                              {msg.wordBreakdown.term}
+                            </span>
+                            <span className="text-xs font-mono text-cyan-300">
+                              {msg.wordBreakdown.kk_phonetic}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-slate-200 mt-0.5">
+                            {msg.wordBreakdown.meaning_zh}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => speakEnglish(msg.wordBreakdown!.term, speechSpeed)}
+                            className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            title="朗讀此專業術語"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                            <span>發音</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => speakEnglish(msg.wordBreakdown!.term, 0.7)}
+                            className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-mono text-[10px] font-bold cursor-pointer tabular-nums"
+                            title="0.7x 慢速拆解發音"
+                          >
+                            0.7x
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 1. Elementary Syllable / Root Breakdown */}
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-mono font-black text-cyan-300 flex items-center gap-1">
+                          <Scissors className="w-3 h-3" />
+                          <span>國小拆解法（音節 / 字塊拆解）</span>
+                        </div>
+                        <div className="flex flex-wrap items-stretch gap-1.5">
+                          {msg.wordBreakdown.elementary_breakdown.map((chunk, cIdx) => (
+                            <div
+                              key={cIdx}
+                              className="flex-1 min-w-[100px] px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700/80 space-y-0.5"
+                            >
+                              <div className="flex items-baseline justify-between gap-1">
+                                <span className="font-mono font-black text-sm text-slate-100">
+                                  {chunk.part}
+                                </span>
+                                <span className="text-[11px] font-bold text-amber-300">
+                                  {chunk.reading}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 leading-snug">
+                                {chunk.explanation}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 2. Taiwan Phonetic + Vivid Memory Story */}
+                      <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                          <span className="font-black text-amber-200">台味諧音記憶法：</span>
+                          <span className="font-mono font-black text-amber-300">
+                            {msg.wordBreakdown.taiwan_phonetic}
+                          </span>
+                        </div>
+                        <p className="text-xs text-amber-100/95 leading-relaxed">
+                          {msg.wordBreakdown.memory_story}
+                        </p>
+                      </div>
+
+                      {/* 3. Cleanroom Fab Context Short Sentence */}
+                      <div className="p-2.5 rounded-xl bg-slate-900/95 border border-cyan-500/30 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono font-black text-emerald-300">
+                            晶圓廠現場實戰短句
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => speakEnglish(msg.wordBreakdown!.fab_sentence_en, speechSpeed)}
+                              className="px-2 py-0.5 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>朗讀</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => speakEnglish(msg.wordBreakdown!.fab_sentence_en, 0.72)}
+                              className="px-1.5 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[10px] font-bold cursor-pointer tabular-nums"
+                            >
+                              0.7x
+                            </button>
+                            {onDecomposePhrase && (
+                              <button
+                                type="button"
+                                onClick={() => onDecomposePhrase(msg.wordBreakdown!.fab_sentence_en)}
+                                className="px-1.5 py-0.5 rounded-md bg-amber-400/15 hover:bg-amber-400/30 text-amber-300 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                title="送入完整 SVO 拆解視窗"
+                              >
+                                <Wand2 className="w-2.5 h-2.5" />
+                                <span>進階</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-sm font-mono font-black text-slate-100">
+                            {msg.wordBreakdown.fab_sentence_en}
+                          </div>
+                          <div className="text-xs text-slate-300 mt-0.5">
+                            {msg.wordBreakdown.fab_sentence_zh}
+                          </div>
+                          <div className="text-[11px] font-mono text-amber-200/90 mt-1">
+                            諧音：{msg.wordBreakdown.fab_sentence_phonetic}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-800 text-[10px] font-mono">
+                          <div className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800">
+                            <span className="text-cyan-400 font-bold block">S 主角</span>
+                            <span className="text-slate-200 break-words">{msg.wordBreakdown.fab_sentence_svo.subject}</span>
+                          </div>
+                          <div className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800">
+                            <span className="text-amber-400 font-bold block">V 動作</span>
+                            <span className="text-slate-200 break-words">{msg.wordBreakdown.fab_sentence_svo.action}</span>
+                          </div>
+                          <div className="px-2 py-1 rounded-lg bg-slate-950 border border-slate-800">
+                            <span className="text-emerald-400 font-bold block">O 對象</span>
+                            <span className="text-slate-200 break-words">{msg.wordBreakdown.fab_sentence_svo.object}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   ) : msg.content ? (
                     <div>
                       {renderStructuredContent(msg.content)}
@@ -532,12 +853,12 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
                     </div>
                   ) : (
                     <div className="text-xs font-mono text-cyan-300">
-                      正在連線晶圓教練並即時生成回覆...
+                      正在連線晶圓教練並即時拆解回覆...
                     </div>
                   )}
 
-                  {/* Extracted English Phrase Practice Chips */}
-                  {extractedPhrases.length > 0 && (
+                  {/* Extracted English Phrase Practice Chips (for standard prose messages) */}
+                  {!msg.wordBreakdown && extractedPhrases.length > 0 && (
                     <div className="pt-1.5 border-t border-slate-800/70 flex flex-wrap items-center gap-1.5">
                       {extractedPhrases.map((phrase, pIdx) => (
                         <div
@@ -643,8 +964,27 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
         <div ref={chatEndRef} />
       </div>
 
-      {/* Compact Input Bar */}
-      <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 shrink-0">
+      {/* Compact Input Bar + Quick Word Decompose Bar */}
+      <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 shrink-0 space-y-2">
+        {(showTermSuggestions || activeMode === 'word_decompose') && (
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
+            <span className="text-amber-300 font-black shrink-0 flex items-center gap-1">
+              <Scissors className="w-3 h-3" />
+              一鍵拆解範例：
+            </span>
+            {SAMPLE_DECOMPOSE_TERMS.map((item) => (
+              <button
+                key={item.term}
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleWordDecompose(item.term)}
+                className="px-2 py-0.5 rounded-lg bg-amber-400/12 hover:bg-amber-400/25 border border-amber-400/35 text-amber-200 font-mono font-bold whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+              >
+                {item.term} <span className="font-sans text-slate-300 font-normal">({item.zh})</span>
+              </button>
+            ))}
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -653,18 +993,36 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
           className="flex items-center gap-2"
         >
           <input
+            ref={inputRef}
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={
-              activeMode === 'troubleshoot'
+              activeMode === 'word_decompose'
+                ? '輸入專業術語或困難單字（例: lithography、calibration、interlock）...'
+                : activeMode === 'troubleshoot'
                 ? '請輸入 Error Code 或異常現象 (例: Pump Overheat)...'
                 : activeMode === 'handover'
                 ? '請輸入欲交接內容 (例: 更換感應器並完成校正)...'
-                : '詢問無塵室英文句子、文法拆解、台味諧音或情境問答...'
+                : '輸入專業術語點「單字拆解」，或直接詢問無塵室英文問題...'
             }
-            className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 font-sans shadow-inner"
+            className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 font-sans shadow-inner"
           />
+          <button
+            id="ai-tutor-word-decompose-btn"
+            type="button"
+            disabled={isLoading}
+            onClick={() => handleWordDecompose()}
+            className={`px-3 py-2 rounded-xl font-black transition-all cursor-pointer disabled:opacity-50 shrink-0 flex items-center gap-1 text-xs border ${
+              activeMode === 'word_decompose' || input.trim()
+                ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/60 text-cyan-200'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-300'
+            }`}
+            title="立即呼叫國小拆解法，生成台味諧音記憶法與晶圓廠情境短句"
+          >
+            <Scissors className="w-3.5 h-3.5 shrink-0" />
+            <span className="whitespace-nowrap">單字拆解</span>
+          </button>
           <button
             type="submit"
             disabled={!input.trim() || isLoading}

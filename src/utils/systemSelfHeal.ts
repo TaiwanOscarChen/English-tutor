@@ -87,7 +87,8 @@ const ARRAY_STORAGE_KEYS = new Set([
   'fab_flashcard_mastered',
   'fse_offline_reviewed_vocab_ids',
   'fse_mastered_vocab_ids',
-  'fse_ai_tutor_messages'
+  'fse_ai_tutor_messages',
+  'fse_weakness_vocab_v1'
 ]);
 
 const OBJECT_STORAGE_KEYS = new Set([
@@ -96,8 +97,13 @@ const OBJECT_STORAGE_KEYS = new Set([
   'fse_quiz_answers',
   'fab_fse_lesson_notes',
   'fab_fse_vocab_notes',
+  'fse_note_timestamps_v1',
   'fse_drive_prefs_v2',
-  'fse_srs_memory_v1'
+  'fse_drive_prefs_v3',
+  'fse_story_segment_speeds_v1',
+  'fse_srs_memory_v1',
+  'fse_shadowing_scores_v1',
+  'fse_pronunciation_analytics_v1'
 ]);
 
 /**
@@ -372,8 +378,8 @@ export async function runFullSystemDiagnostics(): Promise<SystemHealthReport> {
       voiceCount,
       audioContextState,
       details: voiceCount > 0
-        ? `語音引擎正常（已加載 ${voiceCount} 組本機與國際聲線 + 雲端雙引擎熱備援）`
-        : '語音引擎正常（已啟用本機與雲端高音質雙軌發音引擎）'
+        ? `語音引擎正常（已啟用 AI 口語男聲神經引擎 + ${voiceCount} 組本機離線備援聲線）`
+        : '語音引擎正常（已啟用 AI 口語男聲雙軌神經發音引擎）'
     },
     aiEngine: {
       status: aiStatus,

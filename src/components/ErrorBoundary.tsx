@@ -30,8 +30,29 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
+  private isStaleBundleOrHookError(error: Error | null): boolean {
+    if (!error) return false;
+    const msg = `${error.name || ''} ${error.message || ''}`;
+    return (
+      /Cannot read properties of null \(reading 'use/i.test(msg) ||
+      /Invalid hook call/i.test(msg) ||
+      /Failed to fetch dynamically imported module/i.test(msg) ||
+      /Importing a module script failed/i.test(msg) ||
+      /ChunkLoadError/i.test(msg)
+    );
+  }
+
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Unhandled runtime error caught by ErrorBoundary:', error, errorInfo);
+    if (this.isStaleBundleOrHookError(error)) {
+      try {
+        const lastReload = Number(sessionStorage.getItem('fse_auto_reload_ts') || '0');
+        if (Date.now() - lastReload > 15000) {
+          sessionStorage.setItem('fse_auto_reload_ts', String(Date.now()));
+          window.location.reload();
+        }
+      } catch {}
+    }
   }
 
   componentWillUnmount() {
@@ -47,6 +68,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
   handleSafeSelfHeal = () => {
     try {
+      if (this.isStaleBundleOrHookError(this.state.error)) {
+        window.location.reload();
+        return;
+      }
       const res = runStorageSelfHealing();
       this.setState({
         healMessage:

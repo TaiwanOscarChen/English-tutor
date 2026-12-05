@@ -12,12 +12,23 @@ import {
   playCleanroomConfirmationCue,
   playAmbientInterSentenceCue,
   getAmbientSoundType,
+  getCurrentPlayingAmbientType,
+  getContinuousAmbientTelemetry,
+  setContinuousAmbientDucking,
   getSharedAudioContext,
   ensureSharedAudioContextRunning,
   triggerHapticFeedback,
   triggerHapticStepPulse,
   triggerHapticPhraseComplete
 } from './audioEffects';
+import {
+  analyzeSpeechContextEmotion,
+  ContextualEmotionLevel,
+  ContextualEmotionAnalysis
+} from './contextEmotionAnalyzer';
+
+export { analyzeSpeechContextEmotion };
+export type { ContextualEmotionLevel, ContextualEmotionAnalysis };
 
 export type SpeechEnginePhase =
   | 'IDLE'
@@ -209,6 +220,251 @@ export interface SpeechQueueProgressState {
 export type SpeechStylePreset = 'cleanroom' | 'natural' | 'slow_clarity';
 export type LoudnessBoostMode = 'standard' | 'loud' | 'boost_max';
 export type AccentMode = 'tw_fab' | 'us_standard' | 'tw_mandarin_bilingual';
+export type VoiceTonePreset = 'calm' | 'urgent' | 'friendly';
+
+export interface VoiceToneOption {
+  id: VoiceTonePreset;
+  label: string;
+  shortLabel: string;
+  scenarioLabel: string;
+  description: string;
+  sampleEn: string;
+  sampleZh: string;
+  rateFactor: number;
+  pitchDelta: number;
+}
+
+export const VOICE_TONE_OPTIONS: VoiceToneOption[] = [
+  {
+    id: 'calm',
+    label: '專業冷靜（標準）',
+    shortLabel: '專業冷靜',
+    scenarioLabel: '溫潤流暢簡報',
+    description: '沉穩溫潤、語調抑揚頓挫自然流暢，適合日常保養、技術說明與標準發音訓練。',
+    sampleEn: 'I check the chamber pressure and log the baseline value.',
+    sampleZh: '我確認腔體壓力並記錄基準數值。',
+    rateFactor: 1.0,
+    pitchDelta: 0.0
+  },
+  {
+    id: 'urgent',
+    label: '急促維修（警報情境）',
+    shortLabel: '急促維修',
+    scenarioLabel: '明快緊急處置',
+    description: '節奏明快有起伏、關鍵動作重音果斷流暢，模擬無塵室機台跳警現場通話。',
+    sampleEn: 'Alarm triggered on chamber two! Lock the valve and check the interlock now.',
+    sampleZh: '二號腔體觸發警報！立刻鎖定閥門並檢查安全連鎖。',
+    rateFactor: 1.05,
+    pitchDelta: 0.03
+  },
+  {
+    id: 'friendly',
+    label: '友善交接（同事互動）',
+    shortLabel: '友善交接',
+    scenarioLabel: '輕快自然旋律',
+    description: '像真人朋友輕鬆對話，語氣輕快有旋律起伏，最適合輪班交接、同事互動與駕車故事聽。',
+    sampleEn: 'Hey, the pump is running smoothly now. Let me walk you through the handover.',
+    sampleZh: '嗨，幫浦現在運轉很順喔，我帶你快速看一下交接重點。',
+    rateFactor: 1.0,
+    pitchDelta: 0.02
+  }
+];
+
+/**
+ * 晶圓廠環境音效模擬配置 (Fab Environment Sound Simulation Configuration)
+ * 當切換至『急促維修』或『友善交接』模式時，動態疊加微弱的背景無塵室層流氣流聲，
+ * 並同步調整 AI 發音節奏（語速微調、分段呼吸間隔與句間停頓）以匹配該情境的壓力等級。
+ */
+export type FabPressureLevel = 'low' | 'moderate' | 'high';
+
+export interface FabAmbienceProfile {
+  tone: VoiceTonePreset;
+  pressureLevel: FabPressureLevel;
+  pressureRank: 0 | 1 | 2;
+  pressureLabelZh: string;
+  shortBadgeZh: string;
+  environmentNameZh: string;
+  descriptionZh: string;
+  /** 是否於發音期間動態疊加微弱背景無塵室層流氣流聲 */
+  airflowEnabled: boolean;
+  /** 背景層流氣流主增益（保持輕柔通透，絕不遮蔽 AI 人聲清晰度） */
+  airflowGain: number;
+  /** FFU 過濾風扇低通截止頻率 (Hz) */
+  airflowLowpassHz: number;
+  /** 無塵室風道共振帶通中心頻率 (Hz) */
+  airflowBandpassHz: number;
+  /** 風道帶通共振混合比例 (0 ~ 1) */
+  airflowBandpassMix: number;
+  /** 機台區微弱低頻 FFU 運轉基頻 (Hz) 與增益 */
+  ffuHumHz: number;
+  ffuHumGain: number;
+  /** 依情境壓力等級同步微調 AI 發音節奏倍率 */
+  rhythmRateMultiplier: number;
+  /** 依情境壓力等級縮放句間停頓倍率 (AudioScheduler bufferAfterMs) */
+  interSentencePauseScale: number;
+  /** 多段拼接與子句間微呼吸停頓 (ms) */
+  interChunkPauseMs: number;
+  /** 氣流背景淡入／淡出平滑時間 (秒) */
+  fadeInSec: number;
+  fadeOutSec: number;
+}
+
+export const FAB_AMBIENCE_SIMULATION_CONFIG: Record<VoiceTonePreset, FabAmbienceProfile> = {
+  calm: {
+    tone: 'calm',
+    pressureLevel: 'low',
+    pressureRank: 0,
+    pressureLabelZh: '低壓靜音 · 標準節奏',
+    shortBadgeZh: '靜音標準',
+    environmentNameZh: '無塵室安靜監控區',
+    descriptionZh: '純淨人聲無氣流疊加，維持平穩標準節奏，適合精準聽辨單字與音標。',
+    airflowEnabled: false,
+    airflowGain: 0,
+    airflowLowpassHz: 260,
+    airflowBandpassHz: 380,
+    airflowBandpassMix: 0,
+    ffuHumHz: 50,
+    ffuHumGain: 0,
+    rhythmRateMultiplier: 1.0,
+    interSentencePauseScale: 1.0,
+    interChunkPauseMs: 92,
+    fadeInSec: 0.2,
+    fadeOutSec: 0.25
+  },
+  friendly: {
+    tone: 'friendly',
+    pressureLevel: 'moderate',
+    pressureRank: 1,
+    pressureLabelZh: '溫和交接 · 舒緩層流',
+    shortBadgeZh: '柔氣流',
+    environmentNameZh: '無塵室交接走道層流',
+    descriptionZh: '疊加極輕柔的低頻走道層流氣流，放寬句間自然呼吸停頓，還原下班輪班交接氛圍。',
+    airflowEnabled: true,
+    airflowGain: 0.026,
+    airflowLowpassHz: 320,
+    airflowBandpassHz: 470,
+    airflowBandpassMix: 0.24,
+    ffuHumHz: 52,
+    ffuHumGain: 0.0045,
+    rhythmRateMultiplier: 0.99,
+    interSentencePauseScale: 1.14,
+    interChunkPauseMs: 118,
+    fadeInSec: 0.22,
+    fadeOutSec: 0.3
+  },
+  urgent: {
+    tone: 'urgent',
+    pressureLevel: 'high',
+    pressureRank: 2,
+    pressureLabelZh: '高壓急促 · FFU 氣流',
+    shortBadgeZh: '高壓氣流',
+    environmentNameZh: '機台維修區 FFU 層流氣流',
+    descriptionZh: '疊加具臨場感的無塵室 FFU 氣流與微弱機台底鳴，並壓縮句間停頓與加快推進節奏以匹配高壓搶修。',
+    airflowEnabled: true,
+    airflowGain: 0.048,
+    airflowLowpassHz: 500,
+    airflowBandpassHz: 710,
+    airflowBandpassMix: 0.36,
+    ffuHumHz: 62,
+    ffuHumGain: 0.0095,
+    rhythmRateMultiplier: 1.04,
+    interSentencePauseScale: 0.56,
+    interChunkPauseMs: 42,
+    fadeInSec: 0.14,
+    fadeOutSec: 0.24
+  }
+};
+
+/**
+ * 語音輸出自動增益（AGC）與無塵室氣流混音平衡配置 (Speech Output AGC & Airflow Mix-Balance Engine)
+ * 即時偵測背景無塵室氣流／機台環境音能量，並依選擇的語氣風格（專業冷靜、急促維修、友善交接）
+ * 與晶圓廠警報語境動態調校人聲輸出增益、3kHz 清晰度補償與側鏈背景氣流閃避比例，
+ * 確保晶圓廠警報與高壓維修情境下人聲絕對清晰、絕不被環境音蓋過。
+ */
+export interface SpeechAgcMixProfile {
+  tone: VoiceTonePreset;
+  labelZh: string;
+  /** 目標語音輸出 RMS 響度（線性振幅） */
+  targetSpeechRms: number;
+  /** 人聲對背景氣流最小訊噪比目標 (dB) */
+  minVoiceOverAirflowSnrDb: number;
+  /** AGC 最大補償增益倍率（受防破音限幅器保護） */
+  maxAgcGain: number;
+  /** AGC 最小平滑衰減倍率 */
+  minAgcGain: number;
+  /** 偵測到環境氣流時的基礎側鏈氣流壓縮比例 (0~1，越小代表背景氣流退讓越多) */
+  airflowDuckRatio: number;
+  /** 晶圓廠警報／故障碼情境下的緊急氣流退讓比例（人聲絕對優先） */
+  alarmAirflowDuckRatio: number;
+  /** 人聲 3kHz 穿透清晰度最大動態補償 (dB) */
+  maxClarityPresenceDb: number;
+  /** 混音策略說明 */
+  strategySummaryZh: string;
+}
+
+export const SPEECH_AGC_MIX_PROFILES: Record<VoiceTonePreset, SpeechAgcMixProfile> = {
+  calm: {
+    tone: 'calm',
+    labelZh: '專業冷靜 · 均勻廣播平衡',
+    targetSpeechRms: 0.165,
+    minVoiceOverAirflowSnrDb: 15.0,
+    maxAgcGain: 1.48,
+    minAgcGain: 0.85,
+    airflowDuckRatio: 0.52,
+    alarmAirflowDuckRatio: 0.26,
+    maxClarityPresenceDb: 1.6,
+    strategySummaryZh: '穩定維持 -15.6 dBFS 均勻人聲響度；若背景開啟常駐風扇或機台警報，平滑壓低背景並保持清晰咬字。'
+  },
+  urgent: {
+    tone: 'urgent',
+    labelZh: '急促維修 · 警報人聲優先',
+    targetSpeechRms: 0.205,
+    minVoiceOverAirflowSnrDb: 18.5,
+    maxAgcGain: 1.82,
+    minAgcGain: 0.92,
+    airflowDuckRatio: 0.42,
+    alarmAirflowDuckRatio: 0.22,
+    maxClarityPresenceDb: 3.2,
+    strategySummaryZh: '高壓搶修與警報情境強制鎖定 +18.5~24 dB 訊噪比：自動推升人聲增益與 3.15kHz 穿透度並深度壓低 FFU 氣流，確保絕不被蓋過。'
+  },
+  friendly: {
+    tone: 'friendly',
+    labelZh: '友善交接 · 舒緩對話混音',
+    targetSpeechRms: 0.178,
+    minVoiceOverAirflowSnrDb: 13.8,
+    maxAgcGain: 1.56,
+    minAgcGain: 0.88,
+    airflowDuckRatio: 0.68,
+    alarmAirflowDuckRatio: 0.28,
+    maxClarityPresenceDb: 2.0,
+    strategySummaryZh: '保留柔和無塵室走道氣流臨場感同時維持自然交談響度；遇故障碼警報時立即自動切換人聲優先保護。'
+  }
+};
+
+export interface CleanroomAirflowDetection {
+  isAirflowDetected: boolean;
+  source: 'none' | 'fab_sim_airflow' | 'continuous_fan' | 'continuous_alarm' | 'dual';
+  airflowRms: number;
+  airflowDb: number;
+  isContinuousAmbientActive: boolean;
+  isFabSimAirflowActive: boolean;
+}
+
+export interface SpeechAgcMixDecision {
+  enabled: boolean;
+  tone: VoiceTonePreset;
+  emotionLevel: ContextualEmotionLevel;
+  airflow: CleanroomAirflowDetection;
+  measuredSpeechRms: number;
+  appliedVoiceGain: number;
+  appliedVoiceGainDb: number;
+  appliedAirflowDuckRatio: number;
+  appliedAirflowDuckDb: number;
+  appliedClarityDb: number;
+  estimatedSnrDb: number;
+  alarmProtectionActive: boolean;
+  timestamp: number;
+}
 
 export interface SpeechLatencyEvent {
   id: string;
@@ -460,6 +716,8 @@ const TECHNICAL_PRONUNCIATION_MAP: [RegExp, string][] = [
   [/\bPC\b/g, 'P C'],
   [/\b2D\b/gi, 'two D'],
   [/\bC4\b/g, 'C four'],
+  [/\bCu\b(?=\s+(?:pad|pads|pillar|pillars|bump|bumps|layer|line|trace|cmp)\b)/g, 'copper'],
+  [/\bJIG\b/g, 'jig'],
 
   // 微影、黃光與曝光系統 (Photolithography & Track)
   [/\bEUV\b/g, 'E U V'],
@@ -733,15 +991,21 @@ export function preprocessSpeechText(input: string, isEnglish: boolean = true, c
   // 9. 將單詞間的斜線替換為自然空格
   text = text.replace(/([a-zA-Z0-9])\/([a-zA-Z0-9])/g, "$1 $2");
 
-  // 10. 移除多餘非法標點，保留基本發音停頓標點
-  text = text.replace(/[^a-zA-Z0-9\u4e00-\u9fa5\s.,'?!:%+\-]/g, " ");
+  // 10. 移除多餘非法標點，保留基本發音停頓標點（中文保留全形停頓標點，讓故事旁白有自然語氣停頓）
+  if (isEnglish) {
+    text = text.replace(/[^a-zA-Z0-9\u4e00-\u9fa5\s.,'?!:%+\-]/g, " ");
+  } else {
+    text = text.replace(/[^a-zA-Z0-9\u4e00-\u9fa5\s.,'?!:%+\-，。、！？：；]/g, " ");
+  }
 
-  // 11. 標準化連續標點與空白（不人工強插碎裂逗號，保留母語自然連貫語流）
+  // 11. 標準化連續標點與空白（保留自然語流停頓）
   text = text.replace(/\.{2,}/g, ".");
   text = text.replace(/,{2,}/g, ",");
-  text = text.replace(/:\s*/g, ", ");
-  text = text.replace(/;\s*/g, ", ");
-  text = text.replace(/^[,\s]+/g, "");
+  text = text.replace(/，{2,}/g, "，");
+  text = text.replace(/。{2,}/g, "。");
+  text = text.replace(/:\s*/g, isEnglish ? ", " : "，");
+  text = text.replace(/;\s*/g, isEnglish ? ", " : "，");
+  text = text.replace(/^[,\s，。、]+/g, "");
   text = text.replace(/\s+/g, " ").trim();
 
   return text;
@@ -769,27 +1033,55 @@ export function prepareTaiwanPhoneticForSpeech(phonetic: string): string {
 }
 
 /**
- * 從混合中英組件字串 (例如 "I (👤 我)" 或 "the sensor (📦 那個感應器)")
- * 分別抽出純英文與純中文意義
+ * 從混合中英組件字串 (例如 "I (👤 我)"、"the FOUP (📦 晶圓傳輸盒)" 或 "test (測試/檢測)")
+ * 分別抽出「真實書寫英文」（保留 2D/C4/PLC/SECS/AOI/OCV/OCR/FOUP 等縮寫，不套用 TTS 念法展開）
+ * 與「精簡主要中文釋義」（避免出現「測試 檢測」或「他 工程師」重複字眼）
  */
 export function extractBilingualComponent(input: string): { english: string; chinese: string } {
   if (!input) return { english: "", chinese: "" };
-  const english = cleanEnglishText(input);
+
+  // 1. 抽出書寫英文：移除括號內中文註解、Emoji、中文字與多餘裝飾及句尾標點，保留原始縮寫與大小寫
+  const english = input
+    .replace(/[\(（][^\)）]*[\)）]/g, " ")
+    .replace(/[\[【][^\]】]*[\]】]/g, " ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, " ")
+    .replace(/[\u4e00-\u9fff\u3100-\u312f\u3000-\u303f\uff00-\uffef]/g, " ")
+    .replace(/^[•\-*·:.,?!;\s]+|[•\-*·:.,?!;\s]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // 2. 抽出中文釋義：優先取括號內主要詞義，若含 "/" 則取最精準的第一個釋義
   const parenMatches = input.match(/[\(（]([^\)）]*)[\)）]/g) || [];
   let chineseCandidate = parenMatches
     .map((m) => m.slice(1, -1))
     .join(" ");
-  // Keep only Chinese characters and basic punctuation, removing emoji/tags
+
   chineseCandidate = chineseCandidate
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
-    .replace(/[a-zA-Z]/g, " ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, " ")
+    .replace(/[a-zA-Z0-9._-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (!chineseCandidate) {
-    // Fallback: extract CJK directly from input
-    const cjk = input.match(/[\u4e00-\u9fa5]+/g);
-    chineseCandidate = cjk ? cjk.join(" ") : "";
+
+  if (chineseCandidate.includes("/") || chineseCandidate.includes("／")) {
+    const firstGloss = chineseCandidate
+      .split(/[/／]/)
+      .map((s) => s.trim())
+      .find((s) => /[\u4e00-\u9fff]/.test(s));
+    if (firstGloss) {
+      chineseCandidate = firstGloss;
+    }
   }
+
+  // 移除冗餘指示代詞前綴（如「那個感應器」→「感應器」、「這個幫浦」→「幫浦」，但保留純指示詞如「這個」）
+  chineseCandidate = chineseCandidate
+    .replace(/^(?:那個|這個|這片|這份|這條|這台)(?=[\u4e00-\u9fff]{2,})/g, "")
+    .trim();
+
+  if (!chineseCandidate) {
+    const cjk = input.match(/[\u4e00-\u9fff]+/g);
+    chineseCandidate = cjk ? cjk[0] : "";
+  }
+
   return {
     english,
     chinese: preprocessSpeechText(chineseCandidate, false)
@@ -1049,7 +1341,66 @@ export function getPreferredSpeechStyle(): SpeechStylePreset {
 export function setPreferredSpeechStyle(style: SpeechStylePreset): void {
   try {
     localStorage.setItem(PREFERRED_STYLE_KEY, style);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fse-voice-changed', { detail: { style } }));
+    }
   } catch {}
+}
+
+const PREFERRED_VOICE_TONE_KEY = 'CLEANROOM_PREFERRED_VOICE_TONE';
+
+export function getPreferredVoiceTone(): VoiceTonePreset {
+  try {
+    const saved = localStorage.getItem(PREFERRED_VOICE_TONE_KEY);
+    if (saved === 'calm' || saved === 'urgent' || saved === 'friendly') {
+      return saved;
+    }
+  } catch {}
+  return 'calm';
+}
+
+export function getVoiceToneOption(tone: VoiceTonePreset = getPreferredVoiceTone()): VoiceToneOption {
+  return VOICE_TONE_OPTIONS.find((opt) => opt.id === tone) || VOICE_TONE_OPTIONS[0];
+}
+
+export function setPreferredVoiceTone(tone: VoiceTonePreset): void {
+  const safeTone: VoiceTonePreset =
+    tone === 'urgent' || tone === 'friendly' ? tone : 'calm';
+  try {
+    localStorage.setItem(PREFERRED_VOICE_TONE_KEY, safeTone);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fse-voice-tone-changed', { detail: { tone: safeTone } }));
+      window.dispatchEvent(new CustomEvent('fse-voice-changed', { detail: { tone: safeTone } }));
+    }
+  } catch {}
+  syncActiveFabAirflowBedForTone(safeTone);
+}
+
+/**
+ * React Hook：同步全域語音「語氣調整器」狀態（跨元件與分頁即時連動）
+ */
+export function useVoiceTone(): [VoiceTonePreset, (tone: VoiceTonePreset) => void] {
+  const [tone, setToneState] = useState<VoiceTonePreset>(() => getPreferredVoiceTone());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleToneChange = () => {
+      setToneState(getPreferredVoiceTone());
+    };
+    window.addEventListener('fse-voice-tone-changed', handleToneChange);
+    window.addEventListener('storage', handleToneChange);
+    return () => {
+      window.removeEventListener('fse-voice-tone-changed', handleToneChange);
+      window.removeEventListener('storage', handleToneChange);
+    };
+  }, []);
+
+  const updateTone = useCallback((nextTone: VoiceTonePreset) => {
+    setPreferredVoiceTone(nextTone);
+    setToneState(nextTone);
+  }, []);
+
+  return [tone, updateTone];
 }
 
 export function getPreferredVoiceEngine(): VoiceEngineMode {
@@ -1071,6 +1422,229 @@ export function setPreferredVoiceEngine(mode: VoiceEngineMode): void {
   } catch {}
 }
 
+const CONTEXTUAL_EMOTION_ENABLED_KEY = 'CLEANROOM_CONTEXTUAL_EMOTION_ENABLED';
+
+export function getContextualEmotionEnabled(): boolean {
+  try {
+    const saved = localStorage.getItem(CONTEXTUAL_EMOTION_ENABLED_KEY);
+    if (saved === 'false') return false;
+  } catch {}
+  return true; // 預設開啟晶圓廠上下文情緒感知
+}
+
+export function setContextualEmotionEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(CONTEXTUAL_EMOTION_ENABLED_KEY, enabled ? 'true' : 'false');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('fse-contextual-emotion-changed', { detail: { enabled } })
+      );
+      window.dispatchEvent(
+        new CustomEvent('fse-voice-changed', { detail: { contextualEmotion: enabled } })
+      );
+    }
+  } catch {}
+}
+
+/**
+ * 依據使用者開關與語句內容，即時解析該句應套用之晶圓廠情緒語境
+ */
+export function resolveEffectiveEmotionForText(text: string): ContextualEmotionAnalysis {
+  if (!getContextualEmotionEnabled()) {
+    return analyzeSpeechContextEmotion('');
+  }
+  return analyzeSpeechContextEmotion(text);
+}
+
+/**
+ * React Hook：同步全域「上下文情緒感知」開關狀態
+ */
+export function useContextualEmotion(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabledState] = useState<boolean>(() => getContextualEmotionEnabled());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSync = () => {
+      setEnabledState(getContextualEmotionEnabled());
+    };
+    window.addEventListener('fse-contextual-emotion-changed', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('fse-contextual-emotion-changed', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, []);
+
+  const updateEnabled = useCallback((next: boolean) => {
+    setContextualEmotionEnabled(next);
+    setEnabledState(next);
+  }, []);
+
+  return [enabled, updateEnabled];
+}
+
+export interface LiveSpeechEmotionEvent {
+  analysis: ContextualEmotionAnalysis;
+  text: string;
+  timestamp: number;
+}
+
+function emitLiveSpeechEmotionEvent(text: string, analysis: ContextualEmotionAnalysis): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent<LiveSpeechEmotionEvent>('fse-speech-emotion-active', {
+        detail: { analysis, text, timestamp: Date.now() },
+      })
+    );
+  } catch {}
+}
+
+const FAB_AMBIENCE_SIMULATION_ENABLED_KEY = 'CLEANROOM_FAB_AMBIENCE_SIMULATION_ENABLED';
+
+export function getFabAmbienceSimulationEnabled(): boolean {
+  try {
+    const saved = localStorage.getItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY);
+    if (saved === 'false') return false;
+  } catch {}
+  return true; // 預設開啟晶圓廠環境音效模擬（急促維修／友善交接自動疊加微弱無塵室氣流與壓力節奏）
+}
+
+export function setFabAmbienceSimulationEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY, enabled ? 'true' : 'false');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('fse-fab-ambience-changed', { detail: { enabled } })
+      );
+      window.dispatchEvent(
+        new CustomEvent('fse-voice-changed', { detail: { fabAmbienceSimulation: enabled } })
+      );
+    }
+  } catch {}
+  if (!enabled) {
+    stopFabAirflowSimulationBed(false);
+  } else {
+    syncActiveFabAirflowBedForTone(getPreferredVoiceTone());
+  }
+}
+
+export function getFabAmbienceProfile(tone: VoiceTonePreset = getPreferredVoiceTone()): FabAmbienceProfile {
+  return FAB_AMBIENCE_SIMULATION_CONFIG[tone] || FAB_AMBIENCE_SIMULATION_CONFIG.calm;
+}
+
+/**
+ * 取得目前實際生效的晶圓廠環境音效模擬設定；若使用者關閉模擬，一律回傳標準低壓靜音設定
+ */
+export function getActiveFabAmbienceProfile(tone: VoiceTonePreset = getPreferredVoiceTone()): FabAmbienceProfile {
+  if (!getFabAmbienceSimulationEnabled()) {
+    return FAB_AMBIENCE_SIMULATION_CONFIG.calm;
+  }
+  return getFabAmbienceProfile(tone);
+}
+
+/**
+ * React Hook：同步全域「晶圓廠環境音效模擬」開關狀態
+ */
+export function useFabAmbienceSimulation(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabledState] = useState<boolean>(() => getFabAmbienceSimulationEnabled());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSync = () => {
+      setEnabledState(getFabAmbienceSimulationEnabled());
+    };
+    window.addEventListener('fse-fab-ambience-changed', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('fse-fab-ambience-changed', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, []);
+
+  const updateEnabled = useCallback((next: boolean) => {
+    setFabAmbienceSimulationEnabled(next);
+    setEnabledState(next);
+  }, []);
+
+  return [enabled, updateEnabled];
+}
+
+const SPEECH_AGC_ENABLED_KEY = 'CLEANROOM_SPEECH_AGC_ENABLED';
+let lastSpeechAgcDecision: SpeechAgcMixDecision | null = null;
+
+export function getSpeechAgcEnabled(): boolean {
+  try {
+    const saved = localStorage.getItem(SPEECH_AGC_ENABLED_KEY);
+    if (saved === 'false') return false;
+  } catch {}
+  return true; // 預設開啟語音輸出自動增益 (AGC) 與環境氣流混音平衡
+}
+
+export function setSpeechAgcEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(SPEECH_AGC_ENABLED_KEY, enabled ? 'true' : 'false');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('fse-speech-agc-changed', { detail: { enabled } })
+      );
+      window.dispatchEvent(
+        new CustomEvent('fse-voice-changed', { detail: { speechAgc: enabled } })
+      );
+    }
+  } catch {}
+  if (!enabled) {
+    releaseAllAirflowAgcDucking(0.18);
+  }
+}
+
+export function getSpeechAgcMixProfile(tone: VoiceTonePreset = getPreferredVoiceTone()): SpeechAgcMixProfile {
+  return SPEECH_AGC_MIX_PROFILES[tone] || SPEECH_AGC_MIX_PROFILES.calm;
+}
+
+export function getLastSpeechAgcDecision(): SpeechAgcMixDecision | null {
+  return lastSpeechAgcDecision;
+}
+
+function emitSpeechAgcDecision(decision: SpeechAgcMixDecision): void {
+  lastSpeechAgcDecision = decision;
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(
+      new CustomEvent<SpeechAgcMixDecision>('fse-speech-agc-telemetry', {
+        detail: decision
+      })
+    );
+  } catch {}
+}
+
+/**
+ * React Hook：同步全域「語音輸出自動增益（AGC）」開關狀態
+ */
+export function useSpeechAgc(): [boolean, (enabled: boolean) => void] {
+  const [enabled, setEnabledState] = useState<boolean>(() => getSpeechAgcEnabled());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSync = () => {
+      setEnabledState(getSpeechAgcEnabled());
+    };
+    window.addEventListener('fse-speech-agc-changed', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('fse-speech-agc-changed', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
+  }, []);
+
+  const updateEnabled = useCallback((next: boolean) => {
+    setSpeechAgcEnabled(next);
+    setEnabledState(next);
+  }, []);
+
+  return [enabled, updateEnabled];
+}
+
 /**
  * 恢復所有語音設定為系統預設值
  */
@@ -1084,7 +1658,19 @@ export function restoreDefaultVoiceSettings(): void {
     localStorage.removeItem(PREFERRED_PITCH_KEY);
     localStorage.removeItem(PREFERRED_VOLUME_KEY);
     localStorage.removeItem(PREFERRED_VOICE_ENGINE_KEY);
+    localStorage.removeItem(PREFERRED_VOICE_TONE_KEY);
+    localStorage.removeItem(CONTEXTUAL_EMOTION_ENABLED_KEY);
+    localStorage.removeItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY);
+    localStorage.removeItem(SPEECH_AGC_ENABLED_KEY);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fse-voice-tone-changed', { detail: { tone: 'calm' } }));
+      window.dispatchEvent(new CustomEvent('fse-contextual-emotion-changed', { detail: { enabled: true } }));
+      window.dispatchEvent(new CustomEvent('fse-fab-ambience-changed', { detail: { enabled: true } }));
+      window.dispatchEvent(new CustomEvent('fse-speech-agc-changed', { detail: { enabled: true } }));
+    }
   } catch {}
+  stopFabAirflowSimulationBed(true);
+  releaseAllAirflowAgcDucking(0.08);
   resetSpeechEngine();
 }
 
@@ -1230,19 +1816,51 @@ export function scoreEnglishVoice(v: SpeechSynthesisVoice): number {
   if (name.includes('neural')) score += 40;
   if (name.includes('online')) score -= 25;
 
-  // 2. 業界頂級旗艦女性自然聲線（語感溫和清晰，適合日常實戰學習）
-  if (name.includes('samantha') || name.includes('allison') || name.includes('susan') || name.includes('ava') || name.includes('jenny') || name.includes('aria') || name.includes('michelle') || name.includes('emma') || name.includes('zira')) {
-    score += 65;
+  // 2. 優先選擇自然低沉男性聲線（嚴格滿足男聲需求，避免 AI 女聲）
+  if (
+    name.includes('alex') ||
+    name.includes('daniel') ||
+    name.includes('tom') ||
+    name.includes('evan') ||
+    name.includes('guy') ||
+    name.includes('christopher') ||
+    name.includes('eric') ||
+    name.includes('brian') ||
+    name.includes('aaron') ||
+    name.includes('arthur') ||
+    name.includes('oliver') ||
+    name.includes('david') ||
+    name.includes('mark') ||
+    name.includes('andrew') ||
+    name.includes('ryan') ||
+    name.includes('male')
+  ) {
+    score += 140;
   }
 
-  // 3. 業界頂級旗艦男性自然聲線（渾厚穩重，適合技術工程交流）
-  if (name.includes('alex') || name.includes('tom') || name.includes('evan') || name.includes('guy') || name.includes('christopher') || name.includes('eric') || name.includes('brian') || name.includes('daniel')) {
-    score += 55;
+  // 3. 明確降權女性聲線，避免系統自動跳回女聲
+  if (
+    name.includes('samantha') ||
+    name.includes('allison') ||
+    name.includes('susan') ||
+    name.includes('ava') ||
+    name.includes('jenny') ||
+    name.includes('aria') ||
+    name.includes('michelle') ||
+    name.includes('emma') ||
+    name.includes('zira') ||
+    name.includes('karen') ||
+    name.includes('victoria') ||
+    name.includes('female')
+  ) {
+    score -= 120;
   }
 
-  // 4. Google US English (Android / Chrome 原音，發音標準)
-  if (name.includes('google us english') || name.includes('google english') || name.includes('en-us-x-')) {
-    score += 65;
+  // 4. Google US English / Male
+  if (name.includes('google uk english male') || name.includes('en-us-x-iom') || name.includes('en-us-x-iol')) {
+    score += 110;
+  } else if (name.includes('google us english') || name.includes('google english') || name.includes('en-us-x-')) {
+    score += 15;
   }
 
   // 5. 語言區域權重 (美式英語 en-US 為國際晶圓廠標準優先)
@@ -1282,11 +1900,37 @@ export function scoreTaiwanVoice(v: SpeechSynthesisVoice): number {
   if (name.includes('natural')) score += 40;
   if (name.includes('online')) score -= 20;
 
-  // 知名台灣國語聲線
-  if (name.includes('mei-jia') || name.includes('meijia') || name.includes('hanhan') || name.includes('yating') || name.includes('zhiwei')) score += 65;
-  if (name.includes('hsiaochen') || name.includes('yunjhe') || name.includes('hsiaoyu')) score += 50;
-  if (name.includes('sinji') || name.includes('tingting')) score += 35;
-  if (name.includes('google') && isTW) score += 55;
+  // 嚴格優先台灣／華語男性聲線（YunJhe 雲哲、Zhiwei 志偉、Yunjian、Yunyang、Male 等）
+  if (
+    name.includes('yunjhe') ||
+    name.includes('zhiwei') ||
+    name.includes('yunjian') ||
+    name.includes('yunyang') ||
+    name.includes('yunxi') ||
+    name.includes('kangkang') ||
+    name.includes('male') ||
+    name.includes('男')
+  ) {
+    score += 150;
+  }
+
+  // 降權女性聲線
+  if (
+    name.includes('mei-jia') ||
+    name.includes('meijia') ||
+    name.includes('hanhan') ||
+    name.includes('yating') ||
+    name.includes('hsiaochen') ||
+    name.includes('hsiaoyu') ||
+    name.includes('sinji') ||
+    name.includes('tingting') ||
+    name.includes('female') ||
+    name.includes('女')
+  ) {
+    score -= 110;
+  }
+
+  if (name.includes('google') && isTW) score += 20;
 
   if (name.includes('compact') || name.includes('espeak')) {
     score -= 80;
@@ -1536,6 +2180,600 @@ let dummyUnlockAudioElement: HTMLAudioElement | null = null;
 let hasHtmlAudioUnlocked: boolean = false;
 let isHtmlAudioUnlockInFlight: boolean = false;
 
+// ============================================================================
+// 晶圓廠無塵室氣流動態疊加與 AGC 側鏈混音引擎 (Speech-Synchronized Cleanroom Airflow + AGC)
+// ============================================================================
+interface ActiveFabAirflowBed {
+  ctx: AudioContext;
+  noiseSource: AudioBufferSourceNode;
+  lowpassFilter: BiquadFilterNode;
+  bandpassFilter: BiquadFilterNode;
+  bandpassGain: GainNode;
+  humOsc: OscillatorNode | null;
+  humGain: GainNode | null;
+  masterGain: GainNode;
+  duckGain: GainNode;
+  analyser: AnalyserNode | null;
+  analyserBuffer: Float32Array<ArrayBuffer> | null;
+  tone: VoiceTonePreset;
+  currentDuckRatio: number;
+  watchdogTimer: ReturnType<typeof setTimeout> | null;
+  stopCleanupTimer: ReturnType<typeof setTimeout> | null;
+}
+
+let cachedAirflowNoiseCtx: AudioContext | null = null;
+let cachedAirflowNoiseBuffer: AudioBuffer | null = null;
+let activeFabAirflowBed: ActiveFabAirflowBed | null = null;
+
+function getOrCreateCleanroomAirflowBuffer(ctx: AudioContext): AudioBuffer {
+  if (cachedAirflowNoiseBuffer && cachedAirflowNoiseCtx === ctx && ctx.state !== 'closed') {
+    return cachedAirflowNoiseBuffer;
+  }
+  const durationSec = 3.0;
+  const sampleRate = ctx.sampleRate || 44100;
+  const frameCount = Math.floor(sampleRate * durationSec);
+  const buffer = ctx.createBuffer(1, frameCount, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  // Paul Kellet 粉紅雜訊濾波：模擬無塵室天花板 HEPA / FFU 均勻層流氣流質地
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < frameCount; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.068;
+    b6 = white * 0.115926;
+    // 極輕微低頻緩慢氣流呼吸感 (0.33Hz 週期完美對齊 3 秒迴圈無接縫)
+    const breathingMod = 0.94 + 0.06 * Math.sin((2 * Math.PI * i) / frameCount);
+    data[i] = Math.max(-0.95, Math.min(0.95, pink * breathingMod));
+  }
+
+  // 頭尾 60ms 交叉平滑淡化，確保 loop=true 時零接縫、零喀嗒聲
+  const fadeSamples = Math.min(Math.floor(sampleRate * 0.06), Math.floor(frameCount / 6));
+  for (let i = 0; i < fadeSamples; i++) {
+    const t = i / fadeSamples;
+    const tailIdx = frameCount - fadeSamples + i;
+    const blended = data[i] * t + data[tailIdx] * (1 - t);
+    data[i] = blended;
+    data[tailIdx] = data[tailIdx] * (1 - t) + data[i] * t;
+  }
+
+  cachedAirflowNoiseCtx = ctx;
+  cachedAirflowNoiseBuffer = buffer;
+  return buffer;
+}
+
+function teardownFabAirflowBedNow(bed: ActiveFabAirflowBed): void {
+  if (bed.watchdogTimer) {
+    clearTimeout(bed.watchdogTimer);
+    bed.watchdogTimer = null;
+  }
+  if (bed.stopCleanupTimer) {
+    clearTimeout(bed.stopCleanupTimer);
+    bed.stopCleanupTimer = null;
+  }
+  try {
+    bed.noiseSource.stop();
+    bed.noiseSource.disconnect();
+  } catch {}
+  try {
+    bed.lowpassFilter.disconnect();
+    bed.bandpassFilter.disconnect();
+    bed.bandpassGain.disconnect();
+  } catch {}
+  if (bed.humOsc) {
+    try {
+      bed.humOsc.stop();
+      bed.humOsc.disconnect();
+    } catch {}
+  }
+  if (bed.humGain) {
+    try {
+      bed.humGain.disconnect();
+    } catch {}
+  }
+  try {
+    bed.masterGain.disconnect();
+    bed.duckGain.disconnect();
+    if (bed.analyser) {
+      bed.analyser.disconnect();
+    }
+  } catch {}
+}
+
+function applyFabAirflowAgcDucking(duckRatio: number, rampSec: number = 0.12): void {
+  const clamped = Math.max(0.18, Math.min(1.0, Number.isFinite(duckRatio) ? duckRatio : 1.0));
+  const bed = activeFabAirflowBed;
+  if (bed && bed.ctx && bed.ctx.state !== 'closed') {
+    bed.currentDuckRatio = clamped;
+    try {
+      const now = bed.ctx.currentTime;
+      const safeRamp = Math.max(0.03, Math.min(0.45, rampSec));
+      bed.duckGain.gain.cancelScheduledValues(now);
+      bed.duckGain.gain.setValueAtTime(Math.max(0.0001, bed.duckGain.gain.value), now);
+      bed.duckGain.gain.linearRampToValueAtTime(clamped, now + safeRamp);
+    } catch {}
+  }
+  // 若使用者同時在音效設定開啟了常駐無塵室風扇／機台警報背景音，同步執行側鏈閃避
+  if (getCurrentPlayingAmbientType() !== 'silent') {
+    setContinuousAmbientDucking(clamped, rampSec);
+  }
+}
+
+function releaseAllAirflowAgcDucking(rampSec: number = 0.26): void {
+  applyFabAirflowAgcDucking(1.0, rampSec);
+}
+
+/**
+ * 即時偵測當前無塵室背景氣流與環境音能量（結合模擬氣流層 AnalyserNode 與常駐環境音遙測）
+ */
+export function detectActiveCleanroomAirflowLevel(
+  tone: VoiceTonePreset = getPreferredVoiceTone()
+): CleanroomAirflowDetection {
+  const continuous = getContinuousAmbientTelemetry();
+  const fabProfile = getActiveFabAmbienceProfile(tone);
+
+  let fabSimRms = 0;
+  let isFabSimActive = false;
+  if (activeFabAirflowBed && activeFabAirflowBed.ctx.state !== 'closed') {
+    isFabSimActive = true;
+    const bed = activeFabAirflowBed;
+    if (bed.analyser && bed.analyserBuffer && bed.ctx.state === 'running') {
+      try {
+        bed.analyser.getFloatTimeDomainData(bed.analyserBuffer);
+        let sumSq = 0;
+        for (let i = 0; i < bed.analyserBuffer.length; i++) {
+          const s = bed.analyserBuffer[i];
+          sumSq += s * s;
+        }
+        fabSimRms = Math.sqrt(sumSq / bed.analyserBuffer.length);
+      } catch {
+        fabSimRms = 0;
+      }
+    }
+    // 在 140~220ms 淡入初期即納入目標氣流能量預估，避免首字尚未壓制氣流導致音量跳變
+    const nominalFabRms = (fabProfile.airflowGain + fabProfile.ffuHumGain * 0.7) * 0.44;
+    fabSimRms = Math.max(fabSimRms, nominalFabRms);
+  } else if (fabProfile.airflowEnabled && fabProfile.airflowGain > 0 && continuous.type !== 'fan') {
+    // 若即將隨本句啟動氣流模擬，提前預判其能量以精準校準第一音節增益
+    isFabSimActive = true;
+    fabSimRms = (fabProfile.airflowGain + fabProfile.ffuHumGain * 0.7) * 0.44;
+  }
+
+  const continuousEnergy = continuous.active ? continuous.effectiveEnergy : 0;
+  const combinedRms = Math.sqrt(fabSimRms * fabSimRms + continuousEnergy * continuousEnergy);
+  const isAirflowDetected = combinedRms > 0.0018 || isFabSimActive || continuous.active;
+
+  let source: CleanroomAirflowDetection['source'] = 'none';
+  if (isFabSimActive && continuous.active) {
+    source = 'dual';
+  } else if (continuous.active) {
+    source = continuous.type === 'alarm' ? 'continuous_alarm' : 'continuous_fan';
+  } else if (isFabSimActive) {
+    source = 'fab_sim_airflow';
+  }
+
+  const airflowDb =
+    combinedRms > 0.00025
+      ? Number(Math.max(-72, Math.min(-6, 20 * Math.log10(combinedRms))).toFixed(1))
+      : -72;
+
+  return {
+    isAirflowDetected,
+    source,
+    airflowRms: Number(combinedRms.toFixed(5)),
+    airflowDb,
+    isContinuousAmbientActive: continuous.active,
+    isFabSimAirflowActive: isFabSimActive
+  };
+}
+
+/**
+ * 計算已解碼語音 AudioBuffer 的有效人聲 RMS（自動略過靜音片段，避免句尾靜音拉低均值導致誤增）
+ */
+function measureAudioBufferActiveSpeechRms(buffer: AudioBuffer | null): number {
+  if (!buffer || buffer.length === 0) return 0.145;
+  try {
+    const channelData = buffer.getChannelData(0);
+    const step = Math.max(1, Math.floor(channelData.length / 8000));
+    let activeSumSq = 0;
+    let activeCount = 0;
+    let totalSumSq = 0;
+    let totalCount = 0;
+
+    for (let i = 0; i < channelData.length; i += step) {
+      const sample = channelData[i];
+      const sq = sample * sample;
+      totalSumSq += sq;
+      totalCount++;
+      if (Math.abs(sample) > 0.012) {
+        activeSumSq += sq;
+        activeCount++;
+      }
+    }
+
+    if (activeCount >= 16) {
+      return Math.max(0.04, Math.min(0.45, Math.sqrt(activeSumSq / activeCount)));
+    }
+    if (totalCount > 0) {
+      return Math.max(0.04, Math.min(0.45, Math.sqrt(totalSumSq / totalCount)));
+    }
+  } catch {}
+  return 0.145;
+}
+
+/**
+ * 語音輸出自動增益（AGC）與氣流混音決策核心：
+ * 結合「當前語氣風格（專業冷靜／急促維修／友善交接）」、「實測背景氣流能量」、「語句故障碼警報等級」
+ * 與「語音原生 RMS 響度」，計算最理想的人聲增益倍率、3kHz 清晰度補償與背景氣流側鏈退讓比例。
+ */
+export function computeSpeechAgcMixDecision(params: {
+  tone?: VoiceTonePreset;
+  emotionLevel?: ContextualEmotionLevel;
+  speechRms?: number;
+  airflowOverride?: CleanroomAirflowDetection;
+}): SpeechAgcMixDecision {
+  const tone = params.tone || getPreferredVoiceTone();
+  const emotionLevel = params.emotionLevel || 'neutral';
+  const agcEnabled = getSpeechAgcEnabled();
+  const mixProfile = getSpeechAgcMixProfile(tone);
+  const airflow = params.airflowOverride || detectActiveCleanroomAirflowLevel(tone);
+  const measuredSpeechRms =
+    typeof params.speechRms === 'number' && Number.isFinite(params.speechRms) && params.speechRms > 0.01
+      ? params.speechRms
+      : 0.145;
+
+  const alarmProtectionActive =
+    emotionLevel === 'critical_alarm' ||
+    emotionLevel === 'caution_alert' ||
+    airflow.source === 'continuous_alarm' ||
+    (tone === 'urgent' && airflow.isAirflowDetected);
+
+  if (!agcEnabled) {
+    const rawSnr =
+      airflow.airflowRms > 0.0005
+        ? Number((20 * Math.log10(measuredSpeechRms / airflow.airflowRms)).toFixed(1))
+        : 36;
+    return {
+      enabled: false,
+      tone,
+      emotionLevel,
+      airflow,
+      measuredSpeechRms: Number(measuredSpeechRms.toFixed(4)),
+      appliedVoiceGain: 1.0,
+      appliedVoiceGainDb: 0,
+      appliedAirflowDuckRatio: 1.0,
+      appliedAirflowDuckDb: 0,
+      appliedClarityDb: 0,
+      estimatedSnrDb: rawSnr,
+      alarmProtectionActive: false,
+      timestamp: Date.now()
+    };
+  }
+
+  // 1. 基礎響度自動標準化：將不同 AI 語音模型／句型拉齊至該語氣風格的目標響度
+  let targetSpeechRms = mixProfile.targetSpeechRms;
+  if (emotionLevel === 'critical_alarm') {
+    targetSpeechRms = Math.min(0.24, targetSpeechRms * 1.16);
+  } else if (emotionLevel === 'caution_alert') {
+    targetSpeechRms = Math.min(0.225, targetSpeechRms * 1.08);
+  }
+
+  let rawGain = targetSpeechRms / Math.max(0.055, measuredSpeechRms);
+  // 採用溫和壓縮斜率 (0.72) 避免極端小聲片段被過度暴力拉大而放大呼吸雜訊
+  let voiceGain = Math.pow(rawGain, 0.72);
+
+  // 2. 依環境背景氣流能量與警報等級，計算必要訊噪比 (SNR) 並協調「人聲補益 + 氣流側鏈退讓 + 3kHz 穿透清晰度」
+  let duckRatio = 1.0;
+  let clarityDb = 0;
+
+  if (airflow.isAirflowDetected) {
+    // 基礎依語氣風格先設定混音壓縮比例（急促維修大幅讓出空間、友善交接溫和保留氣流層次）
+    const isHardAlarm =
+      emotionLevel === 'critical_alarm' ||
+      airflow.source === 'continuous_alarm' ||
+      (tone === 'urgent' && emotionLevel === 'caution_alert');
+    const isMildAlert = emotionLevel === 'caution_alert' || tone === 'urgent';
+
+    duckRatio = isHardAlarm
+      ? mixProfile.alarmAirflowDuckRatio
+      : isMildAlert
+      ? (mixProfile.airflowDuckRatio + mixProfile.alarmAirflowDuckRatio) * 0.5
+      : mixProfile.airflowDuckRatio;
+
+    const requiredSnrDb =
+      mixProfile.minVoiceOverAirflowSnrDb +
+      (emotionLevel === 'critical_alarm' ? 5.5 : emotionLevel === 'caution_alert' ? 3.0 : 0) +
+      (airflow.source === 'continuous_alarm' ? 3.0 : 0);
+
+    const projectedVoiceRms = measuredSpeechRms * voiceGain;
+    const projectedAirflowRms = Math.max(0.0005, airflow.airflowRms * duckRatio);
+    const projectedSnrDb = 20 * Math.log10(projectedVoiceRms / projectedAirflowRms);
+
+    if (projectedSnrDb < requiredSnrDb) {
+      const deficitDb = requiredSnrDb - projectedSnrDb;
+      // 將訊噪比缺口智慧拆分：55% 由人聲 AGC 補償（線性增益），45% 由進一步壓低環境氣流承擔，兼顧不破音與絕對清晰
+      const voiceBoostDb = Math.min(4.8, deficitDb * 0.55);
+      voiceGain *= Math.pow(10, voiceBoostDb / 20);
+
+      const extraDuckDb = Math.min(8.5, deficitDb * 0.45);
+      duckRatio *= Math.pow(10, -extraDuckDb / 20);
+    }
+
+    // 依背景氣流能量強度與語氣風格，動態施加 2.8k~3.5kHz 人聲臨場穿透度補償（絕不刺耳）
+    const airflowSeverity = Math.max(0, Math.min(1, (airflow.airflowRms - 0.004) / 0.042));
+    const alarmClarityFloor =
+      emotionLevel === 'critical_alarm' ? 0.85 : emotionLevel === 'caution_alert' ? 0.55 : tone === 'urgent' ? 0.5 : 0.25;
+    clarityDb = Number(
+      (mixProfile.maxClarityPresenceDb * Math.max(airflowSeverity, alarmClarityFloor)).toFixed(2)
+    );
+  } else if (emotionLevel !== 'neutral') {
+    // 無背景氣流但處於故障碼／警報情境：仍確保人聲具足夠權威響度與清晰度
+    clarityDb = Number((emotionLevel === 'critical_alarm' ? 1.4 : 0.8).toFixed(2));
+  }
+
+  const maxAllowedGain =
+    emotionLevel === 'critical_alarm'
+      ? Math.min(2.05, mixProfile.maxAgcGain * 1.12)
+      : mixProfile.maxAgcGain;
+  const clampedVoiceGain = Number(
+    Math.max(mixProfile.minAgcGain, Math.min(maxAllowedGain, voiceGain)).toFixed(3)
+  );
+  const clampedDuckRatio = Number(Math.max(0.18, Math.min(1.0, duckRatio)).toFixed(3));
+
+  const finalVoiceRms = measuredSpeechRms * clampedVoiceGain;
+  const finalAirflowRms = Math.max(0.0004, airflow.airflowRms * clampedDuckRatio);
+  const estimatedSnrDb =
+    airflow.airflowRms > 0.0005
+      ? Number(Math.min(42, 20 * Math.log10(finalVoiceRms / finalAirflowRms)).toFixed(1))
+      : 38.0;
+
+  return {
+    enabled: true,
+    tone,
+    emotionLevel,
+    airflow,
+    measuredSpeechRms: Number(measuredSpeechRms.toFixed(4)),
+    appliedVoiceGain: clampedVoiceGain,
+    appliedVoiceGainDb: Number((20 * Math.log10(clampedVoiceGain)).toFixed(1)),
+    appliedAirflowDuckRatio: clampedDuckRatio,
+    appliedAirflowDuckDb: Number((20 * Math.log10(clampedDuckRatio)).toFixed(1)),
+    appliedClarityDb: clarityDb,
+    estimatedSnrDb,
+    alarmProtectionActive,
+    timestamp: Date.now()
+  };
+}
+
+function stopFabAirflowSimulationBed(immediate: boolean = false): void {
+  const bed = activeFabAirflowBed;
+  if (!bed) return;
+  activeFabAirflowBed = null;
+
+  if (bed.watchdogTimer) {
+    clearTimeout(bed.watchdogTimer);
+    bed.watchdogTimer = null;
+  }
+  if (bed.stopCleanupTimer) {
+    clearTimeout(bed.stopCleanupTimer);
+    bed.stopCleanupTimer = null;
+  }
+
+  const profile = getFabAmbienceProfile(bed.tone);
+  const fadeSec = immediate ? 0.045 : Math.max(0.12, profile.fadeOutSec);
+  try {
+    if (bed.ctx && bed.ctx.state === 'running') {
+      const now = bed.ctx.currentTime;
+      bed.masterGain.gain.cancelScheduledValues(now);
+      bed.masterGain.gain.setValueAtTime(Math.max(0.0001, bed.masterGain.gain.value), now);
+      bed.masterGain.gain.linearRampToValueAtTime(0.00001, now + fadeSec);
+      bed.stopCleanupTimer = setTimeout(() => {
+        teardownFabAirflowBedNow(bed);
+      }, Math.round(fadeSec * 1000) + 35);
+      return;
+    }
+  } catch {}
+  teardownFabAirflowBedNow(bed);
+}
+
+function startFabAirflowSimulationBed(tone: VoiceTonePreset = getPreferredVoiceTone()): void {
+  if (typeof window === 'undefined') return;
+  const profile = getActiveFabAmbienceProfile(tone);
+  if (!profile.airflowEnabled || profile.airflowGain <= 0) {
+    stopFabAirflowSimulationBed(false);
+    return;
+  }
+
+  // 若使用者已在音效設定中手動開啟常駐「無塵室風扇」背景音，避免重複疊加造成雙層噪音
+  if (getCurrentPlayingAmbientType() === 'fan') {
+    stopFabAirflowSimulationBed(false);
+    return;
+  }
+
+  const ctx = getSharedAudioContext();
+  if (!ctx || ctx.state === 'closed') return;
+  if (ctx.state === 'suspended') {
+    ensureSharedAudioContextRunning(220).catch(() => null);
+  }
+
+  const now = ctx.currentTime;
+
+  // 若氣流底噪已在同一個 AudioContext 運行，直接平滑過渡濾波與增益（零中斷、零喀嗒聲）
+  if (activeFabAirflowBed && activeFabAirflowBed.ctx === ctx) {
+    const bed = activeFabAirflowBed;
+    bed.tone = tone;
+    if (bed.stopCleanupTimer) {
+      clearTimeout(bed.stopCleanupTimer);
+      bed.stopCleanupTimer = null;
+    }
+    if (bed.watchdogTimer) {
+      clearTimeout(bed.watchdogTimer);
+    }
+    bed.watchdogTimer = setTimeout(() => {
+      if (activeFabAirflowBed === bed) {
+        stopFabAirflowSimulationBed(false);
+      }
+    }, 45000);
+
+    try {
+      bed.lowpassFilter.frequency.cancelScheduledValues(now);
+      bed.lowpassFilter.frequency.setValueAtTime(bed.lowpassFilter.frequency.value, now);
+      bed.lowpassFilter.frequency.linearRampToValueAtTime(profile.airflowLowpassHz, now + 0.16);
+
+      bed.bandpassFilter.frequency.cancelScheduledValues(now);
+      bed.bandpassFilter.frequency.setValueAtTime(bed.bandpassFilter.frequency.value, now);
+      bed.bandpassFilter.frequency.linearRampToValueAtTime(profile.airflowBandpassHz, now + 0.16);
+
+      bed.bandpassGain.gain.cancelScheduledValues(now);
+      bed.bandpassGain.gain.setValueAtTime(bed.bandpassGain.gain.value, now);
+      bed.bandpassGain.gain.linearRampToValueAtTime(profile.airflowBandpassMix, now + 0.16);
+
+      if (bed.humOsc && bed.humGain) {
+        bed.humOsc.frequency.cancelScheduledValues(now);
+        bed.humOsc.frequency.setValueAtTime(bed.humOsc.frequency.value, now);
+        bed.humOsc.frequency.linearRampToValueAtTime(profile.ffuHumHz, now + 0.16);
+
+        bed.humGain.gain.cancelScheduledValues(now);
+        bed.humGain.gain.setValueAtTime(bed.humGain.gain.value, now);
+        bed.humGain.gain.linearRampToValueAtTime(profile.ffuHumGain, now + 0.16);
+      }
+
+      bed.masterGain.gain.cancelScheduledValues(now);
+      bed.masterGain.gain.setValueAtTime(Math.max(0.0001, bed.masterGain.gain.value), now);
+      bed.masterGain.gain.linearRampToValueAtTime(profile.airflowGain, now + profile.fadeInSec);
+    } catch {}
+    return;
+  }
+
+  // 若切換了 AudioContext，先清理舊實例
+  if (activeFabAirflowBed) {
+    stopFabAirflowSimulationBed(true);
+  }
+
+  try {
+    const noiseBuffer = getOrCreateCleanroomAirflowBuffer(ctx);
+    const noiseSource = ctx.createBufferSource();
+    noiseSource.buffer = noiseBuffer;
+    noiseSource.loop = true;
+
+    const lowpassFilter = ctx.createBiquadFilter();
+    lowpassFilter.type = 'lowpass';
+    lowpassFilter.frequency.setValueAtTime(profile.airflowLowpassHz, now);
+    lowpassFilter.Q.setValueAtTime(0.65, now);
+
+    const bandpassFilter = ctx.createBiquadFilter();
+    bandpassFilter.type = 'bandpass';
+    bandpassFilter.frequency.setValueAtTime(profile.airflowBandpassHz, now);
+    bandpassFilter.Q.setValueAtTime(0.85, now);
+
+    const bandpassGain = ctx.createGain();
+    bandpassGain.gain.setValueAtTime(profile.airflowBandpassMix, now);
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(0.0001, now);
+    masterGain.gain.linearRampToValueAtTime(profile.airflowGain, now + profile.fadeInSec);
+
+    // 專屬 AGC 側鏈閃避節點 (Ducking Gain)：與淡入淡出解耦，確保人聲朗讀時可即時平順退讓背景氣流
+    const duckGain = ctx.createGain();
+    duckGain.gain.setValueAtTime(1.0, now);
+
+    let analyser: AnalyserNode | null = null;
+    let analyserBuffer: Float32Array<ArrayBuffer> | null = null;
+    try {
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.7;
+      analyserBuffer = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
+    } catch {
+      analyser = null;
+      analyserBuffer = null;
+    }
+
+    noiseSource.connect(lowpassFilter);
+    lowpassFilter.connect(masterGain);
+
+    noiseSource.connect(bandpassFilter);
+    bandpassFilter.connect(bandpassGain);
+    bandpassGain.connect(masterGain);
+
+    let humOsc: OscillatorNode | null = null;
+    let humGain: GainNode | null = null;
+    if (profile.ffuHumGain > 0) {
+      humOsc = ctx.createOscillator();
+      humOsc.type = 'sine';
+      humOsc.frequency.setValueAtTime(profile.ffuHumHz, now);
+      humGain = ctx.createGain();
+      humGain.gain.setValueAtTime(profile.ffuHumGain, now);
+      humOsc.connect(humGain);
+      humGain.connect(masterGain);
+      humOsc.start(now);
+    }
+
+    masterGain.connect(duckGain);
+    if (analyser) {
+      duckGain.connect(analyser);
+      analyser.connect(ctx.destination);
+    } else {
+      duckGain.connect(ctx.destination);
+    }
+    noiseSource.start(now);
+
+    const bed: ActiveFabAirflowBed = {
+      ctx,
+      noiseSource,
+      lowpassFilter,
+      bandpassFilter,
+      bandpassGain,
+      humOsc,
+      humGain,
+      masterGain,
+      duckGain,
+      analyser,
+      analyserBuffer,
+      tone,
+      currentDuckRatio: 1.0,
+      watchdogTimer: null,
+      stopCleanupTimer: null
+    };
+    bed.watchdogTimer = setTimeout(() => {
+      if (activeFabAirflowBed === bed) {
+        stopFabAirflowSimulationBed(false);
+      }
+    }, 45000);
+    activeFabAirflowBed = bed;
+  } catch {
+    // Web Audio unavailable — fail silently without interrupting speech playback
+  }
+}
+
+function syncActiveFabAirflowBedForTone(tone: VoiceTonePreset): void {
+  const isActivelySpeaking =
+    isCloudFallbackActive ||
+    Boolean(activeFabAirflowBed) ||
+    (typeof globalAudioScheduler !== 'undefined' && globalAudioScheduler.getState().isPlaying);
+  if (!isActivelySpeaking) return;
+
+  const profile = getActiveFabAmbienceProfile(tone);
+  if (!profile.airflowEnabled) {
+    stopFabAirflowSimulationBed(false);
+  } else {
+    startFabAirflowSimulationBed(tone);
+  }
+
+  // 切換語氣風格當下立即重新計算 AGC 混音與背景氣流側鏈退讓比例
+  const liveDecision = computeSpeechAgcMixDecision({ tone });
+  emitSpeechAgcDecision(liveDecision);
+  if (liveDecision.enabled) {
+    applyFabAirflowAgcDucking(liveDecision.appliedAirflowDuckRatio, 0.14);
+  } else {
+    releaseAllAirflowAgcDucking(0.14);
+  }
+}
+
 function stopCloudFallbackAudio(): void {
   cloudGenerationId++;
   isCloudFallbackActive = false;
@@ -1598,6 +2836,44 @@ function stopCloudFallbackAudio(): void {
   }
 }
 
+let livePlaybackRateOverride: number | null = null;
+let livePlaybackRateOverrideGenId = -1;
+
+/**
+ * 即時同步更新目前正在播放中的雲端 AI 語音語速（不中斷語流、不破音）
+ */
+export function updateActiveSpeechPlaybackRate(rate: number): boolean {
+  const clamped = Math.max(0.5, Math.min(1.5, Number(rate) || 0.85));
+  livePlaybackRateOverride = clamped;
+  livePlaybackRateOverrideGenId = cloudGenerationId;
+  let updated = false;
+
+  if (activeCloudAudio && !activeCloudAudio.paused) {
+    try {
+      activeCloudAudio.preservesPitch = true;
+      (activeCloudAudio as any).mozPreservesPitch = true;
+      (activeCloudAudio as any).webkitPreservesPitch = true;
+      activeCloudAudio.playbackRate = clamped;
+      updated = true;
+    } catch {}
+  }
+
+  if (activeCloudBufferSource) {
+    try {
+      const ctx = getSharedAudioContext();
+      const safeBufferRate = Math.max(0.85, Math.min(1.22, clamped));
+      if (ctx && ctx.state === 'running') {
+        activeCloudBufferSource.playbackRate.setTargetAtTime(safeBufferRate, ctx.currentTime, 0.025);
+      } else {
+        activeCloudBufferSource.playbackRate.value = safeBufferRate;
+      }
+      updated = true;
+    } catch {}
+  }
+
+  return updated;
+}
+
 export function isAnySpeechPlaying(): boolean {
   if (typeof window === 'undefined') return false;
   const webSpeaking = 'speechSynthesis' in window && Boolean(window.speechSynthesis.speaking);
@@ -1609,7 +2885,7 @@ export function isAnySpeechPlaying(): boolean {
   return webSpeaking || cloudPlaying || queueBusy;
 }
 
-export function splitTtsChunks(text: string, maxLen: number = 170): string[] {
+export function splitTtsChunks(text: string, maxLen: number = 280): string[] {
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (!normalized) return [];
   if (normalized.length <= maxLen) return [normalized];
@@ -1702,11 +2978,11 @@ export function getDynamicAudioBufferConfig(speechSpeed: number = lastTrackedSpe
     analyserFftSize = 1024;
   }
 
-  // 依據 speechSpeed 反比縮放前導與尾韻安全墊：語速加快時適度縮減前導空白減少反應延遲，但尾端永遠保留充足氣音與爆破音安全空間
-  const speedScale = Math.max(0.76, Math.min(1.18, 0.88 / spd));
-  const leadInPadMs = Number(Math.max(20.0, Math.min(32.0, 26.5 * speedScale)).toFixed(1));
-  const trailOutPadMs = Number(Math.max(92.0, Math.min(132.0, 112.0 * speedScale)).toFixed(1));
-  const interChunkBreathMs = Math.max(12, Math.min(24, Math.round(16 * speedScale)));
+  // 依據 speechSpeed 反比縮放前導與尾韻安全墊：保留自然呼吸起音與完整抑揚尾韻，讓旋律收尾更滑順
+  const speedScale = Math.max(0.78, Math.min(1.18, 0.92 / spd));
+  const leadInPadMs = Number(Math.max(26.0, Math.min(38.0, 32.0 * speedScale)).toFixed(1));
+  const trailOutPadMs = Number(Math.max(122.0, Math.min(162.0, 140.0 * speedScale)).toFixed(1));
+  const interChunkBreathMs = Math.max(14, Math.min(28, Math.round(20 * speedScale)));
   const predictiveSearchRadiusSamples = Math.max(48, Math.min(128, Math.round(72 * Math.max(0.85, spd))));
   const estimatedReactionLatencyMs = Number(((bufferSize / 44100) * 1000).toFixed(2));
 
@@ -2005,9 +3281,29 @@ export function getSpeechSpeedBucket(speechSpeed: number = 0.85): '0.7x' | '0.85
   return '1.2x';
 }
 
-function getMemoryCacheKey(text: string, lang: 'en-US' | 'zh-TW', _speechSpeed: number = 0.85): string {
+const blobBakedRateMap = new WeakMap<Blob, number>();
+
+function quantizeClientSpeedBucket(rawSpeed: number): string {
+  if (!Number.isFinite(rawSpeed) || rawSpeed <= 0) return '0.85';
+  if (rawSpeed <= 0.76) return '0.72';
+  if (rawSpeed <= 0.92) return '0.85';
+  if (rawSpeed <= 1.07) return '1.00';
+  return '1.15';
+}
+
+function getMemoryCacheKey(
+  text: string,
+  lang: 'en-US' | 'zh-TW',
+  speechSpeed: number = 0.85,
+  tone: VoiceTonePreset = getPreferredVoiceTone(),
+  style: SpeechStylePreset = getPreferredSpeechStyle(),
+  emotion?: ContextualEmotionLevel
+): string {
   const norm = text.trim().toLowerCase().replace(/\s+/g, ' ');
-  return `${lang}__v6_studio_clean__${norm}`;
+  const speedBucket = quantizeClientSpeedBucket(speechSpeed);
+  const resolvedEmotion = emotion ?? resolveEffectiveEmotionForText(text).level;
+  const activePressure = getActiveFabAmbienceProfile(tone).pressureLevel;
+  return `${lang}__${tone}__${style}__emo_${resolvedEmotion}__prs_${activePressure}__spd${speedBucket}__v12_fab_sim__${norm}`;
 }
 
 function lookupMemoryAudioBlob(text: string, lang: 'en-US' | 'zh-TW', speechSpeed: number = 0.85): Blob | null {
@@ -2770,10 +4066,14 @@ async function decodeAndCacheAudioBuffer(
 
       // 同步將清理後的 WAV Blob（含 180ms WSOLA 排空墊）存入快取，供 HTMLAudioElement 直接播放
       if (!memoryTrimmedWavBlobCache.has(key)) {
+        const sourceBakedRate = blobBakedRateMap.get(blob);
         if (fsetMeta?.isProcessed && fsetMeta.drainPadSamples > 0) {
           storeMemoryTrimmedWavBlob(key, blob);
         } else {
           const trimmedWavBlob = encodeAudioBufferToWavBlob(cleanBuffer);
+          if (sourceBakedRate) {
+            blobBakedRateMap.set(trimmedWavBlob, sourceBakedRate);
+          }
           storeMemoryTrimmedWavBlob(key, trimmedWavBlob);
         }
       }
@@ -2819,7 +4119,7 @@ function evictMemoryAudioCacheForSentence(
   lang: 'en-US' | 'zh-TW',
   speechSpeed: number
 ): void {
-  const chunks = splitTtsChunks(rawText, 155);
+  const chunks = splitTtsChunks(rawText, 280);
   const targets = chunks.length > 1 ? [rawText, ...chunks] : chunks;
   for (const seg of targets) {
     const k1 = getMemoryCacheKey(seg, lang, speechSpeed);
@@ -2844,7 +4144,7 @@ export function isSentenceAudioCached(
   if (!rawText || !rawText.trim()) return false;
   const cleaned = lang === 'en-US' ? cleanEnglishText(rawText) : preprocessSpeechText(rawText, false);
   if (!cleaned) return false;
-  const chunks = splitTtsChunks(cleaned, 155);
+  const chunks = splitTtsChunks(cleaned, 280);
   if (chunks.length === 0) return false;
   return chunks.every((chunk) => Boolean(lookupMemoryAudioBlob(chunk, lang, speechSpeed)));
 }
@@ -2859,7 +4159,7 @@ export function isSentenceAudioCached(
 export async function fetchAndBufferCloudAudioBlob(
   chunkText: string,
   lang: 'en-US' | 'zh-TW' = 'en-US',
-  timeoutMs: number = 5500,
+  timeoutMs: number = 8500,
   speechSpeed: number = 0.85,
   isPredictive: boolean = false,
   options?: { bypassCache?: boolean; maxRetries?: number }
@@ -2870,9 +4170,13 @@ export async function fetchAndBufferCloudAudioBlob(
   const effectiveSpeed = Number.isFinite(speechSpeed) && speechSpeed > 0 ? speechSpeed : 0.85;
   lastTrackedSpeechSpeed = effectiveSpeed;
   const bypassCache = Boolean(options?.bypassCache);
-  const maxRetries = typeof options?.maxRetries === 'number' ? Math.max(0, options.maxRetries) : (isPredictive ? 1 : 2);
+  const maxRetries = typeof options?.maxRetries === 'number' ? Math.max(0, options.maxRetries) : 1;
 
-  const memKey = getMemoryCacheKey(normalized, lang, effectiveSpeed);
+  const activeTone = getPreferredVoiceTone();
+  const activeStyle = getPreferredSpeechStyle();
+  const activeEmotion = resolveEffectiveEmotionForText(normalized).level;
+  const activePressure = getActiveFabAmbienceProfile(activeTone).pressureLevel;
+  const memKey = getMemoryCacheKey(normalized, lang, effectiveSpeed, activeTone, activeStyle, activeEmotion);
   if (!bypassCache) {
     const existingCleaned = lookupMemoryAudioBlob(normalized, lang, effectiveSpeed);
     if (existingCleaned && existingCleaned.size > 64) {
@@ -2895,27 +4199,43 @@ export async function fetchAndBufferCloudAudioBlob(
   const fetchPromise = (async (): Promise<Blob | null> => {
     try {
       if (!bypassCache) {
-        const idbCached = await getCachedAudioSnippet(normalized, lang, effectiveSpeed);
+        const idbCached = await getCachedAudioSnippet(
+          normalized,
+          lang,
+          effectiveSpeed,
+          activeTone,
+          activeEmotion,
+          activePressure
+        );
         if (idbCached?.audioBlob && idbCached.audioBlob.size > 64) {
+          if (typeof idbCached.bakedRate === 'number' && idbCached.bakedRate > 0) {
+            blobBakedRateMap.set(idbCached.audioBlob, idbCached.bakedRate);
+          }
           storeMemoryAudioBlob(memKey, idbCached.audioBlob);
           decodeAndCacheAudioBuffer(normalized, lang, effectiveSpeed, idbCached.audioBlob).catch(() => null);
           prebufferedChunksTotal++;
           if (isPredictive) predictiveCachedTotal++;
-          return memoryTrimmedWavBlobCache.get(memKey) || idbCached.audioBlob;
+          const resolvedBlob = memoryTrimmedWavBlobCache.get(memKey) || idbCached.audioBlob;
+          if (typeof idbCached.bakedRate === 'number' && idbCached.bakedRate > 0) {
+            blobBakedRateMap.set(resolvedBlob, idbCached.bakedRate);
+          }
+          return resolvedBlob;
         }
       }
 
       if (typeof fetch !== 'function') return null;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
 
-      const url = `/api/tts?lang=${encodeURIComponent(lang)}&speed=${encodeURIComponent(effectiveSpeed.toFixed(2))}&text=${encodeURIComponent(normalized)}`;
+      const url = `/api/tts?lang=${encodeURIComponent(lang)}&tone=${encodeURIComponent(activeTone)}&style=${encodeURIComponent(activeStyle)}&emotion=${encodeURIComponent(activeEmotion)}&pressure=${encodeURIComponent(activePressure)}&speed=${encodeURIComponent(effectiveSpeed.toFixed(2))}&text=${encodeURIComponent(normalized)}`;
       let blob: Blob | null = null;
+      let isTransientLegacyFallback = false;
+      let serverBakedRate = 1.0;
 
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
 
         const controller = new AbortController();
-        const attemptTimeoutMs = attempt === 0 ? timeoutMs : Math.min(8000, timeoutMs + attempt * 1400);
+        const attemptTimeoutMs = attempt === 0 ? timeoutMs : Math.min(11000, timeoutMs + 1500);
         const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
         let retryable = false;
 
@@ -2925,9 +4245,16 @@ export async function fetchAndBufferCloudAudioBlob(
             // 僅針對暫時性限流、逾時或 5xx 伺服器錯誤進行重試
             retryable = res.status === 408 || res.status === 429 || res.status >= 500;
           } else {
+            const engineHeader = (res.headers.get('x-tts-engine') || '').toLowerCase();
+            const bakedHeaderRaw = parseFloat(res.headers.get('x-tts-baked-rate') || '1.0');
+            if (Number.isFinite(bakedHeaderRaw) && bakedHeaderRaw >= 0.5 && bakedHeaderRaw <= 1.5) {
+              serverBakedRate = bakedHeaderRaw;
+            }
             const candidate = await res.blob();
             if (candidate && candidate.size > 64 && !candidate.type.includes('text') && !candidate.type.includes('json')) {
               blob = candidate;
+              blobBakedRateMap.set(candidate, serverBakedRate);
+              isTransientLegacyFallback = engineHeader === 'legacy-tts';
               break;
             }
             retryable = true;
@@ -2949,30 +4276,49 @@ export async function fetchAndBufferCloudAudioBlob(
       }
 
       if (blob && blob.size > 64 && !blob.type.includes('text') && !blob.type.includes('json')) {
-        storeMemoryAudioBlob(memKey, blob);
-        const stdKey = getMemoryCacheKey(normalized, lang, 0.85);
-        if (!memoryAudioBlobCache.has(stdKey)) {
-          storeMemoryAudioBlob(stdKey, blob);
-        }
+        if (!isTransientLegacyFallback) {
+          blobBakedRateMap.set(blob, serverBakedRate);
+          storeMemoryAudioBlob(memKey, blob);
 
-        const trimmedBuffer = await decodeAndCacheAudioBuffer(normalized, lang, effectiveSpeed, blob).catch(
-          () => null
-        );
-        const processedBlob = memoryTrimmedWavBlobCache.get(memKey) || blob;
-        if (trimmedBuffer && !memoryTrimmedWavBlobCache.has(stdKey)) {
-          storeMemoryTrimmedWavBlob(stdKey, processedBlob);
-        }
+          const trimmedBuffer = await decodeAndCacheAudioBuffer(normalized, lang, effectiveSpeed, blob).catch(
+            () => null
+          );
+          const processedBlob = memoryTrimmedWavBlobCache.get(memKey) || blob;
+          blobBakedRateMap.set(processedBlob, serverBakedRate);
 
-        prebufferedChunksTotal++;
-        if (isPredictive) predictiveCachedTotal++;
-        const exactDurationMs = trimmedBuffer
-          ? Math.max(250, Math.round(trimmedBuffer.duration * 1000))
-          : Math.max(500, Math.round((normalized.length * 85) / Math.max(0.55, effectiveSpeed)));
-        saveAudioSnippetToCache(normalized, lang, effectiveSpeed, {
-          audioBlob: processedBlob,
-          durationMs: exactDurationMs
-        }).catch(() => {});
-        return processedBlob;
+          prebufferedChunksTotal++;
+          if (isPredictive) predictiveCachedTotal++;
+          const exactDurationMs = trimmedBuffer
+            ? Math.max(250, Math.round(trimmedBuffer.duration * 1000))
+            : Math.max(500, Math.round((normalized.length * 85) / Math.max(0.55, effectiveSpeed)));
+          saveAudioSnippetToCache(
+            normalized,
+            lang,
+            effectiveSpeed,
+            {
+              audioBlob: processedBlob,
+              durationMs: exactDurationMs,
+              bakedRate: serverBakedRate,
+            },
+            activeTone,
+            activeEmotion,
+            activePressure
+          ).catch(() => {});
+          return processedBlob;
+        }
+        // legacy-tts 僅於雲端雙神經引擎同時斷線時觸發；若本機瀏覽器有可用男聲，則優先使用男聲
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          const localVoices = getAllAvailableVoices();
+          const candidateVoice = lang === 'en-US' ? findStandardEnglishVoice(localVoices) : findTaiwanChineseVoice(localVoices);
+          if (candidateVoice) {
+            const vn = (candidateVoice.name || '').toLowerCase();
+            const isDefinitelyMale = /alex|daniel|tom|evan|guy|christopher|eric|brian|aaron|arthur|oliver|david|mark|andrew|ryan|yunjhe|zhiwei|yunjian|yunyang|yunxi|kangkang|male|男/.test(vn);
+            if (isDefinitelyMale) {
+              return null;
+            }
+          }
+        }
+        return blob;
       }
       return bypassCache ? null : lookupMemoryAudioBlob(normalized, lang, effectiveSpeed);
     } catch {
@@ -3142,14 +4488,35 @@ async function drainPredictiveTaskQueue(activeSpeed: number): Promise<void> {
       const batch = predictiveTaskQueue.splice(0, concurrency);
       await Promise.all(
         batch.map(async (item) => {
-          const dedupeKey = getMemoryCacheKey(item.chunkText, item.lang, item.speechSpeed);
+          const itemTone = getPreferredVoiceTone();
+          const itemStyle = getPreferredSpeechStyle();
+          const itemEmotion = resolveEffectiveEmotionForText(item.chunkText).level;
+          const itemPressure = getActiveFabAmbienceProfile(itemTone).pressureLevel;
+          const dedupeKey = getMemoryCacheKey(
+            item.chunkText,
+            item.lang,
+            item.speechSpeed,
+            itemTone,
+            itemStyle,
+            itemEmotion
+          );
           predictiveQueuedKeys.delete(dedupeKey);
           if (memoryAudioBlobCache.has(dedupeKey)) return;
 
           // IndexedDB 極速升階至 RAM（< 5ms），完全省去不必要的雲端重複請求
           try {
-            const cached = await getCachedAudioSnippet(item.chunkText, item.lang, item.speechSpeed);
+            const cached = await getCachedAudioSnippet(
+              item.chunkText,
+              item.lang,
+              item.speechSpeed,
+              itemTone,
+              itemEmotion,
+              itemPressure
+            );
             if (cached?.audioBlob && cached.audioBlob.size > 64) {
+              if (typeof cached.bakedRate === 'number' && cached.bakedRate > 0) {
+                blobBakedRateMap.set(cached.audioBlob, cached.bakedRate);
+              }
               storeMemoryAudioBlob(dedupeKey, cached.audioBlob);
               idbFastPromotionsCount++;
               decodeAndCacheAudioBuffer(item.chunkText, item.lang, item.speechSpeed, cached.audioBlob).catch(() => null);
@@ -3205,7 +4572,7 @@ export function schedulePredictiveAudioCache(
     const cleaned = lang === 'en-US' ? cleanEnglishText(target.text) : preprocessSpeechText(target.text, false);
     if (!cleaned) continue;
 
-    const chunks = splitTtsChunks(cleaned, 155);
+    const chunks = splitTtsChunks(cleaned, 280);
     const weight = getPredictivePriorityWeight(target.priority);
 
     for (const chunkText of chunks) {
@@ -3476,7 +4843,7 @@ async function playSingleCloudChunk(
 
   let audioBlob: Blob | null = prebufferedBlob || lookupMemoryAudioBlob(chunkText, lang, rate) || null;
   if (!audioBlob) {
-    audioBlob = await fetchAndBufferCloudAudioBlob(chunkText, lang, 5500, rate, false);
+    audioBlob = await fetchAndBufferCloudAudioBlob(chunkText, lang, 8500, rate, false);
   }
   if (expectedGenId !== cloudGenerationId) return 'aborted';
   if (!audioBlob || audioBlob.size <= 64) {
@@ -3492,9 +4859,22 @@ async function playSingleCloudChunk(
   const cleanPlaybackBlob = memoryTrimmedWavBlobCache.get(memKey) || audioBlob;
   const knownSpeechDurSec = wavSpeechDurationSecMap.get(cleanPlaybackBlob) || 0;
 
-  // 單一階自然母語語速校準（搭配 HTMLAudioElement preservesPitch = true 進行無變調時間伸縮）
-  const baseScale = lang === 'en-US' ? 0.94 : 0.96;
-  const calibratedRate = Math.max(0.66, Math.min(1.18, Number((rate * baseScale).toFixed(2))));
+  // 上下文情緒感知：解析當前語句是否含晶圓廠故障碼／警報語境，驅動多維度聲學張力 DSP（非單純加速）
+  const emotionAnalysis = resolveEffectiveEmotionForText(chunkText);
+  const emotionAcoustic = emotionAnalysis.acousticProfile;
+  emitLiveSpeechEmotionEvent(chunkText, emotionAnalysis);
+
+  // 零失真原聲語速校準：若雲端神經語音已於伺服器原生合成目標語速 (bakedRate)，
+  // 前端僅套用極微小殘差比率並在 0.94~1.06 區間直接鎖定 1.00x，徹底消除 WSOLA 顆粒感，100% 呈現口語流順 AI 原聲
+  const bakedRate = blobBakedRateMap.get(cleanPlaybackBlob) || blobBakedRateMap.get(audioBlob) || 1.0;
+  const activeTone = getPreferredVoiceTone();
+  const toneProfile = getVoiceToneOption(activeTone);
+  const fabAmbienceProfile = getActiveFabAmbienceProfile(activeTone);
+  const desiredRate = rate * toneProfile.rateFactor * fabAmbienceProfile.rhythmRateMultiplier;
+  const residualRate = desiredRate / bakedRate;
+  const snappedNaturalRate =
+    residualRate >= 0.94 && residualRate <= 1.06 ? 1.0 : residualRate;
+  const calibratedRate = Math.max(0.68, Math.min(1.28, Number(snappedNaturalRate.toFixed(2))));
 
   const loudnessBoost = getPreferredLoudnessBoost();
   const eqProfileId = getPreferredEqualizerProfile();
@@ -3505,8 +4885,30 @@ async function playSingleCloudChunk(
   const dspPreampMultiplier =
     loudnessBoost === 'boost_max' ? 1.58 : loudnessBoost === 'loud' ? 1.24 : 1.0;
 
-  // 建立 5 段式聲學等化器 (80Hz / 300Hz / 1kHz / 3.5kHz / 8kHz) + 響度增益鏈 + 防破音動態壓縮限幅器
-  const connectThroughDspEqualizer = (ctx: AudioContext, sourceNode: AudioNode): (() => void) => {
+  // 語音輸出自動增益（AGC）：預先量測解碼語音 RMS 與當前環境氣流能量，計算最佳混音平衡並執行側鏈背景氣流退讓
+  const cachedDecodedForAgc = memoryDecodedAudioBufferCache.get(memKey) || null;
+  const measuredSpeechRms = measureAudioBufferActiveSpeechRms(cachedDecodedForAgc);
+  const initialAgcDecision = computeSpeechAgcMixDecision({
+    tone: activeTone,
+    emotionLevel: emotionAnalysis.level,
+    speechRms: measuredSpeechRms
+  });
+  emitSpeechAgcDecision(initialAgcDecision);
+  if (initialAgcDecision.enabled) {
+    applyFabAirflowAgcDucking(initialAgcDecision.appliedAirflowDuckRatio, 0.11);
+  } else {
+    releaseAllAirflowAgcDucking(0.14);
+  }
+
+  // 建立 5 段式聲學等化器 + AGC 自動增益與 3kHz 人聲清晰度補償 + 上下文情緒張力塑形 + 防破音限幅器
+  const connectThroughDspEqualizer = (
+    ctx: AudioContext,
+    sourceNode: AudioNode,
+    agcDecision: SpeechAgcMixDecision
+  ): {
+    cleanup: () => void;
+    updateLiveAgc: () => void;
+  } => {
     const filter80 = ctx.createBiquadFilter();
     filter80.type = 'lowshelf';
     filter80.frequency.value = 80;
@@ -3514,38 +4916,64 @@ async function playSingleCloudChunk(
 
     const filter300 = ctx.createBiquadFilter();
     filter300.type = 'peaking';
-    filter300.frequency.value = 300;
+    filter300.frequency.value = emotionAnalysis.level !== 'neutral' ? 260 : 300;
     filter300.Q.value = 1.0;
-    filter300.gain.value = eqProfile.bands.hz300;
+    // 在高環境氣流下微收 300Hz 渾濁區 (-0.8dB)，避免與 FFU 低頻層流能量打架
+    const airflowLowMidCarve = agcDecision.enabled && agcDecision.airflow.isAirflowDetected ? -0.8 : 0;
+    filter300.gain.value = eqProfile.bands.hz300 + emotionAcoustic.lowMidTrimDb + airflowLowMidCarve;
 
     const filter1k = ctx.createBiquadFilter();
     filter1k.type = 'peaking';
-    filter1k.frequency.value = 1000;
+    filter1k.frequency.value = emotionAnalysis.level !== 'neutral' ? 1200 : 1000;
     filter1k.Q.value = 1.1;
-    filter1k.gain.value = eqProfile.bands.hz1k;
+    filter1k.gain.value =
+      eqProfile.bands.hz1k + emotionAcoustic.formantBoostDb * 0.42 + agcDecision.appliedClarityDb * 0.35;
 
     const filter3k5 = ctx.createBiquadFilter();
     filter3k5.type = 'peaking';
-    filter3k5.frequency.value = 3500;
-    filter3k5.Q.value = 1.2;
-    filter3k5.gain.value = eqProfile.bands.hz3k5;
+    filter3k5.frequency.value = emotionAnalysis.level !== 'neutral' || agcDecision.alarmProtectionActive ? 3150 : 3500;
+    filter3k5.Q.value = emotionAnalysis.level !== 'neutral' || agcDecision.alarmProtectionActive ? 1.45 : 1.2;
+    filter3k5.gain.value =
+      eqProfile.bands.hz3k5 + emotionAcoustic.formantBoostDb + agcDecision.appliedClarityDb;
 
     const filter8k = ctx.createBiquadFilter();
     filter8k.type = 'highshelf';
     filter8k.frequency.value = 8000;
     filter8k.gain.value = eqProfile.bands.hz8k;
 
+    const baseOutputGain = clampedVol * dspPreampMultiplier * agcDecision.appliedVoiceGain;
     const gainNode = ctx.createGain();
-    gainNode.gain.value = clampedVol * dspPreampMultiplier;
+    gainNode.gain.setValueAtTime(baseOutputGain, ctx.currentTime);
     activeCloudOutputGainNode = gainNode;
 
-    // 加入安全防破音壓縮限幅器 (Safety Soft-Limiter)，確保大音量增益 + EQ 時人聲不削波失真
+    // 重度警報／故障碼情境：注入極微自然生理聲帶緊繃調變 (5.2Hz ±2.6%)，模擬腎上腺素微焦慮感，完全不失真
+    let tremorOsc: OscillatorNode | null = null;
+    let tremorDepthGain: GainNode | null = null;
+    if (emotionAcoustic.microTremorDepth > 0) {
+      try {
+        tremorOsc = ctx.createOscillator();
+        tremorOsc.type = 'sine';
+        tremorOsc.frequency.value = 5.2;
+        tremorDepthGain = ctx.createGain();
+        tremorDepthGain.gain.value = baseOutputGain * emotionAcoustic.microTremorDepth;
+        tremorOsc.connect(tremorDepthGain);
+        tremorDepthGain.connect(gainNode.gain);
+        tremorOsc.start();
+      } catch {
+        tremorOsc = null;
+        tremorDepthGain = null;
+      }
+    }
+
+    // 加入安全防破音壓縮限幅器 (Safety Soft-Limiter)，確保 AGC 補償增益在高壓警報下絕不破音削峰
     const safetyLimiter = ctx.createDynamicsCompressor();
-    safetyLimiter.threshold.value = -2.5;
-    safetyLimiter.knee.value = 6;
-    safetyLimiter.ratio.value = 10;
-    safetyLimiter.attack.value = 0.002;
-    safetyLimiter.release.value = 0.08;
+    safetyLimiter.threshold.value = agcDecision.alarmProtectionActive
+      ? Math.min(emotionAcoustic.compressorThresholdDb, -13)
+      : emotionAcoustic.compressorThresholdDb;
+    safetyLimiter.knee.value = emotionAnalysis.level !== 'neutral' || agcDecision.alarmProtectionActive ? 4 : 6;
+    safetyLimiter.ratio.value = emotionAnalysis.level === 'critical_alarm' || agcDecision.alarmProtectionActive ? 12 : 10;
+    safetyLimiter.attack.value = emotionAnalysis.level !== 'neutral' ? 0.0015 : 0.002;
+    safetyLimiter.release.value = emotionAnalysis.level !== 'neutral' ? 0.065 : 0.08;
 
     const realtimeAnalyser = getOrInitRealtimeAudioAnalyser(ctx, rate);
 
@@ -3563,20 +4991,66 @@ async function playSingleCloudChunk(
       safetyLimiter.connect(ctx.destination);
     }
 
-    return () => {
-      try {
-        if (activeCloudOutputGainNode === gainNode) {
-          activeCloudOutputGainNode = null;
-        }
-        sourceNode.disconnect();
-        filter80.disconnect();
-        filter300.disconnect();
-        filter1k.disconnect();
-        filter3k5.disconnect();
-        filter8k.disconnect();
-        gainNode.disconnect();
-        safetyLimiter.disconnect();
-      } catch {}
+    // 播放期間即時閉迴路 AGC 追蹤：若使用者中途切換語氣、開關風扇或背景氣流變化，平滑動態重新平衡人聲與背景
+    let lastAppliedGain = baseOutputGain;
+    const updateLiveAgc = () => {
+      if (ctx.state !== 'running') return;
+      const currentTone = getPreferredVoiceTone();
+      const liveDecision = computeSpeechAgcMixDecision({
+        tone: currentTone,
+        emotionLevel: emotionAnalysis.level,
+        speechRms: agcDecision.measuredSpeechRms
+      });
+      const targetGain = clampedVol * dspPreampMultiplier * liveDecision.appliedVoiceGain;
+      if (Math.abs(targetGain - lastAppliedGain) > 0.025) {
+        lastAppliedGain = targetGain;
+        try {
+          const now = ctx.currentTime;
+          const rampSec = targetGain > gainNode.gain.value ? 0.09 : 0.22;
+          gainNode.gain.cancelScheduledValues(now);
+          gainNode.gain.setValueAtTime(Math.max(0.0001, gainNode.gain.value), now);
+          gainNode.gain.linearRampToValueAtTime(targetGain, now + rampSec);
+          filter3k5.gain.setTargetAtTime(
+            eqProfile.bands.hz3k5 + emotionAcoustic.formantBoostDb + liveDecision.appliedClarityDb,
+            now,
+            0.08
+          );
+        } catch {}
+        emitSpeechAgcDecision(liveDecision);
+      }
+      if (liveDecision.enabled) {
+        applyFabAirflowAgcDucking(liveDecision.appliedAirflowDuckRatio, 0.14);
+      } else {
+        releaseAllAirflowAgcDucking(0.16);
+      }
+    };
+
+    return {
+      updateLiveAgc,
+      cleanup: () => {
+        try {
+          if (activeCloudOutputGainNode === gainNode) {
+            activeCloudOutputGainNode = null;
+          }
+          if (tremorOsc) {
+            try {
+              tremorOsc.stop();
+            } catch {}
+            tremorOsc.disconnect();
+          }
+          if (tremorDepthGain) {
+            tremorDepthGain.disconnect();
+          }
+          sourceNode.disconnect();
+          filter80.disconnect();
+          filter300.disconnect();
+          filter1k.disconnect();
+          filter3k5.disconnect();
+          filter8k.disconnect();
+          gainNode.disconnect();
+          safetyLimiter.disconnect();
+        } catch {}
+      }
     };
   };
 
@@ -3585,6 +5059,20 @@ async function playSingleCloudChunk(
     if (expectedGenId !== cloudGenerationId) return 'aborted';
     const ctx = getSharedAudioContext();
     if (!decodedBuffer || !ctx) return 'failed';
+
+    // 使用實際解碼後的 AudioBuffer 精準重算該句人聲 RMS 與 AGC 混音決策
+    const exactSpeechRms = measureAudioBufferActiveSpeechRms(decodedBuffer);
+    const exactAgcDecision = computeSpeechAgcMixDecision({
+      tone: activeTone,
+      emotionLevel: emotionAnalysis.level,
+      speechRms: exactSpeechRms
+    });
+    emitSpeechAgcDecision(exactAgcDecision);
+    if (exactAgcDecision.enabled) {
+      applyFabAirflowAgcDucking(exactAgcDecision.appliedAirflowDuckRatio, 0.09);
+    } else {
+      releaseAllAirflowAgcDucking(0.14);
+    }
 
     try {
       if (ctx.state === 'suspended') {
@@ -3600,6 +5088,7 @@ async function playSingleCloudChunk(
 
         let settled = false;
         let progressTimer: ReturnType<typeof setInterval> | null = null;
+        let liveAgcTimer: ReturnType<typeof setInterval> | null = null;
         let safetyTimer: ReturnType<typeof setTimeout> | null = null;
         let tailTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -3610,7 +5099,7 @@ async function playSingleCloudChunk(
         source.buffer = decodedBuffer;
         source.playbackRate.value = safeWebAudioRate;
 
-        const disconnectDsp = connectThroughDspEqualizer(ctx, source);
+        const dspChain = connectThroughDspEqualizer(ctx, source, exactAgcDecision);
         activeCloudBufferSource = source;
 
         const rawDuration = Math.max(0.15, decodedBuffer.duration);
@@ -3624,6 +5113,10 @@ async function playSingleCloudChunk(
           if (progressTimer) {
             clearInterval(progressTimer);
             progressTimer = null;
+          }
+          if (liveAgcTimer) {
+            clearInterval(liveAgcTimer);
+            liveAgcTimer = null;
           }
           if (safetyTimer) {
             clearTimeout(safetyTimer);
@@ -3645,7 +5138,7 @@ async function playSingleCloudChunk(
               source.stop();
             }
           } catch {}
-          disconnectDsp();
+          dspChain.cleanup();
           resolve(outcome);
         };
 
@@ -3657,6 +5150,13 @@ async function playSingleCloudChunk(
         safetyTimer = setTimeout(() => {
           done(expectedGenId === cloudGenerationId ? 'played' : 'aborted');
         }, Math.ceil(effectiveDurationSec * 1000) + 5000);
+
+        if (exactAgcDecision.enabled) {
+          liveAgcTimer = setInterval(() => {
+            if (settled || expectedGenId !== cloudGenerationId) return;
+            dspChain.updateLiveAgc();
+          }, 140);
+        }
 
         if (onProgress) {
           onProgress(2, Math.round(effectiveDurationSec * 10) / 10, Math.round(effectiveDurationSec * 10) / 10);
@@ -3698,6 +5198,26 @@ async function playSingleCloudChunk(
       return 'failed';
     }
   };
+
+  // 0. AGC 與上下文情緒 Web Audio DSP 優先通道：
+  //    當啟用 AGC 且偵測到環境氣流／切換至急促維修或友善交接／或偵測到故障碼警報，
+  //    且語速落於自然無變調區間 (0.92~1.05x) 時，優先走 Web Audio DSP 通道，
+  //    即時執行語音自動增益 (AGC)、3.15kHz 人聲清晰度補償、側鏈氣流混音與安全防破音限幅
+  const shouldUseWebAudioDspPriority =
+    (emotionAnalysis.level !== 'neutral' ||
+      (initialAgcDecision.enabled &&
+        (initialAgcDecision.airflow.isAirflowDetected || activeTone !== 'calm'))) &&
+    calibratedRate >= 0.92 &&
+    calibratedRate <= 1.05 &&
+    expectedGenId === cloudGenerationId;
+
+  if (shouldUseWebAudioDspPriority) {
+    await ensureSharedAudioContextRunning(400).catch(() => null);
+    const dspOutcome = await playViaWebAudioBuffer();
+    if (dspOutcome === 'played' || dspOutcome === 'aborted') {
+      return dspOutcome;
+    }
+  }
 
   // 1. 主力播放器：每次建立獨立的 new Audio(objectUrl) 實例並開啟 preservesPitch = true，
   //    直接走瀏覽器原生 OS 音訊通道播放經 AudioContext 清理並附加 180ms 排空保護墊的 cleanPlaybackBlob
@@ -3795,16 +5315,28 @@ async function playSingleCloudChunk(
     const initialTimeoutMs = Math.max(16000, Math.ceil((chunkText.length * 190) / Math.max(0.55, calibratedRate)) + 6000);
     safetyTimer = setTimeout(() => done(expectedGenId === cloudGenerationId ? 'failed' : 'aborted'), initialTimeoutMs);
 
+    const getTargetPlaybackRate = () => {
+      if (livePlaybackRateOverride !== null && livePlaybackRateOverrideGenId === expectedGenId) {
+        return livePlaybackRateOverride;
+      }
+      return calibratedRate;
+    };
+
     const applyPlaybackSettings = () => {
       try {
         audio.preservesPitch = true;
         (audio as any).mozPreservesPitch = true;
         (audio as any).webkitPreservesPitch = true;
-        if (Math.abs(audio.playbackRate - calibratedRate) > 0.005) {
-          audio.playbackRate = calibratedRate;
+        const targetRate = getTargetPlaybackRate();
+        if (Math.abs(audio.playbackRate - targetRate) > 0.005) {
+          audio.playbackRate = targetRate;
         }
-        if (Math.abs(audio.volume - clampedVol) > 0.01) {
-          audio.volume = clampedVol;
+        const agcElementVol = Math.max(
+          0.15,
+          Math.min(1.0, clampedVol * (initialAgcDecision.enabled ? initialAgcDecision.appliedVoiceGain : 1.0))
+        );
+        if (Math.abs(audio.volume - agcElementVol) > 0.01) {
+          audio.volume = agcElementVol;
         }
       } catch {}
     };
@@ -3843,8 +5375,9 @@ async function playSingleCloudChunk(
 
     audio.onloadedmetadata = () => {
       if (settled || expectedGenId !== cloudGenerationId) return;
-      // 僅在尚未開始播放或變速被重置時同步，不在播放途中反覆改寫 playbackRate 以免觸發 WSOLA 重新同步斷音
-      if (audio.paused || Math.abs(audio.playbackRate - calibratedRate) > 0.01) {
+      // 僅在尚未開始播放或變速被重置時同步，並尊重使用者剛即時調整的 livePlaybackRateOverride
+      const targetRate = getTargetPlaybackRate();
+      if (audio.paused || Math.abs(audio.playbackRate - targetRate) > 0.01) {
         applyPlaybackSettings();
       }
       if (audio.duration && isFinite(audio.duration) && audio.duration > 0) {
@@ -3952,12 +5485,12 @@ async function playCloudFallbackAudio(
   isCloudFallbackActive = true;
 
   try {
-    const chunks = splitTtsChunks(text, 155);
+    const chunks = splitTtsChunks(text, 280);
     if (chunks.length === 0) return 'failed';
 
     const prebufferedBlobs = await Promise.all(
       chunks.map((chunk) =>
-        fetchAndBufferCloudAudioBlob(chunk, lang, 5500, rate, false, { bypassCache })
+        fetchAndBufferCloudAudioBlob(chunk, lang, 8500, rate, false, { bypassCache })
       )
     );
     if (myGenId !== cloudGenerationId) return 'aborted';
@@ -3966,6 +5499,11 @@ async function playCloudFallbackAudio(
     if (prebufferedBlobs.some((b) => !b || b.size <= 64)) {
       return 'failed';
     }
+
+    const activeToneForPlayback = getPreferredVoiceTone();
+    const activeFabProfile = getActiveFabAmbienceProfile(activeToneForPlayback);
+    // 晶圓廠環境音效模擬：切換至『急促維修』或『友善交接』模式時，於人聲開播瞬間平滑疊加微弱無塵室氣流
+    startFabAirflowSimulationBed(activeToneForPlayback);
 
     if (onBufferingDone) {
       try {
@@ -3984,14 +5522,22 @@ async function playCloudFallbackAudio(
         if (myGenId !== cloudGenerationId) return 'aborted';
         if (decodedChunks.every((buf): buf is AudioBuffer => Boolean(buf && buf.duration > 0))) {
           const dynConfig = syncDynamicAudioBufferForSpeed(rate, ctx);
+          // 依晶圓廠情境壓力等級微調分段間呼吸間隔（高壓急促緊湊 42ms / 溫和交接舒緩 118ms）
+          const pressureMatchedBreathMs = Math.round(
+            dynConfig.interChunkBreathMs * 0.45 + activeFabProfile.interChunkPauseMs * 0.55
+          );
           const mergedBuffer = concatenateTrimmedAudioBuffers(
             ctx,
             decodedChunks,
-            dynConfig.interChunkBreathMs,
+            pressureMatchedBreathMs,
             rate
           );
           if (mergedBuffer) {
             const stitchedWavBlob = encodeAudioBufferToWavBlob(mergedBuffer);
+            const firstBakedRate = blobBakedRateMap.get(prebufferedBlobs[0]!);
+            if (firstBakedRate) {
+              blobBakedRateMap.set(stitchedWavBlob, firstBakedRate);
+            }
             const fullKey = getMemoryCacheKey(text, lang, rate);
             storeMemoryTrimmedWavBlob(fullKey, stitchedWavBlob);
             if (memoryDecodedAudioBufferCache.size >= MAX_RAM_DECODED_BUFFERS && !memoryDecodedAudioBufferCache.has(fullKey)) {
@@ -4035,6 +5581,9 @@ async function playCloudFallbackAudio(
       );
       if (myGenId !== cloudGenerationId || outcome === 'aborted') return 'aborted';
       if (outcome === 'failed') return 'failed';
+      if (i < chunks.length - 1 && activeFabProfile.interChunkPauseMs > 0) {
+        await new Promise((r) => setTimeout(r, activeFabProfile.interChunkPauseMs));
+      }
     }
     return 'played';
   } catch {
@@ -4456,6 +6005,8 @@ export class AudioScheduler {
 
     stopSpeechKeepAlive();
     stopCloudFallbackAudio();
+    stopFabAirflowSimulationBed(true);
+    releaseAllAirflowAgcDucking(0.09);
 
     if (typeof window !== 'undefined') {
       if ((window as any).__FSE_ACTIVE_UTTERANCES__) {
@@ -4788,13 +6339,28 @@ export class AudioScheduler {
             if (this.queue.length > 0 && getAmbientSoundType() !== 'silent') {
               playAmbientInterSentenceCue();
             }
-            const bufferInterval = task.bufferAfterMs && task.bufferAfterMs > 0 ? task.bufferAfterMs : 90;
+            const baseBufferInterval = task.bufferAfterMs && task.bufferAfterMs > 0 ? task.bufferAfterMs : 90;
+            // 依晶圓廠情境壓力等級調整句間節奏（急促維修緊湊推進 / 友善交接舒緩換氣）
+            const fabPaceProfile = getActiveFabAmbienceProfile();
+            const bufferInterval = Math.max(
+              35,
+              Math.min(1800, Math.round(baseBufferInterval * fabPaceProfile.interSentencePauseScale))
+            );
+            // 若佇列後方已無待播句子，提早平滑淡出背景氣流並恢復常駐環境音混音
+            if (this.queue.length === 0) {
+              stopFabAirflowSimulationBed(false);
+              releaseAllAirflowAgcDucking(0.28);
+            }
             this.setPhase('INTER_SENTENCE_BUFFER');
             this.lastActivityTimestamp = Date.now();
             await this.sleep(bufferInterval, isCancelled, runEpoch);
           } else {
             // 單筆任務在歷經完整重試後仍無法發聲（非使用者主動中斷）：回報 onError，但不破壞後續序列朗讀鏈
             this.setPhase('ERROR');
+            if (this.queue.length === 0) {
+              stopFabAirflowSimulationBed(false);
+              releaseAllAirflowAgcDucking(0.24);
+            }
             if (task.onError) {
               try {
                 task.onError(new Error('TTS_TASK_RECOVERY_EXHAUSTED'));
@@ -4831,7 +6397,9 @@ export class AudioScheduler {
       }
     }
 
-    // 佇列全部執行完畢，重置為 IDLE 狀態並清除朗讀單字高亮
+    // 佇列全部執行完畢，平滑淡出無塵室氣流底噪、釋放 AGC 側鏈閃避並重置為 IDLE 狀態
+    stopFabAirflowSimulationBed(false);
+    releaseAllAirflowAgcDucking(0.28);
     this.isRunning = false;
     this.enginePhase = 'IDLE';
     this.currentRunningTask = null;
@@ -5111,13 +6679,48 @@ export class AudioScheduler {
             return;
           }
 
-          let effectivePitch = task.pitch || getPreferredSpeechPitch() || 1.0;
+          const activeTone = getPreferredVoiceTone();
+          const activeToneProfile = getVoiceToneOption(activeTone);
+          const nativeFabProfile = getActiveFabAmbienceProfile(activeTone);
+          const nativeEmotion = resolveEffectiveEmotionForText(rawSentenceSource || task.text);
+          emitLiveSpeechEmotionEvent(rawSentenceSource || task.text, nativeEmotion);
+          startFabAirflowSimulationBed(activeTone);
+          const nativeAgcDecision = computeSpeechAgcMixDecision({
+            tone: activeTone,
+            emotionLevel: nativeEmotion.level
+          });
+          emitSpeechAgcDecision(nativeAgcDecision);
+          if (nativeAgcDecision.enabled) {
+            applyFabAirflowAgcDucking(nativeAgcDecision.appliedAirflowDuckRatio, 0.12);
+          } else {
+            releaseAllAirflowAgcDucking(0.14);
+          }
+          const nativeAgcVolume = Math.max(
+            0.15,
+            Math.min(1.0, targetVolume * (nativeAgcDecision.enabled ? nativeAgcDecision.appliedVoiceGain : 1.0))
+          );
+          const rawPreferredPitch = task.pitch || getPreferredSpeechPitch() || 1.0;
+          // 本機備援語音微調至溫暖男聲基頻；若偵測警報／故障碼則自然拉緊基頻呈現微焦慮張力（非單純加速）
+          const maleAdjustedPitch = rawPreferredPitch >= 0.98 ? rawPreferredPitch * 0.93 : rawPreferredPitch;
+          let effectivePitch = Math.max(
+            0.82,
+            Math.min(
+              1.2,
+              maleAdjustedPitch +
+                activeToneProfile.pitchDelta +
+                nativeEmotion.acousticProfile.webSpeechPitchDelta
+            )
+          );
           const isQuestion = rawSentenceSource.trim().endsWith('?');
           if (isQuestion) {
-            effectivePitch = Math.min(1.15, effectivePitch * 1.02);
+            effectivePitch = Math.min(1.22, effectivePitch * 1.02);
           }
-          const localBaseScale = task.lang === 'en-US' ? 0.92 : 0.95;
-          const localRate = Math.max(0.62, Math.min(1.15, Number((effectiveRate * localBaseScale).toFixed(2))));
+          const localBaseScale =
+            (task.lang === 'en-US' ? 0.92 : 0.95) *
+            activeToneProfile.rateFactor *
+            nativeFabProfile.rhythmRateMultiplier *
+            nativeEmotion.acousticProfile.webSpeechRateScale;
+          const localRate = Math.max(0.55, Math.min(1.28, Number((effectiveRate * localBaseScale).toFixed(2))));
 
           let isFallingBackToCloud = false;
           let chunkIdx = 0;
@@ -5153,7 +6756,7 @@ export class AudioScheduler {
               (window as any).__FSE_ACTIVE_UTTERANCES__.add(subUtterance);
             }
 
-            subUtterance.volume = targetVolume;
+            subUtterance.volume = nativeAgcVolume;
             subUtterance.pitch = effectivePitch;
             subUtterance.rate = localRate;
             if (selectedVoice) {
@@ -5393,21 +6996,11 @@ export class AudioScheduler {
         return;
       }
 
-      // 除非使用者強制設定為「僅限本機離線語音 (local_only)」，否則在連線狀態下優先採用 Cloud HD 預緩衝母語音訊，
-      // 並以本地 Web Speech 作為無縫自動備援，徹底杜絕行動裝置瀏覽器「無聲、半截斷音、機器人怪腔」問題
+      // 除非使用者強制設定為「僅限本機離線語音 (local_only)」，否則在連線狀態下全面統一採用雲端神經 AI 口語原音，
+      // 確保所有單字、例句、故事、快閃卡與跟讀發音全部一致自然流順，僅於離線或網路失效時無縫切換至本機引擎備援
       if (voiceEngineMode !== 'local_only' && isOnline) {
-        const explicitUserVoiceURI =
-          task.lang === 'en-US' ? getPreferredVoiceURI() : getPreferredTaiwanVoiceURI();
-        if (voiceEngineMode === 'cloud_hd' || !explicitUserVoiceURI) {
-          runCloudPrimaryOrFallback(true);
-          return;
-        }
-        const allVoices = getAllAvailableVoices();
-        const matchedExplicitVoice = allVoices.find((v) => v.voiceURI === explicitUserVoiceURI && v.localService);
-        if (!matchedExplicitVoice) {
-          runCloudPrimaryOrFallback(true);
-          return;
-        }
+        runCloudPrimaryOrFallback(true);
+        return;
       }
 
       startNativeSpeechSynthesis(voiceEngineMode !== 'local_only');
@@ -5711,14 +7304,23 @@ if (typeof window !== 'undefined') {
  * 解決 iOS WebKit 與 Android MediaService 在發音間隔自動關閉 DAC 導致字頭被吞 (first 200ms clip)
  */
 let mobileSilentBufferSource: AudioBufferSourceNode | null = null;
+let mobileSilentGainNode: GainNode | null = null;
+let mobileSilentBufferSourceCtx: AudioContext | null = null;
 
 function startMobileAudioHardwareKeepAlive(): void {
   if (typeof window === 'undefined') return;
   try {
     const ctx = getSharedAudioContext();
-    if (!ctx) return;
+    if (!ctx || ctx.state === 'closed') return;
     if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       ensureSharedAudioContextRunning(600).catch(() => null);
+    }
+    // 若既有保活節點掛載於已關閉或舊的 AudioContext，先安全釋放再重建
+    if (
+      mobileSilentBufferSource &&
+      (mobileSilentBufferSourceCtx !== ctx || mobileSilentBufferSourceCtx?.state === 'closed')
+    ) {
+      stopMobileAudioHardwareKeepAlive();
     }
     if (!mobileSilentBufferSource) {
       // 根據當前 speechSpeed 動態調整 AudioContext 保活載波的 buffer size (256 ~ 2048 samples)，減少通道切換延遲
@@ -5733,6 +7335,8 @@ function startMobileAudioHardwareKeepAlive(): void {
       gainNode.connect(ctx.destination);
       source.start();
       mobileSilentBufferSource = source;
+      mobileSilentGainNode = gainNode;
+      mobileSilentBufferSourceCtx = ctx;
     }
   } catch {}
 }
@@ -5740,10 +7344,21 @@ function startMobileAudioHardwareKeepAlive(): void {
 function stopMobileAudioHardwareKeepAlive(): void {
   try {
     if (mobileSilentBufferSource) {
-      mobileSilentBufferSource.stop();
-      mobileSilentBufferSource.disconnect();
+      try {
+        mobileSilentBufferSource.stop();
+      } catch {}
+      try {
+        mobileSilentBufferSource.disconnect();
+      } catch {}
       mobileSilentBufferSource = null;
     }
+    if (mobileSilentGainNode) {
+      try {
+        mobileSilentGainNode.disconnect();
+      } catch {}
+      mobileSilentGainNode = null;
+    }
+    mobileSilentBufferSourceCtx = null;
   } catch {}
 }
 
@@ -5926,9 +7541,9 @@ export function speakSlowClarityEnglish(
  */
 export function speakEnhancedPronunciation(
   rawText: string,
-  speed: number = 0.78,
+  speed: number = 0.8,
   onEnd?: () => void,
-  customPitch: number = 1.05,
+  customPitch: number = 1.0,
   onProgress?: (payload: SpeechProgressPayload) => void
 ): Promise<void> {
   if (typeof window === 'undefined') {
@@ -5945,7 +7560,7 @@ export function speakEnhancedPronunciation(
     enhancedText,
     'en-US',
     speed,
-    180,
+    160,
     undefined,
     customPitch,
     undefined,
@@ -5970,24 +7585,21 @@ export function speakSyllableBreakdown(
   unlockAudioContext();
   globalAudioScheduler.clear();
 
-  let cleanSyllables = rawWordOrSyllables
-    .replace(/[·•\-]/g, ', ')
+  // 保持自然連貫單字發音，不插入碎裂逗號以免破壞 AI 口語自然度
+  const cleanWord = rawWordOrSyllables
+    .replace(/[·•\-]/g, '')
     .replace(/[\/\[\]\(\)]/g, '')
     .trim();
 
-  if (!cleanSyllables.includes(',')) {
-    cleanSyllables = preprocessEnhancedPronunciationText(cleanSyllables).replace(/[\-]/g, ', ');
-  }
-
-  const textToSpeak = `${cleanSyllables}.`;
+  const textToSpeak = cleanWord ? `${cleanWord}.` : rawWordOrSyllables;
 
   return globalAudioScheduler.enqueue(
     textToSpeak,
     'en-US',
-    0.7,
+    0.72,
     120,
     undefined,
-    1.06,
+    1.0,
     undefined,
     onEnd
   );

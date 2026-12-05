@@ -217,7 +217,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   const [matchedKeywords, setMatchedKeywords] = useState<string[]>([]);
   const [missingKeywords, setMissingKeywords] = useState<string[]>([]);
   const [audioLevel, setAudioLevel] = useState<number>(0);
-  const [activeCategory, setActiveCategory] = useState<'all' | 'daily' | 'aoi' | 'handover' | 'pm' | 'defect' | 'recipe'>('all');
+  const [activeCategory, setActiveCategory] = useState<'all' | 'daily' | 'aoi' | 'machine' | 'handover' | 'pm' | 'defect' | 'recipe'>('all');
   const [isPlayingReference, setIsPlayingReference] = useState<boolean>(false);
   const [speechSupported, setSpeechSupported] = useState<boolean>(true);
 
@@ -268,6 +268,8 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   // Filtered Scenarios
   const filteredScenarios = activeCategory === 'all'
     ? allScenarios
+    : activeCategory === 'machine'
+    ? allScenarios.filter((s) => ['handover', 'pm', 'defect', 'recipe'].includes(s.category))
     : allScenarios.filter((s) => s.category === activeCategory);
 
   const currentFilteredPos = Math.max(0, filteredScenarios.findIndex((s) => s.id === currentScenario.id));
@@ -656,78 +658,75 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   return (
     <div className="space-y-2.5 max-w-6xl mx-auto w-full min-w-0">
       
-      {/* Top Banner & Mode Description */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-indigo-950/80 border border-indigo-500/30 rounded-2xl p-4 shadow-xl relative overflow-hidden litho-laser-line">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 relative z-10">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 font-mono text-[10px] font-bold flex items-center gap-1">
-                <Radio className="w-3 h-3 text-indigo-400" />
-                <span>語音評測</span>
-              </span>
-              {shadowingSummary.practicedCount > 0 && (
-                <span className="text-[11px] font-mono text-emerald-300 font-bold tabular-nums">
-                  已達標 {shadowingSummary.masteredCount} / {allScenarios.length} 組 · 平均 {shadowingSummary.averageScore} 分
-                </span>
-              )}
-            </div>
-            <h2 className="text-base sm:text-lg font-black text-white font-mono mt-1 flex items-center gap-2">
+      {/* Clean Compact Header Bar */}
+      <div className="bg-slate-900/95 border border-slate-800/90 rounded-2xl px-4 py-3 shadow-lg relative overflow-hidden litho-laser-line">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 relative z-10">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-black text-white font-mono flex items-center gap-2">
               <span>口語跟讀評測</span>
+              <span className="text-xs font-mono font-bold text-slate-400 tabular-nums">
+                ({allScenarios.length} 組)
+              </span>
             </h2>
+            {shadowingSummary.practicedCount > 0 && (
+              <p className="text-xs font-mono text-emerald-300 font-bold tabular-nums mt-0.5">
+                已達標 {shadowingSummary.masteredCount} / {allScenarios.length} 組 · 平均 {shadowingSummary.averageScore} 分
+              </p>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleJumpNextUnmastered}
-              className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-sm"
-              title="直接跳至下一個尚未突破 80 分的劇本"
-            >
-              跳至未達標劇本
-            </button>
-            <div className="flex items-center gap-2 shrink-0 bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 tabular-nums">
-              <div className="text-right">
-                <div className="text-[10px] font-mono text-slate-400">可用劇本</div>
-                <div className="text-sm font-mono font-black text-indigo-300">{allScenarios.length} 組</div>
-              </div>
-              <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
-                <Gauge className="w-5 h-5" />
-              </div>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={handleJumpNextUnmastered}
+            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-sm"
+            title="直接跳至下一個尚未突破 80 分的劇本"
+          >
+            跳至未達標劇本
+          </button>
         </div>
       </div>
 
-      {/* Category Filter Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 text-xs">
+      {/* Simplified 4-Group Category Tabs with Gliding Active Pill */}
+      <div className="grid grid-cols-4 gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/90 text-xs">
         {[
           { id: 'all', label: '全部' },
-          { id: 'daily', label: '每日/導入教材' },
-          { id: 'aoi', label: 'AOI 光學檢測' },
-          { id: 'handover', label: '交接' },
-          { id: 'pm', label: '保養' },
-          { id: 'defect', label: '缺陷' },
-          { id: 'recipe', label: '配方' }
-        ].map(cat => (
-          <button
-            key={cat.id}
-            type="button"
-            aria-pressed={activeCategory === cat.id}
-            onClick={() => {
-              playClickSound();
-              setActiveCategory(cat.id as any);
-              const foundIdx = allScenarios.findIndex(s => cat.id === 'all' || s.category === cat.id);
-              if (foundIdx !== -1) handleSelectScenario(foundIdx);
-            }}
-            className={`min-h-[36px] px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-              activeCategory === cat.id
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30 ring-1 ring-indigo-400'
-                : 'bg-slate-900/90 text-slate-400 hover:text-white border border-slate-800 hover:border-slate-700'
-            }`}
-          >
-            {cat.label}
-          </button>
-        ))}
+          { id: 'daily', label: '每日教材' },
+          { id: 'aoi', label: 'AOI 光學' },
+          { id: 'machine', label: '機台實務' },
+        ].map(cat => {
+          const isActive = activeCategory === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => {
+                playClickSound();
+                setActiveCategory(cat.id as any);
+                const foundIdx = allScenarios.findIndex(s =>
+                  cat.id === 'all'
+                    ? true
+                    : cat.id === 'machine'
+                    ? ['handover', 'pm', 'defect', 'recipe'].includes(s.category)
+                    : s.category === cat.id
+                );
+                if (foundIdx !== -1) handleSelectScenario(foundIdx);
+              }}
+              className={`relative min-h-[36px] px-2 py-1.5 rounded-lg font-mono text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                isActive ? 'text-white font-black' : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              {isActive && (
+                <motion.div
+                  layoutId="shadowingCatPill"
+                  className="absolute inset-0 bg-indigo-600 rounded-lg shadow-md shadow-indigo-600/30 ring-1 ring-indigo-400 z-0"
+                  transition={{ type: 'spring', stiffness: 480, damping: 35 }}
+                />
+              )}
+              <span className="relative z-10 truncate block">{cat.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Main Interactive Stage */}
@@ -736,7 +735,13 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         {/* Left Side: Scenario Carousel & Practice Card (8 Cols) */}
         <div className="lg:col-span-8 space-y-3">
           
-          <div className="bg-slate-900/95 border border-slate-800/90 rounded-2xl p-4 sm:p-5 shadow-2xl relative">
+          <motion.div
+            key={currentScenario.id}
+            initial={{ opacity: 0.7, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="bg-slate-900/95 border border-slate-800/90 rounded-2xl p-4 sm:p-5 shadow-2xl relative gpu-smooth"
+          >
             
             {/* Header info of current scenario */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 gap-2">
@@ -1065,7 +1070,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                 </div>
               </div>
             )}
-          </div>
+          </motion.div>
         </div>
 
         {/* Right Side: Score Card & Diagnostic Advice (4 Cols) */}

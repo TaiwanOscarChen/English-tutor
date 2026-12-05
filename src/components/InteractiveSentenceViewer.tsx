@@ -128,7 +128,8 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
       const clean = rawToken.replace(/^[^a-zA-Z0-9-]+|[^a-zA-Z0-9-]+$/g, '');
       const lowerClean = clean.toLowerCase();
       const def = clean ? lookupWordDefinition(clean) : null;
-      const kk = clean ? (def?.kkPhonetic || getWordKKPhonetic(clean, def?.ipa)) : '';
+      const rawKk = clean ? (def?.kkPhonetic || getWordKKPhonetic(clean, def?.ipa)) : '';
+      const kk = rawKk ? rawKk.replace(/ˋ/g, 'ˈ').replace(/͵/g, 'ˌ') : '';
       const segPhonetic = phoneticSegments[idx] || '';
 
       const rawMandarin = (def?.mandarinPhonetic || def?.taiwanPhonetic || segPhonetic || '')
@@ -344,14 +345,11 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
     if (onSelectSvoRole) onSelectSvoRole(null);
   };
 
+  // 在雙欄卡片的左側半寬區域內，4 字以內維持寬敞的 2 欄對齊（杜絕擠成 4 條細柱造成 KK/注音斷行）
   const gridColsClass =
-    tokens.length <= 2
+    tokens.length <= 4
       ? 'grid-cols-2'
-      : tokens.length === 3
-      ? 'grid-cols-2 sm:grid-cols-3'
-      : tokens.length === 4
-      ? 'grid-cols-2 sm:grid-cols-4'
-      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5';
+      : 'grid-cols-2 sm:grid-cols-3';
 
   const getRoleTheme = (role: 'subject' | 'action' | 'bridge' | 'object') => {
     switch (role) {
@@ -482,40 +480,56 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
           </div>
         </div>
 
-        {/* 完整英文句子互動式大字標題列 (支援逐字高亮與點字直讀，不擠壓換行) */}
-        <div className="flex items-center justify-between gap-2 bg-slate-950/90 border border-slate-800/80 rounded-xl px-3 py-2">
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-base sm:text-lg font-mono font-black tracking-tight leading-snug select-text min-w-0 flex-1">
+        {/* 完整英文句子互動式大字標題列 (自然英文詞距 + SVO 角色高亮彈跳與聚焦淡化) */}
+        <div className="flex items-center justify-between gap-2 bg-slate-950/90 border border-slate-800/80 rounded-xl px-3 py-2.5">
+          <div className="flex flex-wrap items-baseline gap-x-1 gap-y-1 text-lg sm:text-xl font-mono font-black tracking-tight leading-snug select-text min-w-0 flex-1">
             {tokens.map((tk) => {
               const isCurWord = effectiveActiveWordIndex === tk.index;
               const isRoleMatch = !isCurWord && highlightSvo === tk.svoRole;
-              const roleColorText =
+              const isRoleDimmed = !isCurWord && Boolean(highlightSvo) && highlightSvo !== tk.svoRole;
+              const roleSolidClass =
                 tk.svoRole === 'subject'
-                  ? 'text-cyan-300'
+                  ? 'bg-cyan-400 text-slate-950 shadow-[0_6px_20px_-4px_rgba(34,211,238,0.75)]'
                   : tk.svoRole === 'action'
-                  ? 'text-rose-300'
+                  ? 'bg-rose-400 text-slate-950 shadow-[0_6px_20px_-4px_rgba(251,113,133,0.75)]'
                   : tk.svoRole === 'bridge'
-                  ? 'text-indigo-300'
-                  : 'text-emerald-300';
+                  ? 'bg-indigo-400 text-slate-950 shadow-[0_6px_20px_-4px_rgba(129,140,248,0.75)]'
+                  : 'bg-emerald-400 text-slate-950 shadow-[0_6px_20px_-4px_rgba(52,211,153,0.75)]';
+              const roleHoverText =
+                tk.svoRole === 'subject'
+                  ? 'hover:text-cyan-300'
+                  : tk.svoRole === 'action'
+                  ? 'hover:text-rose-300'
+                  : tk.svoRole === 'bridge'
+                  ? 'hover:text-indigo-300'
+                  : 'hover:text-emerald-300';
               return (
-                <button
+                <motion.button
                   key={`hero-${tk.id}`}
                   type="button"
                   disabled={!tk.clean}
-                  aria-pressed={isCurWord}
+                  aria-pressed={isCurWord || isRoleMatch}
+                  animate={{
+                    y: isCurWord || isRoleMatch ? -3 : 0,
+                    scale: isCurWord ? 1.08 : isRoleMatch ? 1.06 : 1,
+                    opacity: isRoleDimmed ? 0.38 : 1,
+                  }}
+                  whileTap={tk.clean ? { scale: 0.94 } : undefined}
+                  transition={{ type: 'spring', stiffness: 500, damping: 28 }}
                   onClick={(e) => handleWordClick(tk, e)}
-                  className={`rounded-md px-1.5 py-0.5 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  className={`rounded-lg px-1.5 py-0.5 transition-colors text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                     tk.clean ? 'cursor-pointer' : 'cursor-default'
                   } ${
                     isCurWord
-                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      ? 'bg-amber-400 text-slate-950 shadow-md shadow-amber-400/40'
                       : isRoleMatch
-                      ? `bg-slate-800 ${roleColorText} underline decoration-2 underline-offset-4`
-                      : `text-white hover:${roleColorText} hover:bg-slate-900`
+                      ? roleSolidClass
+                      : `text-white ${roleHoverText} hover:bg-slate-900`
                   }`}
                   title={tk.def?.translation ? `${tk.clean}: ${tk.def.translation}` : tk.clean}
                 >
                   {tk.raw}
-                </button>
+                </motion.button>
               );
             })}
           </div>
@@ -524,11 +538,12 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
           </span>
         </div>
 
-        {/* 零基礎四層直讀單字卡陣列 (對稱網格排列，4字句自動單排4欄對齊 + SVO 色彩連動) */}
-        <div className={`grid ${gridColsClass} gap-1.5 pt-0.5 w-full items-stretch`}>
+        {/* 零基礎四層直讀單字卡陣列 (寬敞 2 欄對齊 + SVO 雙向動能色彩連動) */}
+        <div className={`grid ${gridColsClass} gap-2 pt-0.5 w-full items-stretch`}>
           {tokens.map((token) => {
             const isSelected = effectiveActiveWordIndex === token.index;
             const isRoleHighlighted = !isSelected && highlightSvo === token.svoRole;
+            const isRoleDimmed = !isSelected && Boolean(highlightSvo) && highlightSvo !== token.svoRole;
             const hasCleanWord = Boolean(token.clean);
             const roleTheme = getRoleTheme(token.svoRole);
             const meaningShort = token.def?.translation
@@ -539,9 +554,17 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
               : '';
 
             return (
-              <button
+              <motion.button
                 key={token.id}
                 type="button"
+                animate={{
+                  y: isSelected || isRoleHighlighted ? -3 : 0,
+                  scale: isSelected ? 1.03 : isRoleHighlighted ? 1.02 : isRoleDimmed ? 0.98 : 1,
+                  opacity: isRoleDimmed ? 0.52 : 1,
+                }}
+                whileHover={hasCleanWord ? { y: -2 } : undefined}
+                whileTap={hasCleanWord ? { scale: 0.97 } : undefined}
+                transition={{ type: 'spring', stiffness: 460, damping: 28 }}
                 onClick={(e) => handleWordClick(token, e)}
                 onMouseEnter={() => {
                   if (onSelectSvoRole && !isStepReading && !isQueuePlaying) onSelectSvoRole(token.svoRole);
@@ -550,38 +573,38 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
                   if (onSelectSvoRole && !isStepReading && !isQueuePlaying && activeWordIndex === null) onSelectSvoRole(null);
                 }}
                 disabled={!hasCleanWord}
-                className={`group relative px-2.5 py-2 rounded-xl text-xs font-mono transition-colors duration-150 cursor-pointer active:scale-[0.98] text-left w-full flex flex-col items-start justify-between gap-1 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`group relative px-3 py-2.5 rounded-xl text-xs font-mono transition-colors duration-150 cursor-pointer text-left w-full flex flex-col items-start justify-start gap-1.5 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   isSelected
                     ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/30 ring-2 ring-amber-300/80'
                     : isRoleHighlighted
-                    ? `text-white shadow-md ${roleTheme.activeRing}`
+                    ? `text-white shadow-lg ${roleTheme.activeRing}`
                     : `bg-slate-950/95 text-cyan-100 hover:text-white shadow-xs ${roleTheme.borderClass}`
                 } ${!hasCleanWord ? 'opacity-70 cursor-default' : ''}`}
               >
                 {/* 頂部語序對應標籤 + 喇叭 */}
                 <div className="w-full flex items-center justify-between gap-1">
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-sans font-black border whitespace-nowrap leading-none ${
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-black border whitespace-nowrap leading-none ${
                       isSelected ? 'bg-slate-950/20 text-slate-950 border-slate-950/30' : roleTheme.badgeClass
                     }`}
                   >
                     {roleTheme.badge}
                   </span>
-                  <Volume2 className={`w-3 h-3 shrink-0 ${isSelected ? 'text-slate-950' : 'text-cyan-400/80 group-hover:text-cyan-300'}`} />
+                  <Volume2 className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-slate-950' : 'text-cyan-400/80 group-hover:text-cyan-300'}`} />
                 </div>
 
-                {/* 第一層：英文單字 */}
-                <div className="w-full border-b border-current/15 pb-0.5 pt-0.5 flex items-baseline justify-between gap-1 flex-wrap min-w-0">
-                  <span className="font-mono font-black text-xs sm:text-[13px] tracking-tight leading-snug break-words min-w-0">
+                {/* 第一層：英文單字 + KK音標 */}
+                <div className="w-full border-b border-current/15 pb-1 flex items-baseline justify-between gap-1.5 flex-wrap min-w-0">
+                  <span className="font-mono font-black text-sm sm:text-base tracking-tight leading-snug break-words min-w-0">
                     {token.clean || token.raw.replace(/[.,!?;:]+$/g, '')}
                   </span>
                   {token.kk && (
                     <span
-                      className={`text-[10px] font-mono font-bold break-words leading-tight ${
-                        isSelected ? 'text-slate-900' : 'text-cyan-300/90'
+                      className={`text-[11px] font-mono font-bold whitespace-nowrap leading-tight ${
+                        isSelected ? 'text-slate-900' : 'text-cyan-300/95'
                       }`}
                     >
-                      KK {token.kk}
+                      {token.kk}
                     </span>
                   )}
                 </div>
@@ -589,7 +612,7 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
                 {/* 第二層：繁體中文詞義 */}
                 {meaningShort && (
                   <span
-                    className={`block w-full text-[11px] font-sans font-black break-words whitespace-normal leading-tight pt-0.5 ${
+                    className={`block w-full text-xs font-sans font-black break-words whitespace-normal leading-snug ${
                       isSelected ? 'text-slate-950' : 'text-amber-300 group-hover:text-amber-200'
                     }`}
                   >
@@ -597,15 +620,15 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
                   </span>
                 )}
 
-                {/* 第三層：注音直讀 (以音節為單位保護不拆字、聲調不落單) */}
+                {/* 第三層：注音直讀 (音節原子化不拆字、聲調永不落單) */}
                 {token.zhuyin && (
                   <div
-                    className={`w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] font-mono font-bold leading-tight ${
+                    className={`w-full flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] font-mono font-bold leading-snug ${
                       isSelected ? 'text-slate-900 font-black' : 'text-yellow-200/95'
                     }`}
                   >
                     {token.zhuyin.split(/\s+/).filter(Boolean).map((syl, sIdx) => (
-                      <span key={sIdx} className="inline-block break-words">
+                      <span key={sIdx} className="inline-block whitespace-nowrap">
                         {syl}
                       </span>
                     ))}
@@ -615,14 +638,14 @@ export const InteractiveSentenceViewer: React.FC<InteractiveSentenceViewerProps>
                 {/* 第四層：台味諧音直讀 */}
                 {token.homophone && (
                   <span
-                    className={`block w-full text-[10px] font-sans font-bold break-words whitespace-normal leading-tight ${
+                    className={`block w-full text-[11px] font-sans font-bold break-words whitespace-normal leading-snug ${
                       isSelected ? 'text-slate-950 font-black' : 'text-emerald-300/95'
                     }`}
                   >
                     諧音: {token.homophone}
                   </span>
                 )}
-              </button>
+              </motion.button>
             );
           })}
         </div>

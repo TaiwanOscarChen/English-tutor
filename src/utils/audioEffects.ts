@@ -12,6 +12,9 @@ let ambientNoiseSource: AudioBufferSourceNode | null = null;
 let ambientOscHum: OscillatorNode | null = null;
 let ambientAlarmTimer: any = null;
 let ambientMasterGain: GainNode | null = null;
+let ambientAnalyser: AnalyserNode | null = null;
+let ambientAnalyserBuffer: Float32Array<ArrayBuffer> | null = null;
+let ambientDuckMultiplier: number = 1.0;
 let currentPlayingAmbientType: AmbientSoundType = 'silent';
 
 function isContextRecoverableState(state: string): boolean {
@@ -200,7 +203,12 @@ export function setAmbientSoundVolume(vol: number): void {
   } catch {}
   if (ambientMasterGain && audioCtx) {
     try {
-      ambientMasterGain.gain.setValueAtTime(clamped * 0.16, audioCtx.currentTime);
+      const now = audioCtx.currentTime;
+      ambientMasterGain.gain.cancelScheduledValues(now);
+      ambientMasterGain.gain.setValueAtTime(
+        Math.max(0.0001, clamped * 0.16 * ambientDuckMultiplier),
+        now
+      );
     } catch {}
   }
 }
@@ -392,16 +400,25 @@ function createCleanroomFanAudioBuffer(ctx: AudioContext): AudioBuffer {
 /**
  * 播放單次機台運轉警示微蜂鳴 (Cleanroom Machine Alert Chime)
  */
-export function playMachineryAlertPulse(customVol?: number): void {
+export function playMachineryAlertPulse(customVol?: number, routeToAmbientBus: boolean = false): void {
   if (!isSoundEnabled()) return;
   const ctx = getAudioContext();
   if (!ctx) return;
 
-  const vol = (customVol !== undefined ? customVol : getAmbientSoundVolume()) * 0.08;
-  if (vol <= 0.001) return;
+  const useAmbientBus = Boolean(
+    routeToAmbientBus && ambientMasterGain && ambientMasterGain.context === ctx
+  );
+  // 若串接至 ambientMasterGain，由 ambientMasterGain 統一控制主音量與語音側鏈閃避（AGC）
+  const baseVol = customVol !== undefined ? customVol : getAmbientSoundVolume();
+  const vol = useAmbientBus ? 0.5 : baseVol * 0.08;
+  if (baseVol <= 0.001 || vol <= 0.001) return;
 
   try {
     const now = ctx.currentTime;
+    const destination: AudioNode = useAmbientBus && ambientMasterGain
+      ? ambientMasterGain
+      : getMasterAudioDestination(ctx);
+
     // 雙音頻晶圓機台警報 (988Hz B5 + 1318.5Hz E6) 兩段節奏蜂鳴
     const playTone = (timeOffset: number) => {
       const osc1 = ctx.createOscillator();
@@ -418,7 +435,7 @@ export function playMachineryAlertPulse(customVol?: number): void {
 
       osc1.connect(toneGain);
       osc2.connect(toneGain);
-      toneGain.connect(getMasterAudioDestination(ctx));
+      toneGain.connect(destination);
 
       osc1.start(now + timeOffset);
       osc2.start(now + timeOffset);
@@ -448,9 +465,22 @@ export function startContinuousAmbient(type?: AmbientSoundType): void {
   currentPlayingAmbientType = chosenType;
 
   const vol = getAmbientSoundVolume();
+  ambientDuckMultiplier = 1.0;
   ambientMasterGain = ctx.createGain();
   ambientMasterGain.gain.setValueAtTime(vol * 0.16, ctx.currentTime);
-  ambientMasterGain.connect(getMasterAudioDestination(ctx));
+
+  try {
+    ambientAnalyser = ctx.createAnalyser();
+    ambientAnalyser.fftSize = 256;
+    ambientAnalyser.smoothingTimeConstant = 0.72;
+    ambientAnalyserBuffer = new Float32Array(new ArrayBuffer(ambientAnalyser.fftSize * 4));
+    ambientMasterGain.connect(ambientAnalyser);
+    ambientAnalyser.connect(getMasterAudioDestination(ctx));
+  } catch {
+    ambientAnalyser = null;
+    ambientAnalyserBuffer = null;
+    ambientMasterGain.connect(getMasterAudioDestination(ctx));
+  }
 
   if (chosenType === 'fan') {
     try {
@@ -481,10 +511,12 @@ export function startContinuousAmbient(type?: AmbientSoundType): void {
       ambientOscHum.start();
     } catch (e) {}
   } else if (chosenType === 'alarm') {
-    // 週期性機台警報模式：每 3.8 秒發出一次柔和警報提示
-    playMachineryAlertPulse();
+    // 週期性機台警報模式：經由 ambientMasterGain 輸出以支援 AGC 實測與語音側鏈閃避，背景分頁自動靜音省電
+    playMachineryAlertPulse(undefined, true);
     ambientAlarmTimer = setInterval(() => {
-      playMachineryAlertPulse();
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!isSoundEnabled() || currentPlayingAmbientType !== 'alarm') return;
+      playMachineryAlertPulse(undefined, true);
     }, 3800);
   }
 }
@@ -517,6 +549,14 @@ export function stopContinuousAmbient(): void {
     } catch (e) {}
     ambientMasterGain = null;
   }
+  if (ambientAnalyser) {
+    try {
+      ambientAnalyser.disconnect();
+    } catch (e) {}
+    ambientAnalyser = null;
+  }
+  ambientAnalyserBuffer = null;
+  ambientDuckMultiplier = 1.0;
   currentPlayingAmbientType = 'silent';
 }
 
@@ -525,6 +565,85 @@ export function stopContinuousAmbient(): void {
  */
 export function getCurrentPlayingAmbientType(): AmbientSoundType {
   return currentPlayingAmbientType;
+}
+
+export interface ContinuousAmbientTelemetry {
+  active: boolean;
+  type: AmbientSoundType;
+  nominalGain: number;
+  measuredRms: number;
+  effectiveEnergy: number;
+  duckMultiplier: number;
+}
+
+/**
+ * 即時偵測持續背景環境音（無塵室風扇／機台警報）的聲學能量，供語音 AGC 自動增益與混音平衡參考
+ */
+export function getContinuousAmbientTelemetry(): ContinuousAmbientTelemetry {
+  const active = currentPlayingAmbientType !== 'silent';
+  if (!active) {
+    return {
+      active: false,
+      type: 'silent',
+      nominalGain: 0,
+      measuredRms: 0,
+      effectiveEnergy: 0,
+      duckMultiplier: 1.0
+    };
+  }
+
+  const vol = getAmbientSoundVolume();
+  const nominalGain =
+    currentPlayingAmbientType === 'alarm' ? vol * 0.24 : vol * 0.16;
+
+  let measuredRms = 0;
+  if (ambientAnalyser && ambientAnalyserBuffer && audioCtx && audioCtx.state === 'running') {
+    try {
+      ambientAnalyser.getFloatTimeDomainData(ambientAnalyserBuffer);
+      let sumSq = 0;
+      for (let i = 0; i < ambientAnalyserBuffer.length; i++) {
+        const s = ambientAnalyserBuffer[i];
+        sumSq += s * s;
+      }
+      measuredRms = Math.sqrt(sumSq / ambientAnalyserBuffer.length);
+    } catch {
+      measuredRms = 0;
+    }
+  }
+
+  // 警報模式屬週期脈衝，靜默空檔仍保留對應能量基線以確保人聲提前預留增益餘裕
+  const nominalFloor =
+    currentPlayingAmbientType === 'alarm' ? nominalGain * 0.48 : nominalGain * 0.36;
+  const effectiveEnergy = Math.max(measuredRms, nominalFloor * ambientDuckMultiplier);
+
+  return {
+    active: true,
+    type: currentPlayingAmbientType,
+    nominalGain,
+    measuredRms,
+    effectiveEnergy,
+    duckMultiplier: ambientDuckMultiplier
+  };
+}
+
+/**
+ * 語音側鏈閃避 (Sidechain Ducking)：當 AI 人聲開始朗讀或警報情境觸發時，
+ * 平滑壓低持續背景環境音音量，並在語音結束後柔和恢復，避免任何爆音或抽吸感
+ */
+export function setContinuousAmbientDucking(multiplier: number, rampSec: number = 0.14): void {
+  const clamped = Math.max(0.16, Math.min(1.0, Number.isFinite(multiplier) ? multiplier : 1.0));
+  ambientDuckMultiplier = clamped;
+
+  if (!ambientMasterGain || !audioCtx || audioCtx.state === 'closed') return;
+
+  const targetGain = Math.max(0.0001, getAmbientSoundVolume() * 0.16 * clamped);
+  try {
+    const now = audioCtx.currentTime;
+    const safeRamp = Math.max(0.03, Math.min(0.6, rampSec));
+    ambientMasterGain.gain.cancelScheduledValues(now);
+    ambientMasterGain.gain.setValueAtTime(Math.max(0.0001, ambientMasterGain.gain.value), now);
+    ambientMasterGain.gain.linearRampToValueAtTime(targetGain, now + safeRamp);
+  } catch {}
 }
 
 /**

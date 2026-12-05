@@ -38,6 +38,7 @@ export interface ServerDatabaseStats {
 
 let syncDebounceTimer: any = null;
 let isSyncInProgress = false;
+let pendingSyncAfterCurrent = false;
 
 function safeParseJson<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
@@ -143,7 +144,8 @@ async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutM
  */
 export async function pushLocalProgressToServer(): Promise<ServerSyncResult> {
   if (isSyncInProgress) {
-    return { success: false, serverTimestamp: Date.now(), revision: 0, mergedChangesCount: 0, error: 'Sync in progress' };
+    pendingSyncAfterCurrent = true;
+    return { success: false, serverTimestamp: Date.now(), revision: 0, mergedChangesCount: 0, error: 'Sync queued after current flight' };
   }
 
   const payload = collectLocalSyncPayload();
@@ -296,6 +298,10 @@ export async function pushLocalProgressToServer(): Promise<ServerSyncResult> {
     };
   } finally {
     isSyncInProgress = false;
+    if (pendingSyncAfterCurrent) {
+      pendingSyncAfterCurrent = false;
+      queueAutoServerSync(800);
+    }
   }
 }
 

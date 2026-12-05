@@ -9,6 +9,34 @@ function cleanText(text: string | undefined): string {
     .trim();
 }
 
+function extractChineseGloss(text: string | undefined): string {
+  if (!text) return '';
+  const parenMatch = text.match(/[\(（]([^\)）]+)[\)）]/);
+  const raw = parenMatch ? parenMatch[1] : text;
+  return raw
+    .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/gu, '')
+    .replace(/[a-zA-Z0-9_\-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatEmbeddedClause(sentence: string): string {
+  const trimmed = (sentence || '').trim().replace(/[.]+$/, '');
+  if (!trimmed) return '';
+  const firstWordMatch = trimmed.match(/^([A-Za-z0-9'-]+)(.*)$/);
+  if (!firstWordMatch) return trimmed;
+  const firstWord = firstWordMatch[1];
+  const rest = firstWordMatch[2];
+  // Preserve "I", "I'm", "I'll", and uppercase technical acronyms/codes (FOUP, AOI, RF, 2D, C4, LOTO, O-ring)
+  const keepCase =
+    firstWord === 'I' ||
+    firstWord.startsWith("I'") ||
+    /^[A-Z0-9]{2,}(?:-[A-Za-z0-9]+)?$/.test(firstWord) ||
+    /^[A-Z]-/.test(firstWord);
+  const normalizedFirst = keepCase ? firstWord : firstWord.charAt(0).toLowerCase() + firstWord.slice(1);
+  return `${normalizedFirst}${rest}`;
+}
+
 /**
  * Deterministic pseudo-random placement generator based on seed string & range
  */
@@ -52,9 +80,12 @@ export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number =
     options[0] = options[correctPlacement];
     options[correctPlacement] = temp;
 
+    const actionChineseGloss = extractChineseGloss(lesson.components.action);
     q1 = {
       id: `${lesson.id}-c${cycleNumber}-q1`,
-      question: `【第 ${cycleNumber} 輪實戰題 1/2】在本關『${sentence}』中，代表『${cleanAction} (動作 V)』的核心工程動詞是哪一個？`,
+      question: actionChineseGloss
+        ? `【第 ${cycleNumber} 輪實戰題 1/2】在本關『${sentence}』中，代表「${actionChineseGloss}（動作 V）」的核心工程動詞是哪一個？`
+        : `【第 ${cycleNumber} 輪實戰題 1/2】在本關『${sentence}』中，負責執行主要操作（動作 V）的核心工程動詞是哪一個？`,
       options,
       correctIndex: correctPlacement,
       explanation: `正確答案為「${cleanAction}」。在國小 SVO 結構中，${cleanSubject} (主角 S) 搭配 ${cleanAction} (動作 V)，後面接 ${cleanObject} (受詞/東西 O)。`
@@ -149,8 +180,9 @@ export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number =
     };
   } else if (q2Variation === 1) {
     // 資深工程師詢問應對
+    const embeddedSentence = formatEmbeddedClause(sentence);
     const rawOptions = [
-      `Yes, ${sentence.toLowerCase().replace(/[.]+$/, '')}.`,
+      `Yes, ${embeddedSentence}.`,
       `No English, please ask PE.`,
       `Machine finish maybe ok.`,
       `I don't care about this.`
@@ -166,7 +198,7 @@ export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number =
       question: `【第 ${cycleNumber} 輪實戰題 2/2】若資深設備工程師抵達機台前詢問狀態，你該如何專業應對？`,
       options,
       correctIndex: correctPlacement,
-      explanation: `正確答案為「Yes, ${sentence.toLowerCase().replace(/[.]+$/, '')}。」主動且精確交代主角與動作，建立工程團隊的高度信任感。`
+      explanation: `正確答案為「Yes, ${embeddedSentence}.」主動且精確交代主角與動作，建立工程團隊的高度信任感。`
     };
   } else {
     // 工安 LOTO 與防呆互鎖

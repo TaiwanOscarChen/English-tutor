@@ -506,90 +506,67 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
           </button>
         </div>
 
-        {/* Collapsible Quick Study Aids Drawer */}
-        {showStudyTools && (
-          <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onOpenMediaImportModal && (
+        {/* Collapsible Quick Study Aids Drawer with Smooth Height Dynamics */}
+        <AnimatePresence initial={false}>
+          {showStudyTools && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden"
+            >
+              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+                {onOpenMediaImportModal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playClickSound();
+                      onOpenMediaImportModal();
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>導入單字</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
                     playClickSound();
-                    onOpenMediaImportModal();
+                    setIsFlashcardOpen(true);
                   }}
-                  className="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 >
-                  <Upload className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>導入單音</span>
+                  <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>翻卡記憶</span>
                 </button>
-              )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  playClickSound();
-                  setIsFlashcardOpen(true);
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <FileText className="w-3.5 h-3.5 text-indigo-400" />
-                <span>翻卡</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setIsMatchGameOpen(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <Gamepad2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>配對遊戲</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  playClickSound();
-                  setIsMatchGameOpen(true);
-                }}
-                className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Gamepad2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span>配對</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleStartChallenge}
-                className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span>快閃</span>
-              </button>
-            </div>
-
-            <div className="hidden sm:flex items-center bg-slate-950 border border-slate-800 rounded-xl p-0.5 text-[11px] font-mono">
-              <button
-                type="button"
-                onClick={() => {
-                  playClickSound();
-                  setViewDensity('compact');
-                }}
-                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all font-bold whitespace-nowrap ${
-                  viewDensity === 'compact'
-                    ? 'bg-cyan-500/20 text-cyan-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                3 欄
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  playClickSound();
-                  setViewDensity('normal');
-                }}
-                className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all font-bold whitespace-nowrap ${
-                  viewDensity === 'normal'
-                    ? 'bg-cyan-500/20 text-cyan-300 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                2 欄
-              </button>
-            </div>
-          </div>
-        )}
+                <button
+                  type="button"
+                  onClick={handleStartChallenge}
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-400" />
+                  <span>快閃測驗</span>
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Category Pills Filter */}
         <div className="flex items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">

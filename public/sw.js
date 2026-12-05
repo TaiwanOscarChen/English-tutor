@@ -1,6 +1,6 @@
 // FSE Semiconductor English PWA Service Worker
-const STATIC_CACHE_NAME = 'fse-semiconductor-static-v5';
-const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v5';
+const STATIC_CACHE_NAME = 'fse-semiconductor-static-v6';
+const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v6';
 const MAX_RUNTIME_CACHE_ENTRIES = 120;
 
 const STATIC_ASSETS = [
@@ -123,7 +123,14 @@ self.addEventListener('fetch', (event) => {
           return (
             (await caches.match(event.request)) ||
             (await caches.match('/index.html')) ||
-            (await caches.match('/'))
+            (await caches.match('/')) ||
+            new Response(
+              '<!DOCTYPE html><html lang="zh-TW"><head><meta charset="UTF-8"><title>離線模式</title></head><body style="background:#0B0F19;color:#F8FAFC;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><div style="text-align:center;padding:24px"><h1>目前處於離線狀態</h1><p>請檢查網路連線後重新整理頁面。</p></div></body></html>',
+              {
+                status: 503,
+                headers: { 'Content-Type': 'text/html; charset=utf-8' }
+              }
+            )
           );
         }
       })()
@@ -154,7 +161,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(async () => cachedResponse);
+        .catch(() => cachedResponse || new Response('', { status: 504, statusText: 'Offline' }));
 
       return cachedResponse || fetchPromise;
     })()

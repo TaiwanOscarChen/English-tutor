@@ -324,7 +324,7 @@ export const CurriculumQualitySuite: React.FC<CurriculumQualitySuiteProps> = ({
             <span>國小拆解 AI 審計</span>
             {auditSummary.flaggedItems.length > 0 && (
               <span
-                className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
                   activeSuiteTab === 'elementary'
                     ? 'bg-slate-950/20 text-slate-950'
                     : 'bg-amber-500/20 text-amber-300'
