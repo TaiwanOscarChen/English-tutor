@@ -406,7 +406,7 @@ function buildElementaryScrambleChallenge(
 
   return {
     promptContextEn: elem.easyUpgradeEn,
-    promptContextZh: `照順序排「1.誰 ➔ 2.做什麼 ➔ 3.東西」：${elem.simpleChinese}`,
+    promptContextZh: `照順序排「1.誰 → 2.做什麼 → 3.東西」：${elem.simpleChinese}`,
     chineseTarget: elem.simpleChinese,
     targetSentence: elem.simpleEnglish,
     orderedChunks,

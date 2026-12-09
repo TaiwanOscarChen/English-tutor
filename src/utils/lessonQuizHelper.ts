@@ -1,4 +1,5 @@
 import { Lesson, LessonQuizQuestion } from '../types';
+import { getSentenceComponents } from './lessonSentenceHelper';
 
 function cleanText(text: string | undefined): string {
   if (!text) return '';
@@ -49,14 +50,34 @@ function getPlacementIndex(seedString: string, max: number): number {
 }
 
 export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number = 18): LessonQuizQuestion[] {
-  // If custom practiceQuestions already exist on the lesson, return them
-  if (lesson.practiceQuestions && lesson.practiceQuestions.length >= 2) {
+  // If valid custom practiceQuestions already exist on the lesson, return them
+  // (Reject legacy corrupted imported questions where an article like "the" was misclassified as Action V)
+  const hasValidSavedQuestions =
+    lesson.practiceQuestions &&
+    lesson.practiceQuestions.length >= 2 &&
+    !lesson.practiceQuestions.some((q) => {
+      const correctAns = (q.options?.[q.correctIndex] || '').trim().toLowerCase();
+      return (
+        /動作\s*\(V\)/.test(q.question || '') &&
+        /^(the|a|an|to|for|in|on|at)$/.test(correctAns)
+      );
+    });
+  if (hasValidSavedQuestions && lesson.practiceQuestions) {
     return lesson.practiceQuestions;
   }
 
-  const cleanSubject = cleanText(lesson.components.subject) || 'I';
-  const cleanAction = cleanText(lesson.components.action) || 'test';
-  const cleanObject = cleanText(lesson.components.object) || 'the machine';
+  const validatedComp = getSentenceComponents(lesson, {
+    id: lesson.id,
+    tag: '句型 1 (極簡金句)',
+    english: lesson.english_sentence,
+    chinese: lesson.chinese_translation,
+    phonetic: lesson.phonetic_taiwan || '',
+  });
+  const cleanSubject = cleanText(validatedComp.subject);
+  const cleanAction = cleanText(validatedComp.action) || 'check';
+  const cleanBridge = cleanText(validatedComp.bridge);
+  const cleanObject = cleanText(validatedComp.object) || 'the machine';
+  const isImperative = !cleanSubject;
   const sentence = lesson.english_sentence;
   const scenarioShort = lesson.scenario.replace(/^🎬\s*【[^】]+】\s*/, '').replace(/^🎬\s*情境：/, '').split('，')[0];
 
@@ -80,7 +101,7 @@ export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number =
     options[0] = options[correctPlacement];
     options[correctPlacement] = temp;
 
-    const actionChineseGloss = extractChineseGloss(lesson.components.action);
+    const actionChineseGloss = extractChineseGloss(validatedComp.action);
     q1 = {
       id: `${lesson.id}-c${cycleNumber}-q1`,
       question: actionChineseGloss
@@ -88,15 +109,22 @@ export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number =
         : `【第 ${cycleNumber} 輪實戰題 1/2】在本關『${sentence}』中，負責執行主要操作（動作 V）的核心工程動詞是哪一個？`,
       options,
       correctIndex: correctPlacement,
-      explanation: `正確答案為「${cleanAction}」。在國小 SVO 結構中，${cleanSubject} (主角 S) 搭配 ${cleanAction} (動作 V)，後面接 ${cleanObject} (受詞/東西 O)。`
+      explanation: isImperative
+        ? `正確答案為「${cleanAction}」。這是祈使句結構，省略主詞，直接以 ${cleanAction} (動作 V) 接 ${cleanBridge ? `${cleanBridge} (橋樑 B) + ` : ''}${cleanObject} (東西 O)。`
+        : `正確答案為「${cleanAction}」。在國小 SVO 結構中，${cleanSubject} (主角 S) 搭配 ${cleanAction} (動作 V)，後面接 ${cleanObject} (受詞/東西 O)。`
     };
   } else if (cycleVariation === 1) {
-    // Mode 1: 語序結構 (SVO vs Chinglish)
+    // Mode 1: 語序結構 (SVO / VBO vs Chinglish)
+    const correctOrderLabel = isImperative
+      ? cleanBridge
+        ? `${cleanAction} + ${cleanBridge} + ${cleanObject} (動作 + 橋樑 + 東西)`
+        : `${cleanAction} + ${cleanObject} (動作 + 東西)`
+      : `${cleanSubject} + ${cleanAction} + ${cleanObject} (主角 + 動作 + 東西)`;
     const rawOptions = [
-      `${cleanSubject} + ${cleanAction} + ${cleanObject} (主角 + 動作 + 東西)`,
-      `${cleanObject} + ${cleanAction} + ${cleanSubject} (受詞前置倒裝)`,
-      `${cleanAction} + ${cleanObject} + ${cleanSubject} (祈使祈求倒裝)`,
-      `${cleanSubject} + ${cleanObject} + ${cleanAction} (台語日語語序)`
+      correctOrderLabel,
+      `${cleanObject} + ${cleanAction} (受詞前置倒裝)`,
+      `${cleanBridge || 'the'} + ${cleanAction} + ${cleanObject} (橋樑錯置句首)`,
+      `${cleanObject} + ${cleanBridge || 'the'} + ${cleanAction} (中文直譯倒裝)`
     ];
     const correctPlacement = getPlacementIndex(`${lesson.id}-q1-c${cycleNumber}`, 4);
     const options = [...rawOptions];
@@ -109,7 +137,9 @@ export function getLessonPracticeQuestions(lesson: Lesson, cycleNumber: number =
       question: `【第 ${cycleNumber} 輪實戰題 1/2】『${sentence}』符合國小拆解法中的哪一種標準無塵室直覺語序？`,
       options,
       correctIndex: correctPlacement,
-      explanation: `正確答案為「${cleanSubject} + ${cleanAction} + ${cleanObject}」。先鎖定開口的主角 (S)，立刻接動作 (V)，再說出被處置的機台或組件 (O)。`
+      explanation: isImperative
+        ? `正確答案為「${correctOrderLabel}」。祈使句省略主詞，直接從動作 (V) 開頭，再接目標機台或組件 (O)。`
+        : `正確答案為「${correctOrderLabel}」。先鎖定開口的主角 (S)，立刻接動作 (V)，再說出被處置的機台或組件 (O)。`
     };
   } else if (cycleVariation === 2) {
     // Mode 2: 動作意義與現場處置

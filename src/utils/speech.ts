@@ -155,6 +155,8 @@ export interface PredictiveLessonContext {
   includeBilingual?: boolean;
 }
 
+export type SpeechLangCode = 'en-US' | 'en-GB' | 'zh-TW';
+
 export interface SpeechProgressPayload {
   progress: number; // 0 to 100
   charIndex: number; // 當前朗讀字元索引
@@ -165,7 +167,7 @@ export interface SpeechProgressPayload {
   totalSeconds: number; // 預估或實際總秒數
   rawText: string; // 原始輸入文字
   cleanedText: string; // 正規化後發音文字
-  lang: 'en-US' | 'zh-TW';
+  lang: SpeechLangCode;
   enginePhase: SpeechEnginePhase;
 }
 
@@ -173,7 +175,7 @@ export interface AudioTask {
   id: number;
   rawText?: string;
   text: string;
-  lang: 'en-US' | 'zh-TW';
+  lang: SpeechLangCode;
   rate: number;
   pitch?: number;
   volume?: number;
@@ -186,7 +188,7 @@ export interface AudioTask {
 
 export interface SpeechSequenceStep {
   text: string;
-  lang?: 'en-US' | 'zh-TW';
+  lang?: SpeechLangCode;
   rate?: number;
   pitch?: number;
   bufferAfterMs?: number;
@@ -1863,9 +1865,9 @@ export function scoreEnglishVoice(v: SpeechSynthesisVoice): number {
     score += 15;
   }
 
-  // 5. 語言區域權重 (美式英語 en-US 為國際晶圓廠標準優先)
+  // 5. 語言區域權重 (美式英語 en-US 為國際晶圓廠標準，大幅優先)
   if (lang === 'en-us' || lang === 'en_us' || name.includes('united states') || name.includes('us english')) {
-    score += 45;
+    score += 95;
   } else if (lang.startsWith('en')) {
     score += 15;
   }
@@ -1980,7 +1982,7 @@ export function getTaiwanChineseVoices(): SpeechSynthesisVoice[] {
 }
 
 /**
- * 最佳美式英語聲線智慧篩選器 (自動匹配高音質自然旗艦聲線)
+ * 最佳美式英語聲線智慧篩選器 (自動匹配高音質自然 en-US 旗艦聲線)
  */
 export function findStandardEnglishVoice(voices?: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
   const list = (voices && voices.length > 0) ? voices.filter(v => scoreEnglishVoice(v) > -500).sort((a, b) => scoreEnglishVoice(b) - scoreEnglishVoice(a)) : getEnglishVoices();
@@ -1993,8 +1995,36 @@ export function findStandardEnglishVoice(voices?: SpeechSynthesisVoice[]): Speec
     if (userChoice) return userChoice;
   }
 
+  // 優先挑選高品質 en-US 聲線
+  const enUsList = list.filter((v) => /^(en[-_]us)$/i.test(v.lang || ''));
+  if (enUsList.length > 0) {
+    return enUsList[0];
+  }
+
   // 自動挑選評分最高之頂級自然聲線
   return list[0] || null;
+}
+
+/**
+ * 最佳英式英語聲線篩選器 (匹配 en-GB 聲線；若本機無英式聲線則回傳 null 供上層平滑回退 en-US)
+ */
+export function findBritishEnglishVoice(voices?: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  const source = voices && voices.length > 0 ? voices : getAllAvailableVoices();
+  if (!source || source.length === 0) return null;
+  const gbVoices = source
+    .filter((v) => /^(en[-_]gb)$/i.test(v.lang || ''))
+    .sort((a, b) => {
+      const rank = (v: SpeechSynthesisVoice) => {
+        const name = (v.name || '').toLowerCase();
+        let score = 0;
+        if (name.includes('neural') || name.includes('natural')) score += 60;
+        if (name.includes('google') || name.includes('ryan') || name.includes('daniel') || name.includes('george') || name.includes('arthur') || name.includes('oliver')) score += 40;
+        if (name.includes('male')) score += 15;
+        return score;
+      };
+      return rank(b) - rank(a);
+    });
+  return gbVoices[0] || null;
 }
 
 /**
@@ -2015,22 +2045,89 @@ export function findTaiwanChineseVoice(voices?: SpeechSynthesisVoice[]): SpeechS
   return list[0] || null;
 }
 
-// 註冊語音清單更新監聽器
+let voicesProbeCompleted = false;
+
+/**
+ * 強制重新非同步探測瀏覽器 Web Speech 聲線列表（含 onvoiceschanged 與分階段延遲重試）
+ */
+export async function probeSystemVoicesAsync(maxWaitMs: number = 1800): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    voicesProbeCompleted = true;
+    return [];
+  }
+  const immediate = loadVoices();
+  if (immediate.length > 0) {
+    voicesProbeCompleted = true;
+    window.dispatchEvent(new CustomEvent('fse-voice-changed'));
+    return immediate;
+  }
+  const awaited = await ensureVoicesReady(maxWaitMs);
+  voicesProbeCompleted = true;
+  window.dispatchEvent(new CustomEvent('fse-voice-changed'));
+  return awaited;
+}
+
+export interface VoiceAvailabilityStatus {
+  isSupported: boolean;
+  probeCompleted: boolean;
+  totalVoices: number;
+  englishVoices: number;
+  enUsVoices: number;
+  taiwanVoices: number;
+  hasNoSystemVoices: boolean;
+  recommendedEnVoiceName: string | null;
+}
+
+export function getVoiceAvailabilityStatus(): VoiceAvailabilityStatus {
+  const isSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+  const all = isSupported ? getAllAvailableVoices() : [];
+  const en = isSupported ? getEnglishVoices() : [];
+  const enUs = en.filter((v) => /^(en[-_]us)$/i.test(v.lang || ''));
+  const tw = isSupported ? getTaiwanChineseVoices() : [];
+  const bestEn = findStandardEnglishVoice(en);
+  return {
+    isSupported,
+    probeCompleted: voicesProbeCompleted || all.length > 0,
+    totalVoices: all.length,
+    englishVoices: en.length,
+    enUsVoices: enUs.length,
+    taiwanVoices: tw.length,
+    hasNoSystemVoices: isSupported && (voicesProbeCompleted || all.length === 0) && en.length === 0,
+    recommendedEnVoiceName: bestEn?.name || null,
+  };
+}
+
+// 註冊語音清單非同步更新監聽器（onvoiceschanged + addEventListener + 分階段延遲重試）
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   try {
-    window.speechSynthesis.onvoiceschanged = () => {
-      loadVoices();
+    const handleVoicesChanged = () => {
+      const list = loadVoices();
+      if (list.length > 0) {
+        voicesProbeCompleted = true;
+      }
       window.dispatchEvent(new CustomEvent('fse-voice-changed'));
     };
-    loadVoices();
-    setTimeout(() => {
-      loadVoices();
-      window.dispatchEvent(new CustomEvent('fse-voice-changed'));
-    }, 200);
-    setTimeout(() => {
-      loadVoices();
-      window.dispatchEvent(new CustomEvent('fse-voice-changed'));
-    }, 1000);
+
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', handleVoicesChanged);
+    }
+    window.speechSynthesis.onvoiceschanged = handleVoicesChanged;
+
+    const initialList = loadVoices();
+    if (initialList.length > 0) {
+      voicesProbeCompleted = true;
+    } else {
+      const retryDelays = [150, 500, 1200, 2400];
+      retryDelays.forEach((delay, idx) => {
+        setTimeout(() => {
+          const current = loadVoices();
+          if (current.length > 0 || idx === retryDelays.length - 1) {
+            voicesProbeCompleted = true;
+            window.dispatchEvent(new CustomEvent('fse-voice-changed'));
+          }
+        }, delay);
+      });
+    }
   } catch (e) {}
 }
 
@@ -3293,7 +3390,7 @@ function quantizeClientSpeedBucket(rawSpeed: number): string {
 
 function getMemoryCacheKey(
   text: string,
-  lang: 'en-US' | 'zh-TW',
+  lang: SpeechLangCode,
   speechSpeed: number = 0.85,
   tone: VoiceTonePreset = getPreferredVoiceTone(),
   style: SpeechStylePreset = getPreferredSpeechStyle(),
@@ -3306,7 +3403,7 @@ function getMemoryCacheKey(
   return `${lang}__${tone}__${style}__emo_${resolvedEmotion}__prs_${activePressure}__spd${speedBucket}__v12_fab_sim__${norm}`;
 }
 
-function lookupMemoryAudioBlob(text: string, lang: 'en-US' | 'zh-TW', speechSpeed: number = 0.85): Blob | null {
+function lookupMemoryAudioBlob(text: string, lang: SpeechLangCode, speechSpeed: number = 0.85): Blob | null {
   const primaryKey = getMemoryCacheKey(text, lang, speechSpeed);
   // 優先回傳已經過實時 AudioAnalyser 動態閾值 trimStart / trimEnd 靜音裁切與防喀嗒聲包絡處理的無損 WAV Blob
   const trimmedWav = memoryTrimmedWavBlobCache.get(primaryKey);
@@ -3999,7 +4096,7 @@ export function encodeAudioBufferToWavBlob(
 
 async function decodeAndCacheAudioBuffer(
   chunkText: string,
-  lang: 'en-US' | 'zh-TW',
+  lang: SpeechLangCode,
   speechSpeed: number,
   blob: Blob
 ): Promise<AudioBuffer | null> {
@@ -4116,7 +4213,7 @@ export function getAudioBufferStats(): AudioBufferStats {
  */
 function evictMemoryAudioCacheForSentence(
   rawText: string,
-  lang: 'en-US' | 'zh-TW',
+  lang: SpeechLangCode,
   speechSpeed: number
 ): void {
   const chunks = splitTtsChunks(rawText, 280);
@@ -4138,11 +4235,11 @@ function evictMemoryAudioCacheForSentence(
  */
 export function isSentenceAudioCached(
   rawText: string,
-  lang: 'en-US' | 'zh-TW' = 'en-US',
+  lang: SpeechLangCode = 'en-US',
   speechSpeed: number = 0.85
 ): boolean {
   if (!rawText || !rawText.trim()) return false;
-  const cleaned = lang === 'en-US' ? cleanEnglishText(rawText) : preprocessSpeechText(rawText, false);
+  const cleaned = lang.startsWith('en') ? cleanEnglishText(rawText) : preprocessSpeechText(rawText, false);
   if (!cleaned) return false;
   const chunks = splitTtsChunks(cleaned, 280);
   if (chunks.length === 0) return false;
@@ -4158,7 +4255,7 @@ export function isSentenceAudioCached(
  */
 export async function fetchAndBufferCloudAudioBlob(
   chunkText: string,
-  lang: 'en-US' | 'zh-TW' = 'en-US',
+  lang: SpeechLangCode = 'en-US',
   timeoutMs: number = 8500,
   speechSpeed: number = 0.85,
   isPredictive: boolean = false,
@@ -4832,7 +4929,7 @@ type CloudPlaybackOutcome = 'played' | 'aborted' | 'failed';
 
 async function playSingleCloudChunk(
   chunkText: string,
-  lang: 'en-US' | 'zh-TW',
+  lang: SpeechLangCode,
   rate: number,
   volume: number,
   expectedGenId: number,
@@ -5472,7 +5569,7 @@ async function playSingleCloudChunk(
 
 async function playCloudFallbackAudio(
   text: string,
-  lang: 'en-US' | 'zh-TW',
+  lang: SpeechLangCode,
   rate: number,
   volume: number = 1.0,
   onProgress?: (percent: number, remainSec: number, totalSec: number) => void,
@@ -5905,7 +6002,7 @@ export class AudioScheduler {
    */
   public enqueue(
     text: string,
-    lang: 'en-US' | 'zh-TW' = 'en-US',
+    lang: SpeechLangCode = 'en-US',
     rate: number = 0.95,
     bufferAfterMs: number = 200,
     isCancelled?: () => boolean,
@@ -5922,7 +6019,9 @@ export class AudioScheduler {
         return;
       }
 
-      const isEn = lang === 'en-US' || lang.startsWith('en');
+      const isEn = lang === 'en-US' || lang === 'en-GB' || lang.startsWith('en');
+      const normalizedLang: SpeechLangCode =
+        lang === 'zh-TW' ? 'zh-TW' : lang === 'en-GB' ? 'en-GB' : 'en-US';
       const cleaned = isEn ? cleanEnglishText(text) : preprocessSpeechText(text, false);
       if (!cleaned) {
         if (onEnd) onEnd();
@@ -5936,7 +6035,7 @@ export class AudioScheduler {
         id: ++this.currentTaskId,
         rawText: text,
         text: cleaned,
-        lang: isEn ? 'en-US' : 'zh-TW',
+        lang: normalizedLang,
         rate,
         pitch,
         bufferAfterMs,
@@ -6008,6 +6107,7 @@ export class AudioScheduler {
     stopFabAirflowSimulationBed(true);
     releaseAllAirflowAgcDucking(0.09);
 
+    globalSpeechSessionId += 1;
     if (typeof window !== 'undefined') {
       if ((window as any).__FSE_ACTIVE_UTTERANCES__) {
         (window as any).__FSE_ACTIVE_UTTERANCES__.clear();
@@ -6016,17 +6116,10 @@ export class AudioScheduler {
 
       if ('speechSynthesis' in window) {
         try {
-          const isSynthBusy =
-            hadNativeUtterance ||
-            window.speechSynthesis.speaking ||
-            window.speechSynthesis.pending ||
-            window.speechSynthesis.paused;
-          if (isSynthBusy) {
-            this.lastCancelTime = Date.now();
-            window.speechSynthesis.cancel();
-            if (window.speechSynthesis.paused) {
-              window.speechSynthesis.resume();
-            }
+          this.lastCancelTime = Date.now();
+          window.speechSynthesis.cancel();
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
           }
         } catch (err) {
           console.warn("AudioScheduler cancel error:", err);
@@ -6034,7 +6127,11 @@ export class AudioScheduler {
       }
 
       try {
-        window.dispatchEvent(new CustomEvent('fse-speech-interrupted', { detail: { epoch: this.schedulerEpoch } }));
+        window.dispatchEvent(
+          new CustomEvent('fse-speech-interrupted', {
+            detail: { epoch: this.schedulerEpoch, sessionId: globalSpeechSessionId }
+          })
+        );
       } catch {}
     }
 
@@ -6667,10 +6764,19 @@ export class AudioScheduler {
             }
           }
 
+          let ukFallbackPitchDelta = 0;
           const selectedVoice =
-            task.lang === 'en-US'
-              ? findStandardEnglishVoice(allVoices)
-              : findTaiwanChineseVoice(allVoices);
+            task.lang === 'zh-TW'
+              ? findTaiwanChineseVoice(allVoices)
+              : task.lang === 'en-GB'
+              ? (() => {
+                  const ukVoice = findBritishEnglishVoice(allVoices);
+                  if (ukVoice) return ukVoice;
+                  // 本機無英式語音時平滑回退 en-US 並微調語調區分雙口音
+                  ukFallbackPitchDelta = 0.055;
+                  return findStandardEnglishVoice(allVoices);
+                })()
+              : findStandardEnglishVoice(allVoices);
 
           // 將超過 130 字元的長句拆為短子句序列朗讀，徹底規避 Chromium Web Speech ~15 秒靜默強制斷句 Bug
           const nativeSubChunks = splitTtsChunks(task.text, 130);
@@ -6705,18 +6811,19 @@ export class AudioScheduler {
           let effectivePitch = Math.max(
             0.82,
             Math.min(
-              1.2,
+              1.22,
               maleAdjustedPitch +
                 activeToneProfile.pitchDelta +
-                nativeEmotion.acousticProfile.webSpeechPitchDelta
+                nativeEmotion.acousticProfile.webSpeechPitchDelta +
+                ukFallbackPitchDelta
             )
           );
           const isQuestion = rawSentenceSource.trim().endsWith('?');
           if (isQuestion) {
-            effectivePitch = Math.min(1.22, effectivePitch * 1.02);
+            effectivePitch = Math.min(1.24, effectivePitch * 1.02);
           }
           const localBaseScale =
-            (task.lang === 'en-US' ? 0.92 : 0.95) *
+            (task.lang.startsWith('en') ? 0.92 : 0.95) *
             activeToneProfile.rateFactor *
             nativeFabProfile.rhythmRateMultiplier *
             nativeEmotion.acousticProfile.webSpeechRateScale;
@@ -7052,11 +7159,66 @@ export const globalAudioScheduler = new AudioScheduler();
 export const SequentialSpeechQueue = AudioScheduler;
 export const globalSpeechQueue = globalAudioScheduler;
 
+// 全域單一音訊播放權杖 (Single Global Audio Session Token)
+let globalSpeechSessionId = 0;
+
+export function getCurrentSpeechSessionId(): number {
+  return globalSpeechSessionId;
+}
+
+export function isSpeechSessionActive(sessionId: number): boolean {
+  return sessionId === globalSpeechSessionId;
+}
+
+/**
+ * 啟動全新朗讀權杖：遞增全域 speechSessionId 並立即中斷所有舊語音與排程回呼
+ */
+export function beginSpeechSession(): number {
+  globalSpeechSessionId += 1;
+  globalAudioScheduler.clear();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
+  return globalSpeechSessionId;
+}
+
+/**
+ * 統一停止所有語音播放（快速連點防狀態脫鉤）：
+ * 1. 遞增 globalSpeechSessionId 使所有舊回呼失效
+ * 2. 執行 window.speechSynthesis.cancel() 與佇列清空
+ * 3. 廣播 fse-speech-interrupted 同步重置所有元件狀態
+ */
+export function stopAllSpeech(): number {
+  globalSpeechSessionId += 1;
+  globalAudioScheduler.clear();
+  if (typeof window !== 'undefined') {
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
+    }
+    try {
+      window.dispatchEvent(
+        new CustomEvent('fse-speech-interrupted', { detail: { sessionId: globalSpeechSessionId } })
+      );
+    } catch {}
+  }
+  return globalSpeechSessionId;
+}
+
 /**
  * 徹底中斷語音播放並清空佇列
  */
 export function cancelSpeech(): void {
+  globalSpeechSessionId += 1;
   globalAudioScheduler.clear();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
+  }
 }
 
 /**
@@ -7410,6 +7572,19 @@ export function speakEnglish(
   if (interrupt) {
     globalAudioScheduler.clear();
   }
+  const sessionId = globalSpeechSessionId;
+  const guardedOnEnd = onEnd
+    ? () => {
+        if (sessionId !== globalSpeechSessionId) return;
+        onEnd();
+      }
+    : undefined;
+  const guardedOnProgress = onProgress
+    ? (payload: SpeechProgressPayload) => {
+        if (sessionId !== globalSpeechSessionId) return;
+        onProgress(payload);
+      }
+    : undefined;
 
   return globalAudioScheduler.enqueue(
     rawText,
@@ -7419,9 +7594,9 @@ export function speakEnglish(
     undefined,
     customPitch,
     undefined,
-    onEnd,
+    guardedOnEnd,
     undefined,
-    onProgress
+    guardedOnProgress
   );
 }
 
@@ -7447,6 +7622,19 @@ export function speakChinese(
   if (interrupt) {
     globalAudioScheduler.clear();
   }
+  const sessionId = globalSpeechSessionId;
+  const guardedOnEnd = onEnd
+    ? () => {
+        if (sessionId !== globalSpeechSessionId) return;
+        onEnd();
+      }
+    : undefined;
+  const guardedOnProgress = onProgress
+    ? (payload: SpeechProgressPayload) => {
+        if (sessionId !== globalSpeechSessionId) return;
+        onProgress(payload);
+      }
+    : undefined;
 
   return globalAudioScheduler.enqueue(
     rawText,
@@ -7456,9 +7644,9 @@ export function speakChinese(
     undefined,
     customPitch,
     undefined,
-    onEnd,
+    guardedOnEnd,
     undefined,
-    onProgress
+    guardedOnProgress
   );
 }
 
@@ -7486,6 +7674,19 @@ export function speakSingleEnglishWord(
   unlockAudioContext();
   // 快速播放單字，中斷先前語句以提供即時點擊回饋
   globalAudioScheduler.clear();
+  const sessionId = globalSpeechSessionId;
+  const guardedOnEnd = onEnd
+    ? () => {
+        if (sessionId !== globalSpeechSessionId) return;
+        onEnd();
+      }
+    : undefined;
+  const guardedOnProgress = onProgress
+    ? (payload: SpeechProgressPayload) => {
+        if (sessionId !== globalSpeechSessionId) return;
+        onProgress(payload);
+      }
+    : undefined;
 
   // 單字發音附加微句點，確保爆破音與尾音（如 -t, -p, -k）完整吐字不被引擎提早截斷
   const wordToSpeak = cleanWord.endsWith('.') ? cleanWord : `${cleanWord}.`;
@@ -7498,9 +7699,9 @@ export function speakSingleEnglishWord(
     undefined,
     customPitch,
     undefined,
-    onEnd,
+    guardedOnEnd,
     undefined,
-    onProgress
+    guardedOnProgress
   );
 }
 

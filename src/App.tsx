@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { Lesson, UserDiagnostics, VocabItem } from './types';
 import {
   PRESET_LESSONS,
@@ -23,6 +23,13 @@ import { ScrollToTopButton } from './components/ScrollToTopButton';
 import { TypographyOptimizer } from './components/TypographyOptimizer';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { OfflineSyncPromptBar } from './components/OfflineSyncPromptBar';
+import { PreferencesDrawer } from './components/PreferencesDrawer';
+import { FabVocabBank } from './components/FabVocabBank';
+import { AoiStudyGuidePanel } from './components/AoiStudyGuidePanel';
+import { BookmarksTab } from './components/BookmarksTab';
+import { AiTutorChat } from './components/AiTutorChat';
+import { ExternalResourcesTab } from './components/ExternalResourcesTab';
+import { FloatingFeedbackLayer, PROGRESS_CHARGE_EVENT } from './components/FloatingFeedback';
 
 // Resilient dynamic import helper: retries once and triggers single safe reload on stale chunk mismatch
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -52,23 +59,20 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
   });
 }
 
-// Code-split secondary tabs (loaded on demand to keep first-paint bundle lean)
-const FabVocabBank = lazyWithRetry(() => import('./components/FabVocabBank').then((m) => ({ default: m.FabVocabBank })));
+// Code-split secondary tabs (5 core Knowledge tabs are statically imported above for zero-flash switching)
 const CleanroomArticlesTab = lazyWithRetry(() => import('./components/CleanroomArticlesTab').then((m) => ({ default: m.CleanroomArticlesTab })));
-const AoiStudyGuidePanel = lazyWithRetry(() => import('./components/AoiStudyGuidePanel').then((m) => ({ default: m.AoiStudyGuidePanel })));
 const FabEmergencySection = lazyWithRetry(() => import('./components/FabEmergencySection').then((m) => ({ default: m.FabEmergencySection })));
 const FabScenarioSection = lazyWithRetry(() => import('./components/FabScenarioSection').then((m) => ({ default: m.FabScenarioSection })));
 const CleanroomSpeechShadowing = lazyWithRetry(() => import('./components/CleanroomSpeechShadowing').then((m) => ({ default: m.CleanroomSpeechShadowing })));
 const FabVendorEquipmentHub = lazyWithRetry(() => import('./components/FabVendorEquipmentHub').then((m) => ({ default: m.FabVendorEquipmentHub })));
-const BookmarksTab = lazyWithRetry(() => import('./components/BookmarksTab').then((m) => ({ default: m.BookmarksTab })));
 const DriveModeTab = lazyWithRetry(() => import('./components/DriveModeTab').then((m) => ({ default: m.DriveModeTab })));
 const DiagnosticsAndRemediation = lazyWithRetry(() => import('./components/DiagnosticsAndRemediation').then((m) => ({ default: m.DiagnosticsAndRemediation })));
 const AchievementTree = lazyWithRetry(() => import('./components/AchievementTree').then((m) => ({ default: m.AchievementTree })));
 const AiLessonGenerator = lazyWithRetry(() => import('./components/AiLessonGenerator').then((m) => ({ default: m.AiLessonGenerator })));
-const AiTutorChat = lazyWithRetry(() => import('./components/AiTutorChat').then((m) => ({ default: m.AiTutorChat })));
 
 // Code-split modals (mounted and loaded only when opened)
 const InteractiveGuideModal = lazyWithRetry(() => import('./components/InteractiveGuideModal').then((m) => ({ default: m.InteractiveGuideModal })));
+const BeginnerGuideModal = lazyWithRetry(() => import('./components/BeginnerGuideModal').then((m) => ({ default: m.BeginnerGuideModal })));
 const QuickCheatSheetModal = lazyWithRetry(() => import('./components/QuickCheatSheetModal').then((m) => ({ default: m.QuickCheatSheetModal })));
 const SpeechPracticeModal = lazyWithRetry(() => import('./components/SpeechPracticeModal').then((m) => ({ default: m.SpeechPracticeModal })));
 const CleanroomBadgeModal = lazyWithRetry(() => import('./components/CleanroomBadgeModal').then((m) => ({ default: m.CleanroomBadgeModal })));
@@ -87,6 +91,7 @@ const CustomMediaImportModal = lazyWithRetry(() => import('./components/CustomMe
 const CleanroomScenarioModal = lazyWithRetry(() => import('./components/CleanroomScenarioModal').then((m) => ({ default: m.CleanroomScenarioModal })));
 const ShiftHandoverTimedDrillModal = lazyWithRetry(() => import('./components/ShiftHandoverTimedDrillModal').then((m) => ({ default: m.ShiftHandoverTimedDrillModal })));
 const StoryLearningModal = lazyWithRetry(() => import('./components/StoryLearningModal').then((m) => ({ default: m.StoryLearningModal })));
+const SpeedDrillModal = lazyWithRetry(() => import('./components/SpeedDrillModal').then((m) => ({ default: m.SpeedDrillModal })));
 import { ToastProvider } from './context/ToastContext';
 import { useThreeDayAutoUpdate } from './hooks/useThreeDayAutoUpdate';
 import { useOfflineStatus } from './hooks/useOfflineStatus';
@@ -96,21 +101,38 @@ import { AOI_HANDWRITTEN_VOCAB, AOI_HANDWRITTEN_LESSONS } from './data/aoiHandwr
 import { getWordKKPhonetic } from './utils/wordDictionary';
 import { auditAndConvertImportedData, sanitizeVocabItemToPublicSafe } from './utils/pipSanitizer';
 import { ShiftSettings, PauseHotspot } from './types';
-import { speakEnglish, speakChinese, cancelSpeech, useSpeechLatencyMonitor, globalAudioScheduler } from './utils/speech';
+import { speakEnglish, speakChinese, cancelSpeech, stopAllSpeech, useSpeechLatencyMonitor, globalAudioScheduler } from './utils/speech';
 import { prefetchAdjacentLessons, warmupCommonFabVocabulary, scheduleIdleSafetyAudioPrefetch } from './utils/speechPrefetcher';
 import { playClickSound, playSuccessChime, isSoundEnabled, setSoundEnabled } from './utils/audioEffects';
-import { getStoredFontSize, applyFontSizeToDocument } from './utils/fontSize';
+import { playSnap, getLast7DaysActivity, recordTodayActivity, DAILY_ACTIVITY_CHANGED_EVENT, type DayActivityDot } from './utils/uiSound';
+import {
+  getStoredFontSize,
+  applyFontSizeToDocument,
+  getStoredStudyTextScale,
+  applyStudyTextScaleToDocument,
+  STUDY_SCALE_CHANGED_EVENT,
+  getStoredViewportFitMode,
+  applyViewportFitMode,
+  VIEWPORT_FIT_CHANGED_EVENT,
+  type StudyTextScale
+} from './utils/fontSize';
 import { getStoredContrastMode, applyContrastModeToDocument, toggleContrastMode } from './utils/contrastMode';
+import {
+  getStoredReducedMotion,
+  setStoredReducedMotion,
+  applyReducedMotionToDocument,
+  MOTION_PREF_CHANGED_EVENT
+} from './utils/motionPrefs';
 import { CleanroomScenarioId, getStoredScenario, applyScenarioToDocument } from './utils/cleanroomScenario';
 import { runStorageSelfHealing, runFullSystemDiagnostics } from './utils/systemSelfHeal';
 import { pushLocalProgressToServer, queueAutoServerSync } from './utils/serverSyncService';
 import { useScrollToTop } from './hooks/useScrollToTop';
 import { loadSrsMap, rateLessonMemory, isLessonDueForReview, getDueLessonsCount, SrsCardState, MemoryRating } from './utils/srsScheduler';
-import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap } from 'lucide-react';
+import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2 } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge'>('daily');
-  const [knowledgeSubTab, setKnowledgeSubTab] = useState<'aoi-guide' | 'vocab' | 'articles' | 'emergency' | 'scenario' | 'bookmarks' | 'tutor' | 'diagnostics'>('aoi-guide');
+  const [knowledgeSubTab, setKnowledgeSubTab] = useState<'aoi-guide' | 'vocab' | 'articles' | 'emergency' | 'scenario' | 'bookmarks' | 'tutor' | 'resources' | 'diagnostics'>('aoi-guide');
   const [showAiGenerator, setShowAiGenerator] = useState<boolean>(false);
 
   const mainContainerRef = useRef<HTMLElement | null>(null);
@@ -146,9 +168,14 @@ export default function App() {
       setIsAutoPilot(false);
     }
     const normalizedTab = tab === 'vendors' ? 'knowledge' : tab;
+    if (normalizedTab === 'drive') {
+      globalOfflineSpeechPlaylist.setSuppressed(true);
+    } else {
+      globalOfflineSpeechPlaylist.setSuppressed(false);
+    }
     setActiveTab(normalizedTab);
     if (normalizedTab === 'knowledge') {
-      const visibleKnowledgeTabs = new Set(['vocab', 'aoi-guide', 'bookmarks', 'tutor']);
+      const visibleKnowledgeTabs = new Set(['vocab', 'aoi-guide', 'bookmarks', 'tutor', 'resources']);
       if (subTab && visibleKnowledgeTabs.has(subTab)) {
         setKnowledgeSubTab(subTab as any);
       } else if (!visibleKnowledgeTabs.has(knowledgeSubTab)) {
@@ -156,6 +183,16 @@ export default function App() {
       }
     }
   };
+
+  // Ensure OfflinePlaylistPlayerBar audio is always paused/suppressed whenever Drive Mode is active
+  useEffect(() => {
+    globalOfflineSpeechPlaylist.setSuppressed(activeTab === 'drive');
+    return () => {
+      if (activeTab === 'drive') {
+        globalOfflineSpeechPlaylist.setSuppressed(false);
+      }
+    };
+  }, [activeTab]);
   const [speechSpeed, setSpeechSpeedState] = useState<number>(() => getStoredGlobalSpeechSpeed(0.85));
   const setSpeechSpeed = (nextSpeed: number) => {
     const saved = saveGlobalSpeechSpeed(nextSpeed);
@@ -167,15 +204,121 @@ export default function App() {
     } catch {}
   };
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [currentDailyIndex, setCurrentDailyIndex] = useState<number>(0);
-  const [bookmarkedLessons, setBookmarkedLessons] = useState<Lesson[]>([]);
-  const [visitedLessonIds, setVisitedLessonIds] = useState<string[]>([]);
-  const [readArticleIds, setReadArticleIds] = useState<string[]>([]);
-  const [bookmarkedArticleIds, setBookmarkedArticleIds] = useState<string[]>([]);
-  const [streakCount, setStreakCount] = useState<number>(3);
+  const [progressChargeKey, setProgressChargeKey] = useState<number>(0);
+
+  useEffect(() => {
+    const handleCharge = () => setProgressChargeKey((k) => k + 1);
+    window.addEventListener(PROGRESS_CHARGE_EVENT, handleCharge);
+    return () => window.removeEventListener(PROGRESS_CHARGE_EVENT, handleCharge);
+  }, []);
+  const [currentDailyIndex, setCurrentDailyIndexState] = useState<number>(() => {
+    try {
+      const savedRaw = localStorage.getItem('fse_daily_current_index');
+      if (savedRaw !== null) {
+        const parsed = parseInt(savedRaw, 10);
+        if (!Number.isNaN(parsed) && parsed >= 0) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return 0;
+  });
+  const pendingRestoreUnitIdRef = useRef<string | null>((() => {
+    try {
+      return localStorage.getItem('fse_daily_current_unit_id') || null;
+    } catch {
+      return null;
+    }
+  })());
+  const hasUserNavigatedDailyRef = useRef<boolean>(false);
+  const baseLessonsRef = useRef<Lesson[]>([]);
+  const persistDailyLessonToStorage = useCallback((nextIndex: number) => {
+    const activeList = displayedLessonsRef.current;
+    if (!activeList.length) return;
+    const safeIdx = ((nextIndex % activeList.length) + activeList.length) % activeList.length;
+    const activeLesson = activeList[safeIdx];
+    if (!activeLesson) return;
+    const baseList = baseLessonsRef.current;
+    const baseIdx = baseList.findIndex((l) => l.id === activeLesson.id);
+    const canonicalIndex = baseIdx >= 0 ? baseIdx : safeIdx;
+    try {
+      localStorage.setItem('fse_daily_current_index', String(canonicalIndex));
+      localStorage.setItem('fse_daily_current_unit_id', activeLesson.id);
+    } catch {}
+  }, []);
+  const setCurrentDailyIndex = useCallback(
+    (value: number | ((prev: number) => number)) => {
+      hasUserNavigatedDailyRef.current = true;
+      pendingRestoreUnitIdRef.current = null;
+      setCurrentDailyIndexState((prev) => {
+        const next = typeof value === 'function' ? value(prev) : value;
+        persistDailyLessonToStorage(next);
+        return next;
+      });
+    },
+    [persistDailyLessonToStorage]
+  );
+  const [bookmarkedLessons, setBookmarkedLessons] = useState<Lesson[]>(() => {
+    try {
+      const raw = localStorage.getItem('fse_bookmarks');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [visitedLessonIds, setVisitedLessonIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('fse_visited_lessons');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [readArticleIds, setReadArticleIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('fse_read_articles');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [bookmarkedArticleIds, setBookmarkedArticleIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('fse_bookmarked_articles');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [streakCount, setStreakCount] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('fse_streak');
+      const parsed = raw ? parseInt(raw, 10) : NaN;
+      return !isNaN(parsed) && parsed >= 0 ? parsed : 3;
+    } catch {
+      return 3;
+    }
+  });
   const [isWaferPulseActive, setIsWaferPulseActive] = useState<boolean>(false);
-  const [isCompact, setIsCompact] = useState<boolean>(true);
-  const [isMinimal, setIsMinimal] = useState<boolean>(false);
+  const [isCompact, setIsCompact] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('fse_compact_mode');
+      return saved === 'false' ? false : true;
+    } catch {
+      return true;
+    }
+  });
+  const [isMinimal, setIsMinimal] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('fse_minimal_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showStats, setShowStats] = useState<boolean>(false);
 
   // Auto-Pilot Cruise & Shift Planner State
@@ -216,6 +359,8 @@ export default function App() {
 
   // Modals state
   const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
+  const [isBeginnerGuideOpen, setIsBeginnerGuideOpen] = useState<boolean>(false);
+  const [isSpeedDrillOpen, setIsSpeedDrillOpen] = useState<boolean>(false);
   const [isCheatSheetOpen, setIsCheatSheetOpen] = useState<boolean>(false);
   const [isSpeechModalOpen, setIsSpeechModalOpen] = useState<boolean>(false);
   const [isBadgeModalOpen, setIsBadgeModalOpen] = useState<boolean>(false);
@@ -233,6 +378,10 @@ export default function App() {
   const [isMediaImportModalOpen, setIsMediaImportModalOpen] = useState<boolean>(false);
   const [isHandoverDrillOpen, setIsHandoverDrillOpen] = useState<boolean>(false);
   const [isStoryLearningModalOpen, setIsStoryLearningModalOpen] = useState<boolean>(false);
+  const [isPreferencesOpen, setIsPreferencesOpen] = useState<boolean>(false);
+  const [showActivityPopover, setShowActivityPopover] = useState<boolean>(false);
+  const [last7DaysActivity, setLast7DaysActivity] = useState<DayActivityDot[]>(() => getLast7DaysActivity());
+  const activityPopoverRef = useRef<HTMLDivElement | null>(null);
   const [customSpeechTarget, setCustomSpeechTarget] = useState<{ sentence: string; phonetic: string } | null>(null);
   const [importedVocab, setImportedVocab] = useState<VocabItem[]>(AOI_HANDWRITTEN_VOCAB);
   const [importedLessons, setImportedLessons] = useState<Lesson[]>(AOI_HANDWRITTEN_LESSONS);
@@ -241,9 +390,12 @@ export default function App() {
   const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>(() => loadSrsMap());
   const [decomposerInitialSentence, setDecomposerInitialSentence] = useState<string>('');
 
-  // Cleanroom Scenario Atmosphere & Contrast State
+  // Cleanroom Scenario Atmosphere, Contrast, Reduced Motion, Study Text Scale & Viewport-Fit State
   const [currentScenario, setCurrentScenario] = useState<CleanroomScenarioId>(() => getStoredScenario());
   const [isHighContrast, setIsHighContrast] = useState<boolean>(() => getStoredContrastMode() === 'high-contrast');
+  const [isReducedMotion, setIsReducedMotion] = useState<boolean>(() => getStoredReducedMotion());
+  const [studyTextScale, setStudyTextScale] = useState<StudyTextScale>(() => getStoredStudyTextScale());
+  const [viewportFitMode, setViewportFitMode] = useState<boolean>(() => getStoredViewportFitMode());
 
   useEffect(() => {
     applyScenarioToDocument(currentScenario);
@@ -252,6 +404,80 @@ export default function App() {
   useEffect(() => {
     applyContrastModeToDocument(isHighContrast ? 'high-contrast' : 'standard');
   }, [isHighContrast]);
+
+  useEffect(() => {
+    applyReducedMotionToDocument(isReducedMotion);
+  }, [isReducedMotion]);
+
+  useEffect(() => {
+    applyStudyTextScaleToDocument(studyTextScale);
+  }, [studyTextScale]);
+
+  useEffect(() => {
+    applyViewportFitMode(viewportFitMode);
+  }, [viewportFitMode]);
+
+  useEffect(() => {
+    const syncMotion = () => setIsReducedMotion(getStoredReducedMotion());
+    const syncStudyScale = () => setStudyTextScale(getStoredStudyTextScale());
+    const syncViewportFit = () => setViewportFitMode(getStoredViewportFitMode());
+    const syncActivity = () => setLast7DaysActivity(getLast7DaysActivity());
+    window.addEventListener(MOTION_PREF_CHANGED_EVENT, syncMotion);
+    window.addEventListener(STUDY_SCALE_CHANGED_EVENT, syncStudyScale);
+    window.addEventListener(VIEWPORT_FIT_CHANGED_EVENT, syncViewportFit);
+    window.addEventListener(DAILY_ACTIVITY_CHANGED_EVENT, syncActivity);
+    window.addEventListener('storage', syncMotion);
+    window.addEventListener('storage', syncStudyScale);
+    window.addEventListener('storage', syncViewportFit);
+    window.addEventListener('storage', syncActivity);
+    return () => {
+      window.removeEventListener(MOTION_PREF_CHANGED_EVENT, syncMotion);
+      window.removeEventListener(STUDY_SCALE_CHANGED_EVENT, syncStudyScale);
+      window.removeEventListener(VIEWPORT_FIT_CHANGED_EVENT, syncViewportFit);
+      window.removeEventListener(DAILY_ACTIVITY_CHANGED_EVENT, syncActivity);
+      window.removeEventListener('storage', syncMotion);
+      window.removeEventListener('storage', syncStudyScale);
+      window.removeEventListener('storage', syncViewportFit);
+      window.removeEventListener('storage', syncActivity);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showActivityPopover) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (activityPopoverRef.current && !activityPopoverRef.current.contains(e.target as Node)) {
+        setShowActivityPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showActivityPopover]);
+
+  const handleToggleReducedMotion = useCallback(() => {
+    setIsReducedMotion((prev) => {
+      const next = !prev;
+      setStoredReducedMotion(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleStudyTextScale = useCallback(() => {
+    playClickSound();
+    setStudyTextScale((prev) => {
+      const next: StudyTextScale = prev === 'standard' ? 'large' : 'standard';
+      applyStudyTextScaleToDocument(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleViewportFitMode = useCallback(() => {
+    playClickSound();
+    setViewportFitMode((prev) => {
+      const next = !prev;
+      applyViewportFitMode(next);
+      return next;
+    });
+  }, []);
 
   const handleSelectScenario = (newScenario: CleanroomScenarioId) => {
     setCurrentScenario(newScenario);
@@ -282,6 +508,7 @@ export default function App() {
 
   const anyModalOpen =
     isGuideOpen ||
+    isBeginnerGuideOpen ||
     isCheatSheetOpen ||
     isSpeechModalOpen ||
     isBadgeModalOpen ||
@@ -299,6 +526,8 @@ export default function App() {
     isMediaImportModalOpen ||
     isHandoverDrillOpen ||
     isStoryLearningModalOpen ||
+    isSpeedDrillOpen ||
+    isPreferencesOpen ||
     offlineStatus.isFlashcardsModalOpen;
 
   const anyModalOpenRef = useRef(anyModalOpen);
@@ -336,13 +565,17 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const isInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          target.getAttribute('role') === 'textbox');
+      const activeElement = document.activeElement as HTMLElement | null;
+      const isEditableEl = (el: HTMLElement | null) =>
+        Boolean(
+          el &&
+            (el.tagName === 'INPUT' ||
+              el.tagName === 'TEXTAREA' ||
+              el.tagName === 'SELECT' ||
+              el.isContentEditable ||
+              el.getAttribute('role') === 'textbox')
+        );
+      const isInput = isEditableEl(target) || isEditableEl(activeElement);
 
       // 1. 全域搜尋指令調色盤 (Cmd+K / Ctrl+K)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -370,12 +603,35 @@ export default function App() {
         setIsCleanroomAmbienceModalOpen(false);
         setIsMediaImportModalOpen(false);
         setIsStoryLearningModalOpen(false);
+        setIsPreferencesOpen(false);
+        setShowActivityPopover(false);
         offlineStatus.closeOfflineFlashcards();
         return;
       }
 
       // 若在輸入框內打字或任何彈窗已開啟，不觸發單鍵快捷導航
       if (isInput || anyModalOpenRef.current || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      // 2.5 ArrowLeft / ArrowRight: 每日特訓頁全域切關並同步 localStorage（排除開啟中的子對話框）
+      if (
+        activeTabRef.current === 'daily' &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')
+      ) {
+        const hasOpenInlineDialog = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+        const activeList = displayedLessonsRef.current;
+        if (!hasOpenInlineDialog && activeList.length > 0) {
+          e.preventDefault();
+          const isPrev = e.key === 'ArrowLeft' || e.code === 'ArrowLeft';
+          stopAllSpeech();
+          playSnap();
+          setCurrentDailyIndex((prev) =>
+            isPrev
+              ? (prev - 1 + activeList.length) % activeList.length
+              : (prev + 1) % activeList.length
+          );
+          return;
+        }
+      }
 
       // 3. ? 鍵: 開啟快捷鍵指引
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
@@ -395,35 +651,23 @@ export default function App() {
         return;
       }
 
-      // 5. 數字鍵 1-5: 快速切換頂層標籤頁
-      if (e.key === '1') {
-        e.preventDefault();
-        handleSetActiveTab('daily');
-      } else if (e.key === '2') {
-        e.preventDefault();
-        handleSetActiveTab('shadowing');
-      } else if (e.key === '3') {
-        e.preventDefault();
-        handleSetActiveTab('drive');
-      } else if (e.key === '4') {
-        e.preventDefault();
-        handleSetActiveTab('vendors');
-      } else if (e.key === '5') {
-        e.preventDefault();
-        handleSetActiveTab('knowledge');
-      }
-
-      // 6. 方向鍵 Left / Right: 每日句型快速切換上一關 / 下一關
-      if (activeTabRef.current === 'daily') {
-        const total = displayedLessonsRef.current.length || 1;
-        if (e.key === 'ArrowLeft') {
+      // 5. 數字鍵 1-5: 非每日特訓頁時切換主分頁（每日特訓頁由 LessonCard 專屬處理 1/2/3 切換句型）
+      if (activeTabRef.current !== 'daily') {
+        if (e.key === '1') {
           e.preventDefault();
-          playClickSound();
-          setCurrentDailyIndex((prev) => (prev - 1 + total) % total);
-        } else if (e.key === 'ArrowRight') {
+          handleSetActiveTab('daily');
+        } else if (e.key === '2') {
           e.preventDefault();
-          playClickSound();
-          setCurrentDailyIndex((prev) => (prev + 1) % total);
+          handleSetActiveTab('shadowing');
+        } else if (e.key === '3') {
+          e.preventDefault();
+          handleSetActiveTab('drive');
+        } else if (e.key === '4') {
+          e.preventDefault();
+          handleSetActiveTab('vendors');
+        } else if (e.key === '5') {
+          e.preventDefault();
+          handleSetActiveTab('knowledge');
         }
       }
 
@@ -458,56 +702,14 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSetActiveTab]);
+  }, [handleSetActiveTab, setCurrentDailyIndex]);
 
-  // Load state from LocalStorage on mount
+  // Load secondary preferences & diagnostics from LocalStorage on mount (core progress already hydrated synchronously in useState)
   useEffect(() => {
     try {
       setTheme('dark');
       applyFontSizeToDocument(getStoredFontSize());
       applyContrastModeToDocument(getStoredContrastMode());
-
-      const savedCompact = localStorage.getItem('fse_compact_mode');
-      if (savedCompact === 'true') {
-        setIsCompact(true);
-      }
-
-      const savedMinimal = localStorage.getItem('fse_minimal_mode');
-      if (savedMinimal === 'true') {
-        setIsMinimal(true);
-      }
-
-      const savedBookmarks = localStorage.getItem('fse_bookmarks');
-      if (savedBookmarks) {
-        try {
-          const parsed = JSON.parse(savedBookmarks);
-          if (Array.isArray(parsed)) setBookmarkedLessons(parsed);
-        } catch {}
-      }
-
-      const savedVisited = localStorage.getItem('fse_visited_lessons');
-      if (savedVisited) {
-        try {
-          const parsed = JSON.parse(savedVisited);
-          if (Array.isArray(parsed)) setVisitedLessonIds(parsed);
-        } catch {}
-      }
-
-      const savedReadArticles = localStorage.getItem('fse_read_articles');
-      if (savedReadArticles) {
-        try {
-          const parsed = JSON.parse(savedReadArticles);
-          if (Array.isArray(parsed)) setReadArticleIds(parsed);
-        } catch {}
-      }
-
-      const savedBookmarkedArticles = localStorage.getItem('fse_bookmarked_articles');
-      if (savedBookmarkedArticles) {
-        try {
-          const parsed = JSON.parse(savedBookmarkedArticles);
-          if (Array.isArray(parsed)) setBookmarkedArticleIds(parsed);
-        } catch {}
-      }
 
       const savedDiag = localStorage.getItem('fse_user_diagnostics');
       if (savedDiag) {
@@ -516,17 +718,8 @@ export default function App() {
         } catch {}
       }
 
-      const savedStreak = localStorage.getItem('fse_streak');
-      if (savedStreak) {
-        const parsed = parseInt(savedStreak, 10);
-        if (!isNaN(parsed) && parsed >= 0) {
-          setStreakCount(parsed);
-        } else {
-          setStreakCount(3);
-        }
-      } else {
+      if (!localStorage.getItem('fse_streak')) {
         localStorage.setItem('fse_streak', '3');
-        setStreakCount(3);
       }
 
       const savedShift = localStorage.getItem('fse_shift_settings');
@@ -815,14 +1008,46 @@ export default function App() {
     () => (filteredLessons.length > 0 ? filteredLessons : baseLessons),
     [filteredLessons, baseLessons]
   );
+  baseLessonsRef.current = baseLessons;
   displayedLessonsRef.current = displayedLessons;
 
-  // Keep currentDailyIndex within bounds whenever active list size changes
+  // Keep currentDailyIndex within bounds & reconcile/persist currentUnitId + currentIndex in localStorage
   useEffect(() => {
-    if (displayedLessons.length > 0 && currentDailyIndex >= displayedLessons.length) {
-      setCurrentDailyIndex(0);
+    if (displayedLessons.length === 0) return;
+    const isDefaultFullDeck = !showOnlyDueLessons && !showOnlyImportedLessons && selectedShift === 'all';
+
+    // Reconcile saved unitId on initial hydration (even if imported/3-day lessons shift deck indices)
+    if (!hasUserNavigatedDailyRef.current && pendingRestoreUnitIdRef.current && isDefaultFullDeck) {
+      const restoredIdx = baseLessons.findIndex((l) => l.id === pendingRestoreUnitIdRef.current);
+      if (restoredIdx >= 0) {
+        if (restoredIdx !== currentDailyIndex) {
+          setCurrentDailyIndexState(restoredIdx);
+        }
+        try {
+          localStorage.setItem('fse_daily_current_index', String(restoredIdx));
+          localStorage.setItem('fse_daily_current_unit_id', pendingRestoreUnitIdRef.current);
+        } catch {}
+        return;
+      }
     }
-  }, [displayedLessons.length, currentDailyIndex]);
+
+    if (currentDailyIndex >= displayedLessons.length) {
+      setCurrentDailyIndexState(0);
+      return;
+    }
+
+    const activeLesson = displayedLessons[currentDailyIndex];
+    if (!activeLesson) return;
+
+    // Persist active lesson's canonical index & unitId so refresh/reopen restores exact unit
+    if (!isDefaultFullDeck && !hasUserNavigatedDailyRef.current) return;
+    const baseIdx = baseLessons.findIndex((l) => l.id === activeLesson.id);
+    const canonicalIndex = baseIdx >= 0 ? baseIdx : currentDailyIndex;
+    try {
+      localStorage.setItem('fse_daily_current_index', String(canonicalIndex));
+      localStorage.setItem('fse_daily_current_unit_id', activeLesson.id);
+    } catch {}
+  }, [currentDailyIndex, displayedLessons, baseLessons, showOnlyDueLessons, showOnlyImportedLessons, selectedShift]);
 
   // Real English sentence list for AI duplicate prevention
   const knownLessonSentences = React.useMemo(
@@ -1173,6 +1398,7 @@ export default function App() {
   };
 
   const handleMarkVisited = useCallback((lessonId: string) => {
+    recordTodayActivity(1);
     setVisitedLessonIds((prev) => {
       if (prev.includes(lessonId)) return prev;
       const updated = [...prev, lessonId];
@@ -1257,165 +1483,410 @@ export default function App() {
   const isDailyVisited = currentDailyLesson ? visitedLessonIds.includes(currentDailyLesson.id) : false;
 
   return (
-    <ToastProvider>
-      <div 
-        data-cleanroom-scenario={currentScenario}
-        data-contrast-mode={isHighContrast ? 'high-contrast' : 'standard'}
-        className={`min-h-screen bg-cleanroom-grid flex flex-col font-sans selection:bg-yellow-400 selection:text-indigo-950 relative overflow-x-hidden transition-all duration-300 w-full max-w-full strict-container ${
-          theme === 'light' ? 'theme-light bg-slate-100 text-slate-900' : 'bg-slate-950 text-slate-100'
-        } ${isHighContrast ? 'cleanroom-high-contrast' : ''} ${isCompact ? 'compact-mode' : ''}`}>
-        
-        {/* Wafer Circuit Ambient Particles & Burst Effect */}
-        <WaferCircuitParticles isTriggered={isWaferPulseActive} scenario={currentScenario} />
+    <MotionConfig reducedMotion={isReducedMotion ? 'always' : 'user'}>
+      <ToastProvider>
+        <div
+          data-cleanroom-scenario={currentScenario}
+          data-contrast-mode={isHighContrast ? 'high-contrast' : 'standard'}
+          data-viewport-fit={viewportFitMode ? 'true' : 'false'}
+          className={`${
+            activeTab === 'drive'
+              ? 'h-dvh overflow-hidden'
+              : viewportFitMode
+              ? 'min-h-dvh lg:h-dvh lg:overflow-hidden'
+              : 'min-h-dvh overflow-y-auto'
+          } bg-cleanroom-grid flex flex-col font-sans selection:bg-amber-400 selection:text-slate-950 relative overflow-x-hidden transition-colors duration-150 w-full max-w-full strict-container ${
+            theme === 'light' ? 'theme-light bg-slate-100 text-slate-900' : 'bg-[#0B1120] text-slate-100'
+          } ${isHighContrast ? 'cleanroom-high-contrast' : ''} ${isCompact ? 'compact-mode' : ''}`}
+        >
+          {/* Subtle Wafer Micro-Grid + Contextual Ambient Glow Layer (GPU opacity/transform only) */}
+          <div className="wafer-micro-grid" aria-hidden="true" />
+          <div
+            className="ambient-glow-layer"
+            aria-hidden="true"
+            style={{
+              background: isSpeedDrillOpen
+                ? 'radial-gradient(ellipse 68% 52% at 50% 8%, rgba(245, 158, 11, 0.14), transparent 72%)'
+                : activeTab === 'drive'
+                ? 'radial-gradient(ellipse 68% 52% at 50% 8%, rgba(20, 184, 166, 0.14), transparent 72%)'
+                : 'radial-gradient(ellipse 68% 52% at 50% 8%, rgba(37, 99, 235, 0.13), transparent 72%)',
+            }}
+          />
 
-        {/* Header Bar */}
-        <Header
-          activeTab={activeTab}
-          setActiveTab={handleSetActiveTab}
-          bookmarkCount={bookmarkedLessons.length}
-          importedCount={importedVocab.length}
-          badgeImportedCount={customImportedVocabCount}
-          onOpenSystemHealth={() => setIsSystemHealthModalOpen(true)}
-          onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-          isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
-          onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
-          onOpenSearchModal={() => setIsSearchModalOpen(true)}
-          onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
-          onOpenScenarioModal={() => setIsScenarioModalOpen(true)}
-          onOpenCheatSheet={() => setIsCheatSheetOpen(true)}
-          onOpenKeyboardShortcuts={() => setIsShortcutsOpen(true)}
-          onOpenDecomposerModal={() => setIsDecomposerModalOpen(true)}
-          onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
-          streakCount={streakCount}
-          visitedCount={visitedLessonIds.length}
-          totalLessonsCount={baseLessons.length}
-          dueLessonsCount={dueLessonsCount}
-          isMinimal={isMinimal}
-          onToggleMinimalMode={toggleMinimalMode}
-          isAutoPilot={isAutoPilot}
-          onToggleAutoPilot={() => setIsAutoPilot((prev) => !prev)}
-          showOnlyDueLessons={showOnlyDueLessons}
-          onToggleOnlyDue={() => {
-            setShowOnlyDueLessons((prev) => !prev);
-            setCurrentDailyIndex(0);
-          }}
-          showOnlyImportedLessons={showOnlyImportedLessons}
-          onToggleOnlyImported={() => {
-            if (importedLessons.length === 0) {
-              setIsMediaImportModalOpen(true);
-              return;
-            }
-            setShowOnlyImportedLessons((prev) => !prev);
-            setCurrentDailyIndex(0);
-          }}
-          importedLessonsCount={importedLessons.length}
-          showAiGenerator={showAiGenerator}
-          onToggleAiGenerator={() => {
-            setShowAiGenerator((prev) => {
-              const next = !prev;
-              if (next) {
-                if (scrollTimerRef.current) {
-                  clearTimeout(scrollTimerRef.current);
+          {/* Wafer Circuit Ambient Particles & Burst Effect */}
+          {!isReducedMotion && (
+            <WaferCircuitParticles isTriggered={isWaferPulseActive} scenario={currentScenario} />
+          )}
+
+          {/* Header Bar — Hidden in Minimal Focus Mode */}
+          {!isMinimal ? (
+            <Header
+              activeTab={activeTab}
+              setActiveTab={handleSetActiveTab}
+              bookmarkCount={bookmarkedLessons.length}
+              importedCount={importedVocab.length}
+              badgeImportedCount={customImportedVocabCount}
+              onOpenSystemHealth={() => setIsSystemHealthModalOpen(true)}
+              onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
+              isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+              onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
+              onOpenSearchModal={() => setIsSearchModalOpen(true)}
+              onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
+              onOpenScenarioModal={() => setIsScenarioModalOpen(true)}
+              onOpenCheatSheet={() => setIsCheatSheetOpen(true)}
+              onOpenKeyboardShortcuts={() => setIsShortcutsOpen(true)}
+              onOpenDecomposerModal={() => setIsDecomposerModalOpen(true)}
+              onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
+              streakCount={streakCount}
+              visitedCount={visitedLessonIds.length}
+              totalLessonsCount={baseLessons.length}
+              dueLessonsCount={dueLessonsCount}
+              isMinimal={isMinimal}
+              onToggleMinimalMode={toggleMinimalMode}
+              isReducedMotion={isReducedMotion}
+              onToggleReducedMotion={handleToggleReducedMotion}
+              isAutoPilot={isAutoPilot}
+              onToggleAutoPilot={() => setIsAutoPilot((prev) => !prev)}
+              showOnlyDueLessons={showOnlyDueLessons}
+              onToggleOnlyDue={() => {
+                setShowOnlyDueLessons((prev) => !prev);
+                setCurrentDailyIndex(0);
+                setActiveTab('daily');
+              }}
+              showOnlyImportedLessons={showOnlyImportedLessons}
+              onToggleOnlyImported={() => {
+                if (importedLessons.length === 0) {
+                  setIsMediaImportModalOpen(true);
+                  return;
                 }
-                scrollTimerRef.current = setTimeout(() => {
-                  scrollTimerRef.current = null;
-                  aiDrawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                }, 120);
-              }
-              return next;
-            });
-          }}
-          onOpenHandoverDrill={() => setIsHandoverDrillOpen(true)}
-          onOpenStoryLearning={() => {
-            cancelSpeech();
-            setIsStoryLearningModalOpen(true);
-          }}
-          onOpenErrorCodeModal={() => setIsErrorCodeModalOpen(true)}
-          onOpenMatchGameModal={() => setIsMatchGameModalOpen(true)}
-        />
-
-      {/* Cleanroom Offline Cache Preload Prompt Banner */}
-      <OfflineCachePromptBanner
-        isVisible={offlineStatus.showOfflinePrompt}
-        isOffline={offlineStatus.isOffline}
-        isSimulatedOffline={offlineStatus.isSimulatedOffline}
-        reviewedCount={offlineStatus.reviewedVocabIds.length}
-        totalVocabCount={FAB_VOCAB.length}
-        onOpenFlashcards={offlineStatus.openOfflineFlashcards}
-        onDismiss={offlineStatus.dismissOfflinePrompt}
-        onToggleSimulate={offlineStatus.toggleSimulatedOffline}
-      />
-
-      {/* Main Container with Motion Animation Transitions */}
-      <main ref={mainContainerRef} className={`flex-1 max-w-6xl w-full mx-auto transition-all min-w-0 ${
-        isCompact ? 'px-2.5 sm:px-5 pt-2 pb-20 md:pb-4 space-y-2' : 'px-3 sm:px-5 pt-2.5 sm:pt-4 pb-22 md:pb-5 space-y-2.5'
-      }`}>
-
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full min-w-0 max-w-full gpu-smooth"
-          >
-            {/* Tab 1: Daily Featured Cleanroom Lesson */}
-            {activeTab === 'daily' && (
-              <div className="w-full min-w-0 space-y-2.5">
-                
-                {/* Quiet Single-Line Focus Status Strip (All tools moved into Header Hamburger Menu) */}
-                <div className="px-1 flex items-center justify-between gap-2 text-xs font-mono text-slate-400 tabular-nums">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                    <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                      <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>連續 {streakCount} 天</span>
-                    </span>
-                    <span className="text-slate-700">·</span>
-                    <span>
-                      進度 <strong className="text-slate-200">{visitedLessonIds.length}</strong>/{baseLessons.length}
-                    </span>
-                    {!isMinimal && (
-                      <>
-                        <span className="text-slate-700 hidden sm:inline">·</span>
-                        <span className="hidden sm:inline text-cyan-300/90">
-                          {dueLessonsCount > 0 ? `待複習 ${dueLessonsCount} 句` : '今日記憶已清空'}
-                        </span>
-                      </>
-                    )}
-                  </div>
+                setShowOnlyImportedLessons((prev) => !prev);
+                setCurrentDailyIndex(0);
+              }}
+              importedLessonsCount={importedLessons.length}
+              showAiGenerator={showAiGenerator}
+              onToggleAiGenerator={() => {
+                setShowAiGenerator((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    if (scrollTimerRef.current) {
+                      clearTimeout(scrollTimerRef.current);
+                    }
+                    scrollTimerRef.current = setTimeout(() => {
+                      scrollTimerRef.current = null;
+                      aiDrawerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }, 120);
+                  }
+                  return next;
+                });
+              }}
+              onOpenHandoverDrill={() => setIsHandoverDrillOpen(true)}
+              onOpenStoryLearning={() => {
+                cancelSpeech();
+                setIsStoryLearningModalOpen(true);
+              }}
+              onOpenErrorCodeModal={() => setIsErrorCodeModalOpen(true)}
+              onOpenMatchGameModal={() => setIsMatchGameModalOpen(true)}
+              onOpenBeginnerGuide={() => setIsBeginnerGuideOpen(true)}
+              onOpenSpeedDrill={() => {
+                stopAllSpeech();
+                setIsSpeedDrillOpen(true);
+              }}
+              onOpenPreferences={() => setIsPreferencesOpen(true)}
+            />
+          ) : (
+            <div className="sticky top-0 z-40 w-full bg-slate-950/95 border-b border-slate-800/90 backdrop-blur-md shrink-0">
+              <div className="max-w-6xl mx-auto px-3 sm:px-4 h-9 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-mono text-slate-400 tabular-nums min-w-0">
+                  <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span className="font-bold text-slate-200 truncate">FSE Studio · 極簡專注</span>
+                  <span className="text-slate-700">·</span>
+                  <span>
+                    進度 <strong className="text-slate-200">{visitedLessonIds.length}</strong>/{baseLessons.length}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleStudyTextScale}
+                    className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      studyTextScale === 'large'
+                        ? 'bg-amber-400/20 text-amber-300 border-amber-400/50'
+                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                    }`}
+                    title="切換學習字級（標準 / 放大護眼，僅放大英文主句、音標與中文譯義）"
+                  >
+                    字級：{studyTextScale === 'large' ? '放大' : '標準'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       playClickSound();
                       toggleMinimalMode();
                     }}
-                    className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      isMinimal
-                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/80'
-                    }`}
-                    title={isMinimal ? '退出極簡專注模式' : '開啟極簡專注模式，減少視覺干擾'}
+                    className="px-2.5 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {isMinimal ? '退出專注' : '極簡專注'}
+                    退出專注
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
 
-                {showOnlyDueLessons && filteredLessons.length === 0 && (
-                  <div className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-emerald-200">
-                    <span>所有句型皆已通過目前複習排程，已為您自動切換回完整教材檢視。</span>
-                    <button
-                      type="button"
-                      onClick={() => setShowOnlyDueLessons(false)}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 font-bold shrink-0 cursor-pointer"
-                    >
-                      顯示全部
-                    </button>
-                  </div>
-                )}
+          {/* Cleanroom Offline Cache Preload Prompt Banner */}
+          {!isMinimal && (
+            <OfflineCachePromptBanner
+              isVisible={offlineStatus.showOfflinePrompt}
+              isOffline={offlineStatus.isOffline}
+              isSimulatedOffline={offlineStatus.isSimulatedOffline}
+              reviewedCount={offlineStatus.reviewedVocabIds.length}
+              totalVocabCount={FAB_VOCAB.length}
+              onOpenFlashcards={offlineStatus.openOfflineFlashcards}
+              onDismiss={offlineStatus.dismissOfflinePrompt}
+              onToggleSimulate={offlineStatus.toggleSimulatedOffline}
+            />
+          )}
 
-                {/* Lesson Card */}
-                <LessonCard
+          {/* Main Container (140ms non-blocking tab swap + desktop viewport-fit or natural scroll) */}
+          <main
+            ref={mainContainerRef}
+            className={`flex-1 max-w-6xl w-full mx-auto min-w-0 px-3 sm:px-4 ${
+              activeTab === 'drive'
+                ? 'pt-1.5 pb-[64px] md:pb-2 min-h-0 overflow-hidden flex flex-col'
+                : viewportFitMode
+                ? 'pt-1.5 pb-20 lg:pb-2 lg:min-h-0 lg:overflow-hidden flex flex-col'
+                : 'pt-2 pb-24 space-y-2.5'
+            }`}
+          >
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className={`w-full min-w-0 max-w-full ${
+                viewportFitMode || activeTab === 'drive' ? 'flex-1 min-h-0 flex flex-col' : ''
+              }`}
+            >
+              {/* Tab 1: Daily Featured Cleanroom Lesson */}
+              {activeTab === 'daily' && (
+                <div
+                  className={`w-full min-w-0 ${
+                    viewportFitMode ? 'flex-1 min-h-0 flex flex-col gap-1.5' : 'space-y-2'
+                  }`}
+                >
+                  {/* Minimalist Top Status Strip: SVG Circular Progress Ring + 7-Day Activity Popover + Quick Actions */}
+                  {!isMinimal && (() => {
+                    const progressRatio = baseLessons.length > 0 ? Math.min(1, visitedLessonIds.length / baseLessons.length) : 0;
+                    const ringRadius = 8;
+                    const ringCircumference = 2 * Math.PI * ringRadius;
+                    const ringOffset = ringCircumference * (1 - progressRatio);
+                    const totalWeekHits = last7DaysActivity.reduce((sum, d) => sum + d.count, 0);
+
+                    return (
+                    <div className="px-0.5 flex flex-wrap items-center justify-between gap-1.5 text-xs focus-aux tabular-nums shrink-0 relative z-30">
+                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                        {/* SVG Circular Progress Ring + Streak + 7-Day Activity Popover (Hover + Click) */}
+                        <div
+                          ref={activityPopoverRef}
+                          className="relative"
+                          onMouseEnter={() => setShowActivityPopover(true)}
+                          onMouseLeave={() => setShowActivityPopover(false)}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSnap();
+                              setShowActivityPopover((prev) => !prev);
+                            }}
+                            aria-expanded={showActivityPopover}
+                            className="relative overflow-hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-900/85 hover:bg-slate-800/90 border border-slate-800 hover:border-amber-400/45 text-[11px] font-bold text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+                            title="懸停或點擊檢視近 7 天學習打點紀錄"
+                          >
+                            {progressChargeKey > 0 && (
+                              <span
+                                key={progressChargeKey}
+                                aria-hidden="true"
+                                className="animate-shimmer-scan pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-amber-300/60 to-transparent"
+                              />
+                            )}
+                            <svg width="20" height="20" viewBox="0 0 22 22" className="-rotate-90 shrink-0" aria-hidden="true">
+                              <circle
+                                cx="11"
+                                cy="11"
+                                r={ringRadius}
+                                fill="none"
+                                stroke="rgba(148,163,184,0.22)"
+                                strokeWidth="2.4"
+                              />
+                              <circle
+                                cx="11"
+                                cy="11"
+                                r={ringRadius}
+                                fill="none"
+                                stroke="#fbbf24"
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
+                                strokeDasharray={ringCircumference}
+                                strokeDashoffset={ringOffset}
+                                style={{ transition: 'stroke-dashoffset 280ms ease-out' }}
+                              />
+                            </svg>
+                            <Flame className="w-3.5 h-3.5 text-amber-400 streak-flame-pulse shrink-0" />
+                            <span className="text-amber-300">{streakCount}天</span>
+                            <span className="text-slate-600">·</span>
+                            <span>
+                              <strong className="text-slate-100">{visitedLessonIds.length}</strong>/{baseLessons.length}
+                            </span>
+                          </button>
+
+                          <AnimatePresence>
+                            {showActivityPopover && (
+                              <motion.div
+                                initial={{ opacity: 0, y: -4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -4 }}
+                                transition={{ duration: 0.14 }}
+                                className="absolute left-0 top-8 z-40 w-64 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-3 space-y-2.5"
+                              >
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="font-black text-amber-300">近 7 天學習打點</span>
+                                  <span className="font-mono text-slate-400 tabular-nums">
+                                    本週 {totalWeekHits} 次
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-7 gap-1.5">
+                                  {last7DaysActivity.map((day) => {
+                                    const level =
+                                      day.count === 0
+                                        ? 'bg-slate-900 border-slate-800 text-slate-600'
+                                        : day.count <= 2
+                                        ? 'bg-amber-400/25 border-amber-400/45 text-amber-200'
+                                        : 'bg-amber-400 border-amber-300 text-slate-950 font-black';
+                                    return (
+                                      <div
+                                        key={day.dateKey}
+                                        className="flex flex-col items-center gap-1"
+                                        title={`${day.dateKey}：完成 ${day.count} 次練習`}
+                                      >
+                                        <div className={`w-6 h-6 rounded-md border flex items-center justify-center text-[10px] font-mono tabular-nums ${level}`}>
+                                          {day.count > 0 ? day.count : '·'}
+                                        </div>
+                                        <span className="text-[9px] text-slate-400">{day.weekdayLabel}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
+                                  <span>完成進度 {Math.round(progressRatio * 100)}%</span>
+                                  <span className="text-amber-300 font-bold">連續 {streakCount} 天</span>
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            setShowOnlyDueLessons((prev) => !prev);
+                            setCurrentDailyIndex(0);
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                            showOnlyDueLessons
+                              ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                              : dueLessonsCount > 0
+                              ? 'bg-amber-400/12 hover:bg-amber-400/20 text-amber-300 border-amber-400/40'
+                              : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-slate-700'
+                          }`}
+                          title={showOnlyDueLessons ? '退出待複習篩選' : '篩選今日到期句型'}
+                        >
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>
+                            {showOnlyDueLessons
+                              ? `複習中 (${filteredLessons.length})`
+                              : dueLessonsCount > 0
+                              ? `待複習 ${dueLessonsCount}`
+                              : '已清空'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            stopAllSpeech();
+                            setIsSpeedDrillOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black border border-amber-400/45 bg-amber-400/12 hover:bg-amber-400/22 active:scale-[0.98] text-amber-300 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                          title="30 秒聽音搶答"
+                        >
+                          <Zap className="w-3 h-3 text-amber-400 shrink-0" />
+                          <span>30秒搶答</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            toggleMinimalMode();
+                          }}
+                          className="px-2 py-0.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900/80 border border-transparent hover:border-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                          title="隱藏頂部導覽列"
+                        >
+                          極簡專注
+                        </button>
+                      </div>
+                    </div>
+                    );
+                  })()}
+
+                  {/* Active Due Review Mode Banner */}
+                  {showOnlyDueLessons && filteredLessons.length > 0 && (
+                    <div className="bg-amber-400/10 border border-amber-400/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 text-amber-200 font-bold">
+                        <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <span>
+                          今日到期複習模式 · 剩餘 <strong className="text-amber-300 tabular-nums">{filteredLessons.length}</strong> 句待複習（完成下方記憶評級即時更新）
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClickSound();
+                          setShowOnlyDueLessons(false);
+                          setCurrentDailyIndex(0);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold shrink-0 cursor-pointer"
+                      >
+                        結束複習
+                      </button>
+                    </div>
+                  )}
+
+                  {showOnlyDueLessons && filteredLessons.length === 0 ? (
+                    <div className="bg-slate-900/95 border border-emerald-500/40 rounded-2xl p-6 text-center space-y-3">
+                      <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
+                      <h3 className="text-base font-black text-white">今日到期複習已全數完成！</h3>
+                      <p className="text-xs text-slate-400">
+                        所有到期句型皆已更新 SRS 複習排程，保持節奏效果最佳。
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClickSound();
+                          setShowOnlyDueLessons(false);
+                          setCurrentDailyIndex(0);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer transition-colors"
+                      >
+                        返回完整課程
+                      </button>
+                    </div>
+                  ) : (
+                    /* Lesson Card */
+                    <LessonCard
                   lesson={currentDailyLesson}
                   speechSpeed={speechSpeed}
                   isBookmarked={isDailyBookmarked}
@@ -1436,9 +1907,12 @@ export default function App() {
                   minutesLeft={minutesLeft}
                   onRefreshQuestions={triggerManualUpdate}
                   disableGlobalShortcuts={anyModalOpen}
-                  srsState={currentDailyLesson ? srsMap[currentDailyLesson.id] : undefined}
-                  onRateMemory={handleRateMemory}
-                />
+                      srsState={currentDailyLesson ? srsMap[currentDailyLesson.id] : undefined}
+                      onRateMemory={handleRateMemory}
+                      onOpenBeginnerGuide={() => setIsBeginnerGuideOpen(true)}
+                      viewportFitMode={viewportFitMode}
+                    />
+                  )}
 
                 {/* Active Mode Bar — Only renders when Auto-Pilot or a Filter is toggled ON from the Hamburger Menu */}
                 {!isMinimal && (isAutoPilot || showOnlyDueLessons || showOnlyImportedLessons) && (
@@ -1549,11 +2023,11 @@ export default function App() {
                     <motion.div
                       ref={aiDrawerRef}
                       key="ai-generator-drawer"
-                      initial={{ opacity: 0, y: -8, scale: 0.99 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: -8, scale: 0.99 }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="pt-1 gpu-smooth"
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 4 }}
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="pt-1"
                     >
                       <Suspense fallback={<div className="p-6 text-center text-xs text-slate-400">載入情境生成器...</div>}>
                         <AiLessonGenerator
@@ -1572,81 +2046,90 @@ export default function App() {
 
             {/* Tab 2: AI Speech Shadowing & Fluency Evaluation (PRO) */}
             {activeTab === 'shadowing' && (
-              <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入口說跟讀演練模組...</div>}>
-                <CleanroomSpeechShadowing
-                  lessons={displayedLessons}
-                  onShadowingScored={({ score: scoredValue, averageScore }) => {
-                    if (diagnostics) {
-                      const updatedDiag = {
-                        ...diagnostics,
-                        speechScoreAverage: averageScore,
-                        totalSentencesPracticed: (diagnostics.totalSentencesPracticed || 0) + 1,
-                        totalXp: (diagnostics.totalXp || 0) + (scoredValue >= 80 ? 15 : 5),
-                      };
-                      setDiagnostics(updatedDiag);
-                      try { localStorage.setItem('fse_user_diagnostics', JSON.stringify(updatedDiag)); } catch {}
-                    }
-                  }}
-                />
-              </Suspense>
+              <div className={viewportFitMode ? 'flex-1 min-h-0 lg:overflow-y-auto scrollbar-thin lg:pr-1' : ''}>
+                <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入口說跟讀演練模組...</div>}>
+                  <CleanroomSpeechShadowing
+                    lessons={displayedLessons}
+                    onShadowingScored={({ score: scoredValue, averageScore }) => {
+                      if (diagnostics) {
+                        const updatedDiag = {
+                          ...diagnostics,
+                          speechScoreAverage: averageScore,
+                          totalSentencesPracticed: (diagnostics.totalSentencesPracticed || 0) + 1,
+                          totalXp: (diagnostics.totalXp || 0) + (scoredValue >= 80 ? 15 : 5),
+                        };
+                        setDiagnostics(updatedDiag);
+                        try { localStorage.setItem('fse_user_diagnostics', JSON.stringify(updatedDiag)); } catch {}
+                      }
+                    }}
+                  />
+                </Suspense>
+              </div>
             )}
 
             {/* Tab 3: Hands-Free Commute & Cleanroom Audio Player (AUDIO) */}
             {activeTab === 'drive' && (
-              <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入通勤免持聽力播放器...</div>}>
-                <DriveModeTab
-                  lessons={displayedLessons}
-                  speechSpeed={speechSpeed}
-                  setSpeechSpeed={setSpeechSpeed}
-                  bookmarkedLessons={bookmarkedLessons}
-                  onToggleBookmark={handleToggleBookmark}
-                />
-              </Suspense>
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入通勤免持聽力播放器...</div>}>
+                  <DriveModeTab
+                    lessons={displayedLessons}
+                    speechSpeed={speechSpeed}
+                    setSpeechSpeed={setSpeechSpeed}
+                    bookmarkedLessons={bookmarkedLessons}
+                    onToggleBookmark={handleToggleBookmark}
+                    currentDailyLessonId={currentDailyLesson?.id}
+                  />
+                </Suspense>
+              </div>
             )}
 
             {/* Tab 4: Fab Vendor & Equipment Deep-Dive Hub (NEW) */}
             {activeTab === 'vendors' && (
-              <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入設備大廠術語專區...</div>}>
-                <FabVendorEquipmentHub />
-              </Suspense>
+              <div className={viewportFitMode ? 'flex-1 min-h-0 lg:overflow-y-auto scrollbar-thin lg:pr-1' : ''}>
+                <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入設備大廠術語專區...</div>}>
+                  <FabVendorEquipmentHub />
+                </Suspense>
+              </div>
             )}
 
             {/* Tab 5: Fab Knowledge & Diagnostics Bank */}
             {activeTab === 'knowledge' && (
-              <div className="space-y-2 w-full min-w-0">
-                {/* Cleanroom Knowledge Subtab Console Bar (Simplified 4 Core Tabs) */}
-                <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-1.5 w-full backdrop-blur-md shadow-lg overflow-hidden litho-laser-line">
-                  <div className="grid grid-cols-4 gap-1 sm:gap-1.5 w-full relative">
+              <div className={`w-full min-w-0 ${viewportFitMode ? 'flex-1 min-h-0 flex flex-col gap-2' : 'space-y-2'}`}>
+                {/* Cleanroom Knowledge Subtab Console Bar (5 Core Tabs, Instant Active Highlight) */}
+                <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-1.5 w-full backdrop-blur-md shadow-lg overflow-hidden litho-laser-line shrink-0">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 sm:gap-1.5 w-full relative">
                     {[
                       { id: 'vocab', label: '單字庫', icon: BookOpen, count: FAB_VOCAB.length + importedVocab.length },
                       { id: 'aoi-guide', label: 'AOI 講義', icon: GraduationCap, count: 4 },
                       { id: 'bookmarks', label: '收藏', icon: Bookmark, count: bookmarkedLessons.length },
-                      { id: 'tutor', label: 'AI 教練', icon: Bot, count: null }
+                      { id: 'tutor', label: 'AI 教練', icon: Bot, count: null },
+                      { id: 'resources', label: '延伸資源', icon: Globe2, count: 4 }
                     ].map((sub) => {
                       const isSelected = knowledgeSubTab === sub.id;
                       const Icon = sub.icon;
                       return (
                         <button
                           key={sub.id}
+                          type="button"
                           onClick={() => {
-                            playClickSound();
+                            playSnap();
                             setKnowledgeSubTab(sub.id as any);
                           }}
-                          className={`relative py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
+                          className={`relative py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black transition-colors duration-100 flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
                             isSelected
-                              ? 'text-slate-950 font-black shadow-md'
+                              ? 'text-slate-950 font-black'
                               : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
                           }`}
                         >
                           {isSelected && (
-                            <motion.div
-                              layoutId="activeKnowledgeSubTabPill"
-                              className="absolute inset-0 bg-gradient-to-r from-cyan-400 via-teal-400 to-cyan-400 rounded-xl shadow-md shadow-cyan-500/25 z-0 ring-1 ring-cyan-300"
-                              transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                            <motion.span
+                              layoutId="knowledgeSubTabPill"
+                              transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                              className="absolute inset-0 rounded-xl bg-amber-400 shadow-md shadow-amber-500/20"
                             />
                           )}
                           <span className="relative z-10 flex items-center gap-1 min-w-0">
-                            <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${isSelected ? 'text-slate-950 stroke-[2.5]' : 'text-slate-400 group-hover:text-cyan-300'}`} />
+                            <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${isSelected ? 'text-slate-950 stroke-[2.5]' : 'text-slate-400 group-hover:text-amber-300'}`} />
                             <span className="tracking-tight">{sub.label}</span>
                             {sub.count !== null && (
                               <span className={`hidden sm:inline-block text-[10px] font-mono font-bold px-1.5 py-0.5 rounded leading-none shrink-0 tabular-nums ${
@@ -1662,16 +2145,14 @@ export default function App() {
                   </div>
                 </div>
 
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={knowledgeSubTab}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="w-full min-w-0 gpu-smooth"
-                  >
-                    <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入無塵室知識庫模組...</div>}>
+                <motion.div
+                  key={knowledgeSubTab}
+                  initial={{ opacity: 0.96 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.1, ease: 'easeOut' }}
+                  className={`w-full min-w-0 ${viewportFitMode ? 'flex-1 min-h-0 lg:overflow-y-auto scrollbar-thin lg:pr-1' : ''}`}
+                >
+                    <Suspense fallback={null}>
                     {knowledgeSubTab === 'aoi-guide' && (
                       <AoiStudyGuidePanel speechSpeed={speechSpeed} />
                     )}
@@ -1768,11 +2249,16 @@ export default function App() {
                     {knowledgeSubTab === 'tutor' && (
                       <AiTutorChat
                         speechSpeed={speechSpeed}
+                        isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
                         onDecomposePhrase={(phrase) => {
                           setDecomposerInitialSentence(phrase);
                           setIsDecomposerModalOpen(true);
                         }}
                       />
+                    )}
+
+                    {knowledgeSubTab === 'resources' && (
+                      <ExternalResourcesTab />
                     )}
 
                     {knowledgeSubTab === 'diagnostics' && (
@@ -1809,15 +2295,28 @@ export default function App() {
                     )}
                     </Suspense>
                   </motion.div>
-                </AnimatePresence>
               </div>
             )}
           </motion.div>
-        </AnimatePresence>
       </main>
 
-      {/* Non-intrusive Scroll To Top Floating Button */}
-      <ScrollToTopButton />
+      {/* Non-intrusive Scroll To Top Floating Button (Hidden in Viewport-Fit mode, appears > 500px in Comfortable mode) */}
+      <ScrollToTopButton hidden={viewportFitMode} />
+
+      {/* Top-Right Consolidated Preferences Drawer */}
+      <PreferencesDrawer
+        isOpen={isPreferencesOpen}
+        onClose={() => setIsPreferencesOpen(false)}
+        speechSpeed={speechSpeed}
+        onChangeSpeechSpeed={setSpeechSpeed}
+        onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
+        viewportFitMode={viewportFitMode}
+        onToggleViewportFitMode={handleToggleViewportFitMode}
+        studyTextScale={studyTextScale === 'large' ? 'large' : 'normal'}
+        onToggleStudyTextScale={handleToggleStudyTextScale}
+        reducedMotion={isReducedMotion}
+        onToggleReducedMotion={handleToggleReducedMotion}
+      />
 
       {/* Global Typography & Reading Ergonomics Optimizer */}
       <TypographyOptimizer />
@@ -1828,6 +2327,25 @@ export default function App() {
           <InteractiveGuideModal
             isOpen={isGuideOpen}
             onClose={() => setIsGuideOpen(false)}
+          />
+        )}
+
+        {isBeginnerGuideOpen && (
+          <BeginnerGuideModal
+            isOpen={isBeginnerGuideOpen}
+            onClose={() => setIsBeginnerGuideOpen(false)}
+            speechSpeed={speechSpeed}
+          />
+        )}
+
+        {isSpeedDrillOpen && (
+          <SpeedDrillModal
+            isOpen={isSpeedDrillOpen}
+            onClose={() => setIsSpeedDrillOpen(false)}
+            lessons={baseLessons}
+            visitedLessonIds={visitedLessonIds}
+            onMarkNeedsReview={(lessonId) => handleRateMemory(lessonId, 'hard')}
+            speechSpeed={speechSpeed}
           />
         )}
 
@@ -2028,10 +2546,11 @@ export default function App() {
         onDismiss={offlineSync.dismissPrompt}
       />
 
-      {/* Offline Speech Playlist Floating Bar */}
+      {/* Offline Speech Playlist Floating Bar (Hidden & Paused in Car Audio Mode) */}
       <OfflinePlaylistPlayerBar
         onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
         isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+        hidden={activeTab === 'drive'}
       />
 
       {/* Mobile Bottom Navigation Dock for Thumb Ergonomics */}
@@ -2126,21 +2645,25 @@ export default function App() {
         )}
       </Suspense>
 
-      {/* Minimal Clean Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/95 py-2.5 text-center text-xs text-slate-400 mt-auto pb-20 md:pb-3 relative z-10 w-full max-w-full overflow-hidden">
-        <div className="max-w-6xl mx-auto px-3 sm:px-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 min-w-0">
-          <div className="flex items-center gap-2 shrink-0">
-            <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span className="font-bold text-slate-200 whitespace-nowrap">FSE Studio</span>
+      {/* Minimal Clean Footer (Hidden on desktop Viewport-Fit to maximize learning space) */}
+      {!isMinimal && (
+        <footer className={`border-t border-slate-800/80 bg-slate-950/95 py-2 text-center text-xs text-slate-400 mt-auto pb-24 md:pb-2.5 relative z-10 w-full max-w-full overflow-hidden shrink-0 ${viewportFitMode ? 'lg:hidden' : ''}`}>
+          <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-col sm:flex-row items-center justify-between gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 shrink-0">
+              <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="font-bold text-slate-200 whitespace-nowrap">FSE Studio</span>
+            </div>
+            <p className="text-[11px] focus-aux leading-snug break-words">
+              公開工程教材 · S + V + O 拆解與實戰發音訓練
+            </p>
           </div>
-          <p className="text-[11px] text-slate-400 leading-snug break-words">
-            公開工程教材 · S + V + O 拆解與實戰發音訓練
-          </p>
-        </div>
-      </footer>
+        </footer>
+      )}
 
-      </div>
-    </ToastProvider>
+      <FloatingFeedbackLayer />
+        </div>
+      </ToastProvider>
+    </MotionConfig>
   );
 }
 

@@ -59,7 +59,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 泰-絲-特 ｜ 德 ｜ 山-瑟 】",
-    memory_trick: "「愛」工作的我 ➔ 「泰」然自若做「特」測試 ➔ 檢查訊號線抖得像爬「山」的感應器。",
+    memory_trick: "「愛」工作的我 → 「泰」然自若做「特」測試 → 檢查訊號線抖得像爬「山」的感應器。",
     additional_context: "極簡 4 字句：I (主) + test (動) + the sensor (名)",
     category: "calibration"
   },
@@ -75,7 +75,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 柯-愛-利-伯-瑞-特 ｜ 德 ｜ 摸-特 】",
-    memory_trick: "很有「威」嚴的我們 ➔ 「柯」學加「利」害地「特」訓校正 ➔ 摸運轉中的馬達。",
+    memory_trick: "很有「威」嚴的我們 → 「柯」學加「利」害地「特」訓校正 → 摸運轉中的馬達。",
     additional_context: "極簡 4 字句：We (主) + calibrate (動) + the motor (名)",
     category: "calibration"
   },
@@ -91,7 +91,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 切-克 ｜ 德 ｜ 扣-德 】",
-    memory_trick: "「愛」工作的我 ➔ 一按「切」換檢查畫面 ➔ 找出「扣」德機台的錯誤代碼。",
+    memory_trick: "「愛」工作的我 → 一按「切」換檢查畫面 → 找出「扣」德機台的錯誤代碼。",
     additional_context: "極簡 4 字句：I (主) + check (動) + the code (名)",
     category: "error-code"
   },
@@ -107,7 +107,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 泰-絲-特 ｜ 德 ｜ 閥-爾-夫 】",
-    memory_trick: "最有「威」嚴的我們 ➔ 「泰」特測試 ➔ 無塵室氣體流量閥。",
+    memory_trick: "最有「威」嚴的我們 → 「泰」特測試 → 無塵室氣體流量閥。",
     additional_context: "極簡 4 字句：We (主) + test (動) + the valve (名)",
     category: "calibration"
   },
@@ -123,7 +123,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 泰-絲-特 ｜ 德 ｜ 切-姆-伯 】",
-    memory_trick: "「愛」工作的我 ➔ 「泰」然自若做檢測 ➔ 測試密閉真空腔體。",
+    memory_trick: "「愛」工作的我 → 「泰」然自若做檢測 → 測試密閉真空腔體。",
     additional_context: "極簡 4 字句：I (主) + test (動) + the chamber (名)",
     category: "vacuum-pump"
   },
@@ -139,7 +139,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 嘻 ｜ 瑞-普-雷-斯 ｜ 德 ｜ 西-林-德 】",
-    memory_trick: "笑「嘻」嘻的工程師 ➔ 迅速「瑞」特更換 ➔ 驅動門閥的氣壓缸。",
+    memory_trick: "笑「嘻」嘻的工程師 → 迅速「瑞」特更換 → 驅動門閥的氣壓缸。",
     additional_context: "極簡 4 字句：He (主) + replaces (動) + the cylinder (名)",
     category: "calibration"
   },
@@ -155,7 +155,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 嘻 ｜ 吐-恩-斯 ｜ 德 ｜ 哲-內-瑞-特 】",
-    memory_trick: "笑「嘻」嘻的工程師 ➔ 專注「吐」氣調整頻率 ➔ 高頻電漿產生器。",
+    memory_trick: "笑「嘻」嘻的工程師 → 專注「吐」氣調整頻率 → 高頻電漿產生器。",
     additional_context: "極簡 4 字句：He (主) + tunes (動) + the generator (名)",
     category: "error-code"
   },
@@ -171,7 +171,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 額-賴-恩 ｜ 德 ｜ 漏-德-破-特 】",
-    memory_trick: "「愛」維修的我 ➔ 「額」外「賴」著不走重新對齊 ➔ 別讓晶圓「漏」掉的「破-特」載具平台。",
+    memory_trick: "「愛」維修的我 → 「額」外「賴」著不走重新對齊 → 別讓晶圓「漏」掉的「破-特」載具平台。",
     additional_context: "極簡 4 字句：I (主) + align (動) + the loadport (名)",
     category: "wafer-transfer"
   },
@@ -187,7 +187,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 優 ｜ 瑞-賽-特 ｜ 德 ｜ 拔-騰 】",
-    memory_trick: "最「優」秀的你 ➔ 「瑞」氣干雲「賽」過危險後重置 ➔ 緊急按鈕。",
+    memory_trick: "最「優」秀的你 → 「瑞」氣干雲「賽」過危險後重置 → 緊急按鈕。",
     additional_context: "極簡 4 字句：You (主) + reset (動) + the button (名)",
     category: "safety-loto"
   },
@@ -203,7 +203,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 切-克 ｜ 德 ｜ 趴-提-扣-斯 】",
-    memory_trick: "「愛」潔淨的我 ➔ 一按「切」換畫面檢查 ➔ 關乎無塵標準的微塵粒子。",
+    memory_trick: "「愛」潔淨的我 → 一按「切」換畫面檢查 → 關乎無塵標準的微塵粒子。",
     additional_context: "極簡 4 字句：I (主) + check (動) + the particles (名)",
     category: "error-code"
   },
@@ -219,7 +219,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 印-斯-佩-克-特 ｜ 德 ｜ 閥-爾-夫 】",
-    memory_trick: "很有「威」嚴的我們 ➔ 「印」特別「佩」「克」特檢視 ➔ 安全排氣閥。",
+    memory_trick: "很有「威」嚴的我們 → 「印」特別「佩」「克」特檢視 → 安全排氣閥。",
     additional_context: "極簡 4 字句：We (主) + inspect (動) + the valve (名)",
     category: "vacuum-pump"
   },
@@ -235,7 +235,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 費-克-斯 ｜ 德 ｜ 利-克 】",
-    memory_trick: "「愛」安檢的我 ➔ 快速「費」盡心思「克」服困難修好 ➔ 關乎工安的洩漏。",
+    memory_trick: "「愛」安檢的我 → 快速「費」盡心思「克」服困難修好 → 關乎工安的洩漏。",
     additional_context: "極簡 4 字句：I (主) + fix (動) + the leak (名)",
     category: "safety-loto"
   },
@@ -251,7 +251,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 剔-奇 ｜ 德 ｜ 羅-霸-特 】",
-    memory_trick: "最有「威」嚴的我們 ➔ 「剔」除誤差「奇」蹟校位 ➔ 精密晶圓傳輸機械手臂。",
+    memory_trick: "最有「威」嚴的我們 → 「剔」除誤差「奇」蹟校位 → 精密晶圓傳輸機械手臂。",
     additional_context: "極簡 4 字句：We (主) + teach (動) + the robot (名)",
     category: "wafer-transfer"
   },
@@ -267,7 +267,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 額-賴-恩 ｜ 德 ｜ 雷-澤 】",
-    memory_trick: "「愛」精準的我 ➔ 「額」外用「賴」皮特技「恩」准 ➔ 校準高能極紫外光雷射。",
+    memory_trick: "「愛」精準的我 → 「額」外用「賴」皮特技「恩」准 → 校準高能極紫外光雷射。",
     additional_context: "極簡 4 字句：I (主) + align (動) + the laser (名)",
     category: "calibration"
   },
@@ -283,7 +283,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 瑞-普-雷-斯 ｜ 德 ｜ 拍-德 】",
-    memory_trick: "很有「威」力的我們 ➔ 「瑞」「普」特手速更換 ➔ 晶圓平坦化拋光研磨墊。",
+    memory_trick: "很有「威」力的我們 → 「瑞」「普」特手速更換 → 晶圓平坦化拋光研磨墊。",
     additional_context: "極簡 4 字句：We (主) + replace (動) + the pad (名)",
     category: "vacuum-pump"
   },
@@ -299,7 +299,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 吞 ｜ 德 ｜ 普-拉-茲-瑪 】",
-    memory_trick: "「愛」研究的我 ➔ 把數據全「吞」下去微調阻抗匹配器 ➔ 穩定腔體電漿放電。",
+    memory_trick: "「愛」研究的我 → 把數據全「吞」下去微調阻抗匹配器 → 穩定腔體電漿放電。",
     additional_context: "極簡 4 字句：I (主) + tune (動) + the plasma (名)",
     category: "error-code"
   },
@@ -315,7 +315,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 頗-哲 ｜ 德 ｜ 斯-克-拉-伯 】",
-    memory_trick: "極有「威」望的我們 ➔ 「頗」有「哲」理排氣 ➔ 消除酸鹼氣體的洗滌塔。",
+    memory_trick: "極有「威」望的我們 → 「頗」有「哲」理排氣 → 消除酸鹼氣體的洗滌塔。",
     additional_context: "極簡 4 字句：We (主) + purge (動) + the scrubber (名)",
     category: "safety-loto"
   },
@@ -331,7 +331,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 德-羅-霸-特 ｜ 克-藍-普-斯 ｜ 德 ｜ 富-普 】",
-    memory_trick: "機械手臂「克」服萬難「藍」「普」夾緊 ➔ 滿載12吋高價晶圓的「富」「普」晶圓盒。",
+    memory_trick: "機械手臂「克」服萬難「藍」「普」夾緊 → 滿載12吋高價晶圓的「富」「普」晶圓盒。",
     additional_context: "極簡 5 字句：The robot (主) + clamps (動) + the FOUP (名)",
     category: "wafer-transfer"
   },
@@ -347,7 +347,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 愛 ｜ 維-瑞-法-愛 ｜ 德 ｜ 康-特 】",
-    memory_trick: "「愛」乾淨的我 ➔ 「維」持「瑞」智「法」眼確認 ➔ 落塵顆粒精準計數。",
+    memory_trick: "「愛」乾淨的我 → 「維」持「瑞」智「法」眼確認 → 落塵顆粒精準計數。",
     additional_context: "極簡 4 字句：I (主) + verify (動) + the count (名)",
     category: "error-code"
   },
@@ -363,7 +363,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       bridge: "the (🌉 橋樑)"
     },
     phonetic_taiwan: "【 威 ｜ 薩-伯-密-特 ｜ 德 ｜ 樂-格 】",
-    memory_trick: "很有「威」信的我們 ➔ 「薩」其馬配「伯」「密」「特」送出 ➔ 機台維修交接日誌。",
+    memory_trick: "很有「威」信的我們 → 「薩」其馬配「伯」「密」「特」送出 → 機台維修交接日誌。",
     additional_context: "極簡 4 字句：We (主) + submit (動) + the log (名)",
     category: "shift-handover"
   }

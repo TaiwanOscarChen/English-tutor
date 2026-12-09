@@ -1673,7 +1673,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這顆)',
       object: 'jump sensor (跳晶感測器).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 醬普 ｜ 森瑟 】',
+    phonetic_taiwan: '【 柴克 ｜ 得 ｜ 醬普 ｜ 森瑟 】',
     memory_trick: '4字極簡句：Check(檢查) + the + jump sensor(跳晶感測器)！',
     additional_context: '極簡 4 字句：Check + the + jump sensor',
     category: 'custom-imported'
@@ -1689,14 +1689,14 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這塊)',
       object: 'JIG board (JIG定位治具板).'
     },
-    phonetic_taiwan: '【 普雷斯 ｜ 惹 ｜ 吉格 ｜ 博德 】',
+    phonetic_taiwan: '【 普雷斯 ｜ 得 ｜ 吉格 ｜ 博德 】',
     memory_trick: '4字極簡句：Place(放置) + the + JIG board(定位治具板)！',
     additional_context: '極簡 4 字句：Place + the + JIG board',
     category: 'custom-imported'
   },
   {
     id: 'aoi-hw-lesson-3',
-    scenario: '公開光學檢測單元 1 · 調整光源与啟動檢測',
+    scenario: '公開光學檢測單元 1 · 調整光源與啟動檢測',
     english_sentence: 'We tune the light.',
     chinese_translation: '我們調整光源。',
     components: {
@@ -1705,7 +1705,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這組)',
       object: 'light (光源).'
     },
-    phonetic_taiwan: '【 威 ｜ 圖恩 ｜ 惹 ｜ 賴特 】',
+    phonetic_taiwan: '【 微 ｜ 圖恩 ｜ 得 ｜ 賴特 】',
     memory_trick: '4字極簡句：We(我們) + tune(調整) + the light(光源)，對應 Tuning Light！',
     additional_context: '極簡 4 字句：We + tune + the light',
     category: 'custom-imported'

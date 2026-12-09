@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Bot, User, Send, Volume2, Sparkles, RefreshCw, Copy, Check, Wrench, FileText, Cpu, Wand2, Scissors, Lightbulb } from 'lucide-react';
+import { Bot, User, Send, Volume2, Sparkles, RefreshCw, Copy, Check, Wrench, FileText, Cpu, Wand2, Scissors, Lightbulb, WifiOff } from 'lucide-react';
 import { speakEnglish, cancelSpeech } from '../utils/speech';
 import { sanitizeTextToPublicSafe } from '../utils/pipSanitizer';
 import { motion, AnimatePresence } from 'motion/react';
+import { FseRolePlaySimulator } from './FseRolePlaySimulator';
 
 interface WordBreakdownChunk {
   part: string;
@@ -38,6 +39,7 @@ interface Message {
 interface AiTutorChatProps {
   speechSpeed: number;
   onDecomposePhrase?: (sentence: string) => void;
+  isOffline?: boolean;
 }
 
 const CHAT_STORAGE_KEY = 'fse_ai_tutor_messages';
@@ -48,7 +50,7 @@ const COACH_MODES = [
   { id: 'word_decompose', name: '單字拆解', icon: Scissors, promptPrefix: '' },
   { id: 'troubleshoot', name: '機台排錯', icon: Wrench, promptPrefix: '【機台排錯情境】請協助解答以下問題：' },
   { id: 'handover', name: '交接報告', icon: FileText, promptPrefix: '【無塵室交接報告】請提供英文說法與拆解：' },
-  { id: 'pronounce', name: '語序拆解', icon: Cpu, promptPrefix: '【國小拆解 ✕ 台味諧音】請幫我拆解這句英文：' },
+  { id: 'pronounce', name: '語序拆解', icon: Cpu, promptPrefix: '【國小拆解 · 台味諧音】請幫我拆解這句英文：' },
 ];
 
 const SAMPLE_DECOMPOSE_TERMS = [
@@ -62,9 +64,9 @@ const SAMPLE_DECOMPOSE_TERMS = [
 const CATEGORIZED_QUESTIONS = [
   { category: '排錯', text: '感測器訊號異常如何用 4 字英文向組長匯報？' },
   { category: '光學', text: '如何用 4 字短句說明「We tune the light」？' },
-  { category: '拆解', text: '用國小拆解法說明「I check the substrate」' },
+  { category: '拆句', text: '用國小拆解法說明「I check the substrate」' },
   { category: '諧音', text: '無塵室最常用的 5 個維修動詞與台味諧音記憶法' },
-  { category: '報工', text: 'PM 保養完工交接實用 4 字超短句型' },
+  { category: '交接', text: 'PM 保養完工交接實用 4 字超短句型' },
 ];
 
 function createWelcomeMessage(): Message {
@@ -72,7 +74,7 @@ function createWelcomeMessage(): Message {
     id: 'welcome',
     role: 'assistant',
     content:
-      '你好！我是你的 1-on-1 FSE 晶圓級英文教練。\n\n無論你在無塵室遇到機台異常排除、PM 保養交接，或是想把英文句子用「國小拆解 ✕ 台味諧音」輕鬆學會，隨時點擊上方快捷選題或直接提問！',
+      '你好！我是你的 1-on-1 FSE 晶圓級英文教練。\n\n無論你在無塵室遇到機台異常排除、PM 保養交接，或是想把英文句子用「國小拆解 · 台味諧音」輕鬆學會，隨時點擊上方快捷選題或直接提問！',
     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   };
 }
@@ -90,7 +92,9 @@ function loadPersistedMessages(): Message[] {
         .map((m) => ({
           id: String(m.id || `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
           role: m.role as 'user' | 'assistant',
-          content: sanitizeTextToPublicSafe(m.content).text || m.content,
+          content: (sanitizeTextToPublicSafe(m.content).text || m.content)
+            .replace(/✕/g, '·')
+            .replace(/➔/g, '→'),
           timestamp: typeof m.timestamp === 'string' ? m.timestamp : undefined,
           wordBreakdown:
             m.wordBreakdown && typeof m.wordBreakdown.term === 'string'
@@ -201,7 +205,7 @@ function renderStructuredContent(content: string): React.ReactNode {
   );
 }
 
-export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecomposePhrase }) => {
+export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecomposePhrase, isOffline = false }) => {
   const [messages, setMessages] = useState<Message[]>(() => loadPersistedMessages());
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -209,6 +213,9 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
   const [activeMode, setActiveMode] = useState('all');
   const [showTermSuggestions, setShowTermSuggestions] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [browserOffline, setBrowserOffline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -216,6 +223,19 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
   const fallbackTimeoutRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const isMountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    const onOffline = () => setBrowserOffline(true);
+    const onOnline = () => setBrowserOffline(false);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  const effectiveOffline = Boolean(isOffline) || browserOffline;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -559,44 +579,94 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
     } catch {}
   };
 
+  const [chatViewMode, setChatViewMode] = useState<'chat' | 'roleplay'>('chat');
+
   const modeCountLabel = useMemo(
     () => `已對話 ${Math.max(0, messages.filter((m) => m.role === 'user').length)} 輪`,
     [messages]
   );
 
   return (
-    <div className="bg-slate-900/95 border border-slate-800 rounded-2xl shadow-xl max-w-4xl mx-auto flex flex-col h-[540px] backdrop-blur-md overflow-hidden text-slate-100 w-full shrink-strict litho-scanner-overlay litho-laser-line relative">
-      {/* Compact Header */}
-      <div className="px-3 py-2 sm:px-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/90 shrink-0">
-        <div className="flex items-center gap-2.5">
+    <div className="bg-[#111827] border border-slate-800/90 rounded-2xl shadow-xl max-w-4xl mx-auto flex flex-col h-[560px] backdrop-blur-md overflow-hidden text-slate-100 w-full shrink-strict litho-scanner-overlay litho-laser-line relative">
+      {/* Compact Header with 1-on-1 vs FSE 3-Round Role-Play Mode Switch */}
+      <div className="px-3 py-2 sm:px-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-[#0B1120] shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="p-1.5 bg-amber-400 rounded-xl text-slate-950 font-black shadow-sm shrink-0">
             <Bot className="w-4 h-4 text-slate-950" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xs sm:text-sm font-black text-slate-100 font-mono">
                 AI 晶圓極速教練
               </h2>
-              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                · {streamingMsgId ? '即時串流輸出中' : modeCountLabel}
-              </span>
+              {chatViewMode === 'chat' && (
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                  · {streamingMsgId ? '即時串流輸出中' : modeCountLabel}
+                </span>
+              )}
             </div>
-            <p className="text-[11px] text-slate-400 font-medium hidden sm:block">
-              即時串流解析無塵室維修對話、Error Code 報告與「國小拆解法」
+            <p className="text-[11px] text-slate-400 font-medium hidden sm:block truncate">
+              {chatViewMode === 'roleplay'
+                ? '模擬無塵室交接、真空警報與 AOI 異常 3 回合英文應答'
+                : '即時串流解析無塵室維修對話、Error Code 報告與「國小拆解法」'}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleResetChat}
-          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold flex items-center gap-1 transition-all border border-slate-700/80 cursor-pointer"
-          title="清空歷史紀錄"
-        >
-          <RefreshCw className="w-3 h-3 text-slate-400" />
-          <span>重置</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="inline-flex items-center p-0.5 rounded-xl bg-[#111827] border border-slate-800" role="tablist" aria-label="教練模式切換">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chatViewMode === 'chat'}
+              onClick={() => {
+                cancelSpeech();
+                setChatViewMode('chat');
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                chatViewMode === 'chat'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              1-on-1 自由提問
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chatViewMode === 'roleplay'}
+              onClick={() => {
+                cancelSpeech();
+                setChatViewMode('roleplay');
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                chatViewMode === 'roleplay'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              FSE 3回合實戰模擬
+            </button>
+          </div>
+
+          {chatViewMode === 'chat' && (
+            <button
+              type="button"
+              onClick={handleResetChat}
+              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-300 text-[11px] font-bold flex items-center gap-1 transition-all border border-slate-700/80 cursor-pointer"
+              title="清空歷史紀錄"
+            >
+              <RefreshCw className="w-3 h-3 text-slate-400" />
+              <span>重置</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {chatViewMode === 'roleplay' ? (
+        <FseRolePlaySimulator speechSpeed={speechSpeed} />
+      ) : (
+        <>
 
       {/* Mode Selector Tags */}
       <div className="px-3 py-1.5 bg-slate-950/70 border-b border-slate-800/80 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs shrink-0">
@@ -638,11 +708,11 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
         })}
       </div>
 
-      {/* Suggested Quick Questions */}
-      <div className="px-3 py-1.5 bg-slate-950/40 border-b border-slate-800/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px] shrink-0">
-        <span className="text-amber-400 font-extrabold shrink-0 flex items-center gap-1">
+      {/* Suggested Quick Questions (Concise 2-char chips with full prompt tooltip) */}
+      <div className="px-3 py-2 bg-slate-950/40 border-b border-slate-800/60 flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
+        <span className="text-amber-400 font-extrabold shrink-0 flex items-center gap-1 whitespace-nowrap">
           <Sparkles className="w-3 h-3 text-amber-400" />
-          快捷選題：
+          快問：
         </span>
         {CATEGORIZED_QUESTIONS.map((q, idx) => (
           <button
@@ -650,10 +720,10 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
             type="button"
             onClick={() => handleSend(q.text)}
             disabled={isLoading}
-            className="px-2.5 py-0.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 whitespace-nowrap transition-all border border-slate-700/70 hover:border-amber-400/50 cursor-pointer text-[11px] disabled:opacity-50"
+            title={q.text}
+            className="px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-amber-300 font-bold transition-colors border border-slate-700/70 hover:border-amber-400/50 cursor-pointer text-[11px] disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            <span className="font-bold text-cyan-300 mr-1">{q.category}</span>
-            <span>{q.text}</span>
+            {q.category}
           </button>
         ))}
       </div>
@@ -985,6 +1055,12 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
             ))}
           </div>
         )}
+        {effectiveOffline && (
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-amber-400/30 text-amber-200 text-xs font-medium">
+            <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>目前離線，連線後即可使用 AI 即時問答</span>
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1033,6 +1109,8 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
           </button>
         </form>
       </div>
+        </>
+      )}
     </div>
   );
 };

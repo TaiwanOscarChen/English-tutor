@@ -6,11 +6,17 @@
 }
 
 :root {
-  --bg-main: #020617;
-  --card-bg: #0f172a;
+  --bg-main: #0B1120;
+  --card-bg: #111827;
+  --modal-bg: #0F172A;
   --border-main: #334155;
-  --text-main: #f8fafc;
+  --text-main: #F8FAFC;
+  --text-focus-en: #F8FAFC;
+  --text-focus-zh: #CBD5E1;
+  --text-focus-aux: #94A3B8;
+  --text-focus-meta: #64748B;
   --font-scale: 1;
+  --study-scale: 1;
 }
 
 @layer base {
@@ -69,6 +75,14 @@
   }
   html[data-font-size="xl"] {
     --font-scale: 1.25;
+  }
+
+  /* Study-Only Font Scale (scales English sentence, word cards, KK & Chinese only) */
+  html[data-study-scale="standard"] {
+    --study-scale: 1;
+  }
+  html[data-study-scale="large"] {
+    --study-scale: 1.15;
   }
 
   body {
@@ -198,13 +212,87 @@
   font-size: clamp(0.75rem, calc(0.7rem + 0.16vw), 0.94rem);
 }
 
-/* Eye-comfort High Definition Text & Contrast Optimizations */
-.text-slate-400 {
-  color: #cbd5e1 !important; /* Boost faint dark grays to high-contrast crisp slate */
+/* =========================================================
+   Multi-Track Typography & 3-Tier Anti-Glare Focus Hierarchy
+   - .font-en: Natural humanist sans for English word silhouette
+   - .font-phonetic: Noto Sans for uniform KK / IPA glyph support
+   - Tier 1 (.focus-en): Soft off-white #F8FAFC (no harsh #FFFFFF glare)
+   - Tier 2 (.focus-zh): Calm light slate #CBD5E1 (Chinese & core chunks)
+   - Tier 3 (.focus-aux / .focus-meta): #94A3B8 / #64748B (Zhuyin, hints)
+   - Study-Only Scalable Classes: scale cleanly via --study-scale
+========================================================= */
+.font-en {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.015em;
 }
 
-.text-slate-500 {
-  color: #94a3b8 !important; /* Ensure secondary labels are easily readable */
+.font-phonetic {
+  font-family: "Noto Sans", "Segoe UI", Arial, sans-serif;
+  letter-spacing: 0.025em;
+  font-variant-ligatures: none;
+}
+
+.focus-en {
+  color: var(--text-focus-en, #F8FAFC);
+}
+
+.focus-zh {
+  color: var(--text-focus-zh, #CBD5E1);
+}
+
+.focus-aux {
+  color: var(--text-focus-aux, #94A3B8);
+}
+
+.focus-meta {
+  color: var(--text-focus-meta, #64748B);
+}
+
+.study-en-hero {
+  font-size: calc(clamp(1.16rem, 0.94rem + 0.78vw, 1.68rem) * var(--study-scale, 1));
+  line-height: 1.3;
+  letter-spacing: 0.015em;
+}
+
+.study-en-word {
+  font-size: calc(0.95rem * var(--study-scale, 1));
+  line-height: 1.25;
+  letter-spacing: 0.015em;
+}
+
+.study-phonetic {
+  font-size: calc(0.75rem * var(--study-scale, 1));
+  line-height: 1.35;
+}
+
+.study-zh {
+  font-size: calc(0.88rem * var(--study-scale, 1));
+  line-height: 1.5;
+}
+
+.study-aux {
+  font-size: calc(0.72rem * var(--study-scale, 1));
+  line-height: 1.35;
+}
+
+/* Subtle Thin Dark Scrollbar for Viewport-Fit Internal Panels */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(71, 85, 105, 0.7) transparent;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.65);
+  border-radius: 9999px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 191, 36, 0.7);
 }
 
 .border-slate-800 {
@@ -292,6 +380,10 @@ html[data-cleanroom-scenario="contrast"] .bg-cleanroom-grid {
   --card-bg: #ffffff;
   --border-main: #cbd5e1;
   --text-main: #0f172a;
+  --text-focus-en: #0f172a;
+  --text-focus-zh: #334155;
+  --text-focus-aux: #475569;
+  --text-focus-meta: #64748b;
 }
 
 /* Theme light component overrides for eye-care lab mode (WCAG AA+ contrast) */
@@ -595,6 +687,10 @@ html[data-contrast-mode="high-contrast"],
   --card-bg: #040814 !important;
   --border-main: #64748b !important;
   --text-main: #ffffff !important;
+  --text-focus-en: #ffffff !important;
+  --text-focus-zh: #f1f5f9 !important;
+  --text-focus-aux: #cbd5e1 !important;
+  --text-focus-meta: #94a3b8 !important;
 }
 
 html[data-contrast-mode="high-contrast"] body,
@@ -731,3 +827,617 @@ html[data-contrast-mode="high-contrast"] a:focus-visible {
 .tight-layout * {
   box-sizing: border-box;
 }
+
+/* =========================================================
+   Micro-Interaction Feedback & Reduced-Motion Compliance
+   - 180ms horizontal shake on wrong quiz/builder answers
+   - Soft synchronized glow during step-by-step slow reading
+   - Full OS prefers-reduced-motion + manual instant mode
+========================================================= */
+@keyframes fse-shake-x {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  45% {
+    transform: translate3d(5px, 0, 0);
+  }
+  70% {
+    transform: translate3d(-3px, 0, 0);
+  }
+  88% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+.animate-fse-shake,
+.animate-quiz-shake {
+  animation: fse-shake-x 180ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes fse-glow-pulse-kf {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.16), 0 0 18px -2px rgba(251, 191, 36, 0.3);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0);
+  }
+}
+
+.fse-glow-pulse {
+  animation: fse-glow-pulse-kf 650ms ease-out 1;
+}
+
+.slow-read-halo {
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.72), 0 0 22px -4px rgba(251, 191, 36, 0.36);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  .fse-glow-pulse,
+  .animate-fse-shake,
+  .animate-quiz-shake {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html[data-reduced-motion="true"],
+html.reduced-motion {
+  scroll-behavior: auto !important;
+}
+
+html[data-reduced-motion="true"] .fse-glow-pulse,
+html.reduced-motion .fse-glow-pulse,
+html[data-reduced-motion="true"] .animate-fse-shake,
+html.reduced-motion .animate-fse-shake,
+html[data-reduced-motion="true"] .animate-quiz-shake,
+html.reduced-motion .animate-quiz-shake {
+  animation: none !important;
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after,
+html.reduced-motion *,
+html.reduced-motion *::before,
+html.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* =========================================================================
+   Flagship Micro-Interactions & Ambient Dynamics (GPU transform/opacity only)
+   ========================================================================= */
+
+/* 1. 3D Hero & Word Card Flip Self-Test */
+.flip-perspective {
+  perspective: 1000px;
+}
+
+.flip-card-inner {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+  will-change: transform;
+}
+
+.flip-card-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flip-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-card-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* 2. True Coordinate Click Ripple (@keyframes ripple) */
+@keyframes ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+.ripple-wave {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(0);
+  animation: ripple 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 3. Distinct Horizontal Error Shake (@keyframes shake: 240ms ±8px -> ±4px -> 0) */
+@keyframes shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+
+.animate-shake {
+  animation: shake 240ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  will-change: transform;
+}
+
+/* 4. Interactive Voice Orb Pulse & Concentric Wave Rings (@keyframes orb-pulse) */
+@keyframes orb-pulse {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.92;
+  }
+}
+
+@keyframes orb-wave-expand {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes orb-eq-dance {
+  0%, 100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.orb-idle-ring {
+  transform-origin: center;
+  animation: orb-pulse 3.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.orb-wave-ring {
+  transform-origin: center;
+  animation: orb-wave-expand 1.35s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.orb-eq-bar {
+  transform-origin: bottom center;
+  animation: orb-eq-dance 520ms ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 5. Floating Score & Combo Feedback (@keyframes float-up: 850ms, 0 -> -36px) */
+@keyframes float-up {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(0.9);
+    opacity: 1;
+  }
+  20% {
+    transform: translate3d(-50%, -10px, 0) scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-50%, -36px, 0) scale(1);
+    opacity: 0;
+  }
+}
+
+.animate-float-up {
+  animation: float-up 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 6. Progress Bar & Surface Shimmer Charge Scan (@keyframes shimmer-scan) */
+@keyframes shimmer-scan {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+    opacity: 0.2;
+  }
+  45% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(150%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.animate-shimmer-scan {
+  animation: shimmer-scan 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 7. Magnetic Snap-In Spring + Golden Border Wave */
+@keyframes magnetic-snap-pop {
+  0% {
+    transform: scale(0.84);
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.85);
+  }
+  60% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 8px rgba(251, 191, 36, 0.18);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 14px rgba(251, 191, 36, 0);
+  }
+}
+
+.magnetic-snap-in {
+  animation: magnetic-snap-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  will-change: transform, box-shadow;
+}
+
+/* 8. Laser Match Card Dissolve & Line Draw */
+.laser-dissolve {
+  transform: scale(0.85);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease-out;
+}
+
+@keyframes laser-line-shoot {
+  0% {
+    stroke-dashoffset: 100%;
+    opacity: 0.5;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.laser-line-draw {
+  animation: laser-line-shoot 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 9. Word Tap Soundwave Ripple (450ms amber ring) */
+@keyframes word-ripple-expand {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.78;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+.word-ripple-ring {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid rgba(251, 191, 36, 0.85);
+  pointer-events: none;
+  animation: word-ripple-expand 450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 10. Karaoke Mini Equalizer Bars (4-bar dancing rhythm) */
+@keyframes mini-eq-dance {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.mini-eq-bar {
+  display: inline-block;
+  width: 2.5px;
+  height: 12px;
+  border-radius: 9999px;
+  transform-origin: bottom center;
+  animation: mini-eq-dance 500ms ease-in-out infinite;
+  will-change: transform;
+}
+
+/* 11. Stressed Syllable Beat Pulse (1 -> 1.12 -> 1) */
+@keyframes stress-syllable-beat {
+  0%, 100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.12);
+  }
+}
+
+.stress-beat-active {
+  display: inline-block;
+  animation: stress-syllable-beat 480ms cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform;
+}
+
+/* 12. Karaoke Gold Flow Underline */
+@keyframes gold-flow-sweep {
+  0% {
+    transform: scaleX(0.2);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.karaoke-gold-flow {
+  transform-origin: left center;
+  animation: gold-flow-sweep 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 13. Gold Starburst Micro-Celebration (600ms restrained sparkle) */
+@keyframes gold-starburst-ring-anim {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes gold-starburst-spark-anim {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+    opacity: 1;
+  }
+  65% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--spark-x, 24px), var(--spark-y, -24px), 0) scale(1.15) rotate(110deg);
+    opacity: 0;
+  }
+}
+
+.gold-starburst-ring {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  border: 2px solid rgba(251, 191, 36, 0.75);
+  animation: gold-starburst-ring-anim 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.gold-starburst-spark {
+  position: absolute;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #fde68a, #f59e0b);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.7);
+  animation: gold-starburst-spark-anim 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 14. Optical Top Scan Flash on Unit Switch (200ms) */
+@keyframes unit-scan-sweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+.unit-scan-flash {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(251, 191, 36, 0.95), rgba(56, 189, 248, 0.85), transparent);
+  pointer-events: none;
+  z-index: 30;
+  animation: unit-scan-sweep 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 15. Magnetic Tile Snap Brief Gold Glow */
+@keyframes tile-snap-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.65);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(251, 191, 36, 0);
+  }
+}
+
+.tile-snap-glow {
+  animation: tile-snap-flash 360ms ease-out forwards;
+}
+
+/* 16. Subtle Wafer Micro-Grid (opacity ~0.04) & Contextual Ambient Glow */
+.wafer-micro-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@keyframes ambient-breathe {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.04);
+  }
+}
+
+.ambient-glow-layer {
+  animation: ambient-breathe 9s ease-in-out infinite;
+  transition: background 420ms ease;
+  will-change: transform, opacity;
+}
+
+/* 17. Desktop Cursor-Following Radial Border Spotlight */
+.spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 220ms ease;
+  background: radial-gradient(
+    360px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    rgba(251, 191, 36, 0.09),
+    transparent 65%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-card:hover::before {
+    opacity: 1;
+  }
+}
+
+/* 18. Subtle Streak Flame Bounce */
+@keyframes flame-soft-bounce {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5px) scale(1.08);
+  }
+}
+
+.streak-flame-pulse {
+  display: inline-block;
+  animation: flame-soft-bounce 2.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Strict Reduced-Motion & 極速無動畫模式 Guard */
+@media (prefers-reduced-motion: reduce) {
+  .flip-card-inner,
+  .ripple-wave,
+  .animate-shake,
+  .orb-idle-ring,
+  .orb-wave-ring,
+  .orb-eq-bar,
+  .animate-float-up,
+  .animate-shimmer-scan,
+  .magnetic-snap-in,
+  .laser-dissolve,
+  .laser-line-draw,
+  .word-ripple-ring,
+  .mini-eq-bar,
+  .stress-beat-active,
+  .karaoke-gold-flow,
+  .gold-starburst-ring,
+  .gold-starburst-spark,
+  .unit-scan-flash,
+  .tile-snap-glow,
+  .ambient-glow-layer,
+  .streak-flame-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
+  .spotlight-card::before {
+    display: none !important;
+  }
+}
+
+html.reduced-motion .flip-card-inner,
+html[data-reduced-motion="true"] .flip-card-inner,
+html.reduced-motion .ripple-wave,
+html[data-reduced-motion="true"] .ripple-wave,
+html.reduced-motion .animate-shake,
+html[data-reduced-motion="true"] .animate-shake,
+html.reduced-motion .orb-idle-ring,
+html[data-reduced-motion="true"] .orb-idle-ring,
+html.reduced-motion .orb-wave-ring,
+html[data-reduced-motion="true"] .orb-wave-ring,
+html.reduced-motion .orb-eq-bar,
+html[data-reduced-motion="true"] .orb-eq-bar,
+html.reduced-motion .animate-float-up,
+html[data-reduced-motion="true"] .animate-float-up,
+html.reduced-motion .animate-shimmer-scan,
+html[data-reduced-motion="true"] .animate-shimmer-scan,
+html.reduced-motion .magnetic-snap-in,
+html[data-reduced-motion="true"] .magnetic-snap-in,
+html.reduced-motion .laser-dissolve,
+html[data-reduced-motion="true"] .laser-dissolve,
+html.reduced-motion .laser-line-draw,
+html[data-reduced-motion="true"] .laser-line-draw,
+html.reduced-motion .word-ripple-ring,
+html[data-reduced-motion="true"] .word-ripple-ring,
+html.reduced-motion .mini-eq-bar,
+html[data-reduced-motion="true"] .mini-eq-bar,
+html.reduced-motion .stress-beat-active,
+html[data-reduced-motion="true"] .stress-beat-active,
+html.reduced-motion .karaoke-gold-flow,
+html[data-reduced-motion="true"] .karaoke-gold-flow,
+html.reduced-motion .gold-starburst-ring,
+html[data-reduced-motion="true"] .gold-starburst-ring,
+html.reduced-motion .gold-starburst-spark,
+html[data-reduced-motion="true"] .gold-starburst-spark,
+html.reduced-motion .unit-scan-flash,
+html[data-reduced-motion="true"] .unit-scan-flash,
+html.reduced-motion .tile-snap-glow,
+html[data-reduced-motion="true"] .tile-snap-glow,
+html.reduced-motion .ambient-glow-layer,
+html[data-reduced-motion="true"] .ambient-glow-layer,
+html.reduced-motion .streak-flame-pulse,
+html[data-reduced-motion="true"] .streak-flame-pulse {
+  animation: none !important;
+  transition: none !important;
+}
+
+html.reduced-motion .spotlight-card::before,
+html[data-reduced-motion="true"] .spotlight-card::before {
+  display: none !important;
+}
+
+
+

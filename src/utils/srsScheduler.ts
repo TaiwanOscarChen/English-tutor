@@ -110,6 +110,16 @@ export function isLessonDueForReview(
   return entry.nextReviewAt <= now;
 }
 
+export function isLessonMastered(
+  lessonId: string,
+  srsMap: Record<string, SrsCardState>,
+  now: number = Date.now()
+): boolean {
+  const entry = srsMap[lessonId];
+  if (!entry) return false;
+  return entry.lastRating !== 'hard' && entry.nextReviewAt > now;
+}
+
 export function getDueLessonsCount(
   lessons: Lesson[],
   srsMap: Record<string, SrsCardState>,

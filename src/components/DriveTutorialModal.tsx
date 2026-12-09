@@ -81,7 +81,7 @@ export const DriveTutorialModal: React.FC<DriveTutorialModalProps> = ({
       badge: '模式介紹',
       description: '提供 5 種專門設計的學習模式，滿足不同通勤場景：',
       items: [
-        { label: '🌟 全流暢五步', desc: '完整 5 步循環（情境 ➔ 慢速 ➔ 中文 ➔ 諧音 ➔ 原速），最扎實的通勤複習。' },
+        { label: '🌟 全流暢五步', desc: '完整 5 步循環（情境 → 慢速 → 中文 → 諧音 → 原速），最扎實的通勤複習。' },
         { label: '🎙️ 駕駛跟讀 3s', desc: '示範朗讀後提供 3 秒留白倒數，鼓勵在車內大聲開口跟讀。' },
         { label: '📻 中英對照速聽', desc: '精簡版中英雙語快速切換，適合快節奏通勤刷題。' },
         { label: '🔁 純英文雙倍', desc: '每句連續雙倍英文複誦，專注強化純英語聽感。' },

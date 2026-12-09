@@ -1,55 +1,46 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowUp } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { playClickSound } from '../utils/audioEffects';
+import { playSnap } from '../utils/uiSound';
 
-export const ScrollToTopButton: React.FC = () => {
+interface ScrollToTopButtonProps {
+  hidden?: boolean;
+}
+
+export const ScrollToTopButton: React.FC<ScrollToTopButtonProps> = ({ hidden = false }) => {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    if (hidden) {
+      setIsVisible(false);
+      return;
+    }
     const handleScroll = () => {
-      // Show when page has scrolled down more than 180px
-      if (window.scrollY > 180 || document.documentElement.scrollTop > 180) {
-        setIsVisible(true);
-      } else {
-        setIsVisible(false);
-      }
+      const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+      setIsVisible(scrollY > 500);
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
+    handleScroll();
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [hidden]);
 
   const scrollToTop = () => {
-    playClickSound();
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
-    });
+    playSnap();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  if (hidden || !isVisible) return null;
+
   return (
-    <AnimatePresence>
-      {isVisible && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.8, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.8, y: 15 }}
-          transition={{ duration: 0.2 }}
-          className="fixed bottom-20 md:bottom-14 right-4 sm:right-6 z-40 pointer-events-auto"
-        >
-          <button
-            type="button"
-            onClick={scrollToTop}
-            className="group flex items-center gap-1.5 px-3 py-2.5 rounded-2xl bg-slate-900/90 hover:bg-amber-400 text-amber-300 hover:text-slate-950 border border-amber-400/50 hover:border-amber-300 font-black text-xs shadow-2xl backdrop-blur-md transition-all active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            title="回到頂部 (Scroll to top)"
-            aria-label="回到最頂部"
-          >
-            <ArrowUp className="w-4 h-4 stroke-[3] group-hover:-translate-y-0.5 transition-transform" />
-            <span className="font-mono text-[11px] font-black hidden sm:inline">TOP 頂部</span>
-          </button>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <button
+      type="button"
+      onClick={scrollToTop}
+      aria-label="回到頁面頂部"
+      title="回到頂部"
+      className="fixed bottom-24 md:bottom-6 left-4 z-20 px-2.5 py-2 rounded-full bg-slate-900/95 hover:bg-amber-400 text-slate-200 hover:text-slate-950 border border-slate-700 hover:border-amber-300 shadow-lg shadow-black/50 backdrop-blur-md flex items-center gap-1 transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+    >
+      <ArrowUp className="w-3.5 h-3.5 shrink-0" />
+      <span className="text-[11px] font-mono font-bold leading-none">TOP</span>
+    </button>
   );
 };

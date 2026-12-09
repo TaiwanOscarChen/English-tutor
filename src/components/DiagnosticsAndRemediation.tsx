@@ -180,7 +180,7 @@ export const DiagnosticsAndRemediation: React.FC<DiagnosticsAndRemediationProps>
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     
     let reportText = `=========================================================\n`;
-    reportText += `      FSE 科技英文 ✕ 國小拆解法 — 個人學習與 SVO 診斷報告\n`;
+    reportText += `      FSE 科技英文 · 國小拆解法 — 個人學習與 SVO 診斷報告\n`;
     reportText += `=========================================================\n`;
     reportText += `匯出時間：${timestamp}\n`;
     reportText += `學員角色：晶圓廠 FSE 設備/製程工程師\n\n`;
@@ -870,7 +870,7 @@ export const DiagnosticsAndRemediation: React.FC<DiagnosticsAndRemediationProps>
             </div>
             <div>
               <h3 className="text-sm font-black text-slate-100 flex items-center gap-2">
-                SVO 重組 ✕ 口說訓練 發音停頓熱點弱點雷達
+                SVO 重組 · 口說訓練 發音停頓熱點弱點雷達
               </h3>
               <p className="text-[11px] text-slate-400">
                 自動偵測「SVO 積木組裝猶豫時間」與「口說連讀換氣卡頓區段」

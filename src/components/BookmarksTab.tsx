@@ -4,7 +4,7 @@ import { LessonCard } from './LessonCard';
 import { Bookmark, Search, Copy, CheckCircle2, Sparkles, Play, Pause, ArrowRight, Car } from 'lucide-react';
 import { speakEnglish, cancelSpeech, globalAudioScheduler, SpeechSequenceStep } from '../utils/speech';
 import { playClickSound } from '../utils/audioEffects';
-import { SrsCardState, MemoryRating, isLessonDueForReview } from '../utils/srsScheduler';
+import { SrsCardState, MemoryRating, isLessonDueForReview, isLessonMastered } from '../utils/srsScheduler';
 
 interface BookmarksTabProps {
   bookmarkedLessons: Lesson[];
@@ -72,14 +72,14 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
     ? bookmarkedLessons.filter((l) => isLessonDueForReview(l.id, srsMap)).length
     : bookmarkedLessons.length;
   const masteredCount = srsMap
-    ? bookmarkedLessons.filter((l) => (srsMap[l.id]?.repetitions || 0) >= 2).length
+    ? bookmarkedLessons.filter((l) => isLessonMastered(l.id, srsMap)).length
     : 0;
 
   const filteredLessons = bookmarkedLessons.filter((l) => {
     if (srsFilter === 'due' && srsMap && !isLessonDueForReview(l.id, srsMap)) {
       return false;
     }
-    if (srsFilter === 'mastered' && srsMap && (srsMap[l.id]?.repetitions || 0) < 2) {
+    if (srsFilter === 'mastered' && srsMap && !isLessonMastered(l.id, srsMap)) {
       return false;
     }
     if (!searchTerm.trim()) return true;
@@ -180,7 +180,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
               <span className="text-cyan-300 text-xs font-mono font-bold tabular-nums">
                 · 已收藏 {bookmarkedLessons.length} 句
                 {srsMap && bookmarkedLessons.length > 0
-                  ? ` · 已記熟 ${bookmarkedLessons.filter((l) => (srsMap[l.id]?.repetitions || 0) >= 2).length} 句`
+                  ? ` · 已記熟 ${masteredCount} 句`
                   : ''}
               </span>
             </div>
@@ -272,7 +272,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                 onClick={() => setSearchTerm('')}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-white cursor-pointer"
               >
-                ✕
+                ×
               </button>
             )}
           </div>

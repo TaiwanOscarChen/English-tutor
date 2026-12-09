@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Volume2,
   CheckCircle2,
@@ -48,7 +49,12 @@ import {
   getStoredFontSize,
   applyFontSizeToDocument,
   FONT_SIZE_OPTIONS,
-  FontSizeLevel
+  FontSizeLevel,
+  getStoredStudyTextScale,
+  applyStudyTextScaleToDocument,
+  getStoredViewportFitMode,
+  applyViewportFitMode,
+  type StudyTextScale
 } from '../utils/fontSize';
 import {
   speakEnglish,
@@ -88,8 +94,16 @@ import {
   getPreferredEqualizerProfile,
   setPreferredEqualizerProfile,
   listenSpeech,
-  cancelSpeech
+  cancelSpeech,
+  probeSystemVoicesAsync,
+  getVoiceAvailabilityStatus
 } from '../utils/speech';
+import {
+  getStoredReducedMotion,
+  setStoredReducedMotion,
+  getSystemPrefersReducedMotion,
+  MOTION_PREF_CHANGED_EVENT
+} from '../utils/motionPrefs';
 import {
   CALIBRATION_PROMPTS,
   CALIBRATION_RECORDING_DURATION_MS,
@@ -484,8 +498,14 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     setCalibrationSnapshot(null);
   };
 
-  const refreshState = () => {
-    unlockAudioContext();
+  const [isProbingVoices, setIsProbingVoices] = useState<boolean>(false);
+  const [voiceProbeCompleted, setVoiceProbeCompleted] = useState<boolean>(false);
+  const [isReducedMotionMode, setIsReducedMotionMode] = useState<boolean>(() => getStoredReducedMotion());
+  const [studyTextScale, setStudyTextScale] = useState<StudyTextScale>(() => getStoredStudyTextScale());
+  const [viewportFitMode, setViewportFitMode] = useState<boolean>(() => getStoredViewportFitMode());
+  const systemPrefersReducedMotion = getSystemPrefersReducedMotion();
+
+  const refreshVoicesOnly = () => {
     const en = getEnglishVoices();
     const tw = getTaiwanChineseVoices();
     setEnglishVoices(en);
@@ -494,18 +514,53 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     const activeEn = findStandardEnglishVoice();
     if (activeEn) {
       setActiveVoiceName(activeEn.name);
-      if (!selectedVoiceURI) {
-        setSelectedVoiceURI(activeEn.voiceURI);
-      }
+      setSelectedVoiceURI((prev) => prev || activeEn.voiceURI);
     }
 
     const activeTw = findTaiwanChineseVoice();
     if (activeTw) {
       setActiveTaiwanVoiceName(activeTw.name);
-      if (!selectedTaiwanVoiceURI) {
-        setSelectedTaiwanVoiceURI(activeTw.voiceURI);
-      }
+      setSelectedTaiwanVoiceURI((prev) => prev || activeTw.voiceURI);
     }
+    setDiagnostics(getAudioEngineDiagnostics());
+  };
+
+  const handleToggleReducedMotionMode = () => {
+    playClickSound();
+    const next = !isReducedMotionMode;
+    setIsReducedMotionMode(next);
+    setStoredReducedMotion(next);
+  };
+
+  const handleToggleStudyTextScale = () => {
+    playClickSound();
+    const next: StudyTextScale = studyTextScale === 'standard' ? 'large' : 'standard';
+    setStudyTextScale(next);
+    applyStudyTextScaleToDocument(next);
+  };
+
+  const handleToggleViewportFitMode = () => {
+    playClickSound();
+    const next = !viewportFitMode;
+    setViewportFitMode(next);
+    applyViewportFitMode(next);
+  };
+
+  const handleReprobeSystemVoices = async () => {
+    playClickSound();
+    setIsProbingVoices(true);
+    try {
+      await probeSystemVoicesAsync();
+      refreshVoicesOnly();
+      setVoiceProbeCompleted(true);
+    } finally {
+      setIsProbingVoices(false);
+    }
+  };
+
+  const refreshState = () => {
+    unlockAudioContext();
+    refreshVoicesOnly();
 
     setAccentModeState(getPreferredAccentMode());
     const curPitch = getPreferredSpeechPitch();
@@ -520,9 +575,9 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     setAmbientVolume(getAmbientSoundVolume());
     setFontSizeLevel(getStoredFontSize());
     setContrastMode(getStoredContrastMode());
-
-    const diag = getAudioEngineDiagnostics();
-    setDiagnostics(diag);
+    setIsReducedMotionMode(getStoredReducedMotion());
+    setStudyTextScale(getStoredStudyTextScale());
+    setViewportFitMode(getStoredViewportFitMode());
   };
 
   const handleAccentChange = (mode: AccentMode) => {
@@ -631,20 +686,41 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
       return;
     }
     refreshState();
-    const timer1 = setTimeout(refreshState, 200);
-    const timer2 = setTimeout(refreshState, 600);
+    let cancelled = false;
+    const initialEn = getEnglishVoices();
+    if (initialEn.length === 0) {
+      setIsProbingVoices(true);
+      probeSystemVoicesAsync().then(() => {
+        if (cancelled) return;
+        refreshVoicesOnly();
+        setIsProbingVoices(false);
+        setVoiceProbeCompleted(true);
+      });
+    } else {
+      setVoiceProbeCompleted(true);
+    }
+
+    const handleVoiceChangedEvent = () => {
+      if (!cancelled) refreshVoicesOnly();
+    };
+    const handleMotionPrefEvent = () => {
+      if (!cancelled) setIsReducedMotionMode(getStoredReducedMotion());
+    };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
       }
     };
+    window.addEventListener('fse-voice-changed', handleVoiceChangedEvent);
+    window.addEventListener(MOTION_PREF_CHANGED_EVENT, handleMotionPrefEvent);
     window.addEventListener('keydown', handleEsc);
     return () => {
+      cancelled = true;
       stopActiveCalibration();
+      window.removeEventListener('fse-voice-changed', handleVoiceChangedEvent);
+      window.removeEventListener(MOTION_PREF_CHANGED_EVENT, handleMotionPrefEvent);
       window.removeEventListener('keydown', handleEsc);
-      clearTimeout(timer1);
-      clearTimeout(timer2);
       if (ambientTimerRef.current) {
         clearTimeout(ambientTimerRef.current);
         ambientTimerRef.current = null;
@@ -1087,19 +1163,23 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   const customPhoneticAnalysis = analyzePhoneticTransformations(customTestInput);
   const currentEqualizerData = EQUALIZER_PROFILES.find(p => p.id === equalizerProfile) || EQUALIZER_PROFILES[0];
 
-  return (
+  const voiceAvail = getVoiceAvailabilityStatus();
+  const modalNode = (
     <AnimatePresence>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="語音發音與音訊深度調校中心"
-        onClick={onClose}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto"
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 15 }}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 4 }}
+          transition={{ duration: 0.14 }}
           onClick={(e) => e.stopPropagation()}
           className="bg-slate-900 border border-slate-700 w-full max-w-3xl rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden text-slate-100 flex flex-col max-h-[94dvh] sm:max-h-[92vh] relative"
         >
@@ -1205,27 +1285,100 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
               </motion.div>
             )}
 
-            {/* Quick Engine Status Bar */}
-            <div className="bg-slate-950/80 p-3 sm:p-3.5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 flex-wrap">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>音訊架構：{diagnostics?.isWebSpeechSupported ? 'Cloud HD + Web Speech 雙引擎' : '雲端高音質串流引擎'}</span>
-                  <span className="text-[10px] text-amber-300 font-mono font-bold">
-                    [口音：{ACCENT_OPTIONS.find(o => o.id === accentMode)?.name || '台灣晶圓廠在地口音'}]
-                  </span>
+            {/* Quick Engine Status Bar + Reduced Motion Switch + Missing Voice Troubleshooting */}
+            <div className="space-y-2.5">
+              <div className="bg-slate-950/85 p-3 sm:p-3.5 rounded-2xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 flex-wrap">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>音訊架構：{diagnostics?.isWebSpeechSupported ? 'Cloud HD + Web Speech 雙引擎' : '雲端高音質串流引擎'}</span>
+                    <span className="text-[10px] text-amber-300 font-mono font-bold">
+                      [口音：{ACCENT_OPTIONS.find(o => o.id === accentMode)?.name || '台灣晶圓廠在地口音'}]
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono break-words leading-relaxed">
+                    英語聲線：{activeVoiceName || (isProbingVoices ? '非同步載入系統聲線中…' : '未偵測到本機美語聲線（使用雲端備援）')} ｜ 國語聲線：{activeTaiwanVoiceName || '系統預設繁中'}
+                  </div>
                 </div>
-                <div className="text-[11px] text-slate-400 font-mono break-words leading-relaxed">
-                  英語聲線：{activeVoiceName || '系統預設美語'} ｜ 國語聲線：{activeTaiwanVoiceName || '系統預設繁中'}
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={studyTextScale === 'large'}
+                    onClick={handleToggleStudyTextScale}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                      studyTextScale === 'large'
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }`}
+                    title="僅放大英文主句、音標與中文譯義，不撐爆按鈕與版面"
+                  >
+                    <span>學習字級：{studyTextScale === 'large' ? '放大護眼' : '標準'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={viewportFitMode}
+                    onClick={handleToggleViewportFitMode}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                      viewportFitMode
+                        ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60 font-black'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }`}
+                    title="桌面端是否貼齊一屏視窗高度並啟用內部捲動"
+                  >
+                    <span>版面：{viewportFitMode ? '緊湊一屏' : '舒適捲動'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={isReducedMotionMode}
+                    onClick={handleToggleReducedMotionMode}
+                    className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                      isReducedMotionMode
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }`}
+                    title={systemPrefersReducedMotion ? '系統已啟用動態減弱 (prefers-reduced-motion)' : '停用介面轉場動畫以獲得極速體驗'}
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>極速無動畫：{isReducedMotionMode ? '開啟' : '關閉'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetEngine}
+                    className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{resetSuccess ? '重置完成' : '重置語音引擎'}</span>
+                  </button>
                 </div>
               </div>
-              <button
-                onClick={handleResetEngine}
-                className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-300 border border-indigo-500/40 text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-sm active:scale-95"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{resetSuccess ? '重置完成' : '一鍵重置語音引擎'}</span>
-              </button>
+
+              {/* 系統無語音包排查提示 (僅於確認 0 個本機英文聲線時顯示) */}
+              {voiceProbeCompleted && !isProbingVoices && englishVoices.length === 0 && (
+                <div className="p-3.5 rounded-2xl bg-amber-950/35 border border-amber-500/45 text-amber-100 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs font-black text-amber-300">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>未偵測到系統本機英文語音包（目前共 {voiceAvail.totalVoices} 組聲線）</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleReprobeSystemVoices}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>重新偵測系統語音</span>
+                    </button>
+                  </div>
+                  <ul className="text-[11px] text-amber-100/90 space-y-1 list-disc pl-4 leading-relaxed">
+                    <li>建議改用 <strong>Chrome</strong> 或 <strong>Microsoft Edge</strong> 瀏覽器，可自動取得高品質 <code className="font-mono text-amber-300">en-US</code> 自然人聲。</li>
+                    <li>Windows 請至「設定 → 時間與語言 → 語音」安裝 <strong>英語（美國）</strong> 語音套件；macOS 請至「系統設定 → 輔助使用 → 語音內容」下載美式英語聲線。</li>
+                    <li>若處於無塵室或受限裝置，系統已自動啟用雲端/備援發音通道，仍可點擊發音測試。</li>
+                  </ul>
+                </div>
+              )}
             </div>
 
             {/* Tab 0: 🇹🇼 Taiwan Accent Studio */}
@@ -2398,7 +2551,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
                             className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-amber-400/20 text-amber-300 border border-amber-400/30 flex items-center gap-1"
                           >
                             <span className="font-bold">{t.term}</span>
-                            <span className="text-slate-400">➔</span>
+                            <span className="text-slate-400">→</span>
                             <span className="text-emerald-300">{t.phonetic}</span>
                           </span>
                         ))}
@@ -2707,4 +2860,6 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
       </div>
     </AnimatePresence>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

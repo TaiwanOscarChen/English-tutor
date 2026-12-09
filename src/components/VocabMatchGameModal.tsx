@@ -293,7 +293,7 @@ export const VocabMatchGameModal: React.FC<VocabMatchGameModalProps> = ({
               </div>
               <div>
                 <h3 className="text-base sm:text-lg font-black text-slate-100 flex items-center gap-2 flex-wrap">
-                  <span>單字 ✕ 中文反射配對挑戰</span>
+                  <span>單字 · 中文反射配對挑戰</span>
                   <span className="text-xs text-cyan-300 font-mono font-bold">
                     · FSE Memory Match
                   </span>

@@ -49,7 +49,7 @@ export const InteractiveGuideModal: React.FC<InteractiveGuideModalProps> = ({ is
               </div>
               <div>
                 <h3 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
-                  國小語序拆解 ✕ 無塵室口訣通關指南
+                  國小語序拆解 · 無塵室口訣通關指南
                 </h3>
                 <p className="text-[11px] text-slate-400 font-medium">
                   零基礎 FSE 專用！3 分鐘掌握無塵室溝通核心法則
@@ -151,7 +151,7 @@ export const InteractiveGuideModal: React.FC<InteractiveGuideModalProps> = ({ is
 
                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1">
                   <div className="font-bold text-cyan-400">範例：I test the sensor.</div>
-                  <div className="text-slate-300 font-mono text-[11px]">I (我) ➔ test (測試) ➔ the (那一個) ➔ sensor (感應器)</div>
+                  <div className="text-slate-300 font-mono text-[11px]">I (我) → test (測試) → the (那一個) → sensor (感應器)</div>
                 </div>
               </div>
             )}

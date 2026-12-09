@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { FAB_VOCAB } from '../data/fabVocab';
 import { VocabItem, UserDiagnostics } from '../types';
 import { Search, Volume2, Zap, Timer, CheckCircle2, XCircle, Trophy, RefreshCw, X, ShieldAlert, Gamepad2, FileText, StickyNote, Copy, Check, Layers, Cpu, Activity, Wrench, Upload, FolderOpen, ChevronDown, SlidersHorizontal, Square } from 'lucide-react';
@@ -12,6 +13,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { VocabNoteModal } from './VocabNoteModal';
 import { VocabMatchGameModal } from './VocabMatchGameModal';
 import { VocabFlashcardModal } from './VocabFlashcardModal';
+import { LaserMatchGame } from './LaserMatchGame';
 import { InteractiveSentenceViewer } from './InteractiveSentenceViewer';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 
@@ -76,6 +78,8 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
   const phonicsTimerRef = useRef<number | null>(null);
   const challengeTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const studyToolsRef = useRef<HTMLDivElement | null>(null);
+  const laserBackdropDownRef = useRef<boolean>(false);
 
   const stopPhonicsSequence = () => {
     phonicsSessionRef.current += 1;
@@ -143,6 +147,37 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
   // Mini Game State
   const [isMatchGameOpen, setIsMatchGameOpen] = useState<boolean>(false);
   const [isFlashcardOpen, setIsFlashcardOpen] = useState<boolean>(false);
+  const [isLaserMatchOpen, setIsLaserMatchOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!showStudyTools) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (studyToolsRef.current && !studyToolsRef.current.contains(e.target as Node)) {
+        setShowStudyTools(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowStudyTools(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [showStudyTools]);
+
+  useEffect(() => {
+    if (!isLaserMatchOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        cancelSpeech();
+        setIsLaserMatchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isLaserMatchOpen]);
 
   // Single-player Flash Challenge state
   const [isChallengeActive, setIsChallengeActive] = useState<boolean>(false);
@@ -279,7 +314,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
       } else if (randType === 1) {
         typeName = 'phoneticToWord';
         prompt = `KK ${itemKK} ｜ ${item.taiwanPhonetic}`;
-        subPrompt = `口訣：${item.memoryTrick} ➔ 請選出對應英文單字：`;
+        subPrompt = `口訣：${item.memoryTrick} → 請選出對應英文單字：`;
         correctAnswer = cleanWord;
         wrongPool = allVocabList
           .filter((v) => v.id !== item.id)
@@ -465,8 +500,8 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
 
   return (
     <div className="space-y-2.5 max-w-6xl mx-auto animate-fade-in w-full min-w-0 relative">
-      {/* Top Search & Collapsible Study Tools Console */}
-      <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-3 sm:p-3.5 space-y-2.5 backdrop-blur-md shadow-xl">
+      {/* Top Search & Study Tools Console */}
+      <div className="relative z-30 bg-slate-900/95 border border-slate-800 rounded-2xl p-3 sm:p-3.5 space-y-2.5 backdrop-blur-md shadow-xl">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
           {/* Search Box */}
           <div className="relative flex-1">
@@ -489,84 +524,113 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              playClickSound();
-              setShowStudyTools((prev) => !prev);
-            }}
-            className={`px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
-              showStudyTools
-                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
-                : 'bg-slate-950 text-slate-200 hover:text-white border-slate-800 hover:border-slate-700'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
-            <span>練習工具 {showStudyTools ? '▴' : '▾'}</span>
-          </button>
-        </div>
-
-        {/* Collapsible Quick Study Aids Drawer with Smooth Height Dynamics */}
-        <AnimatePresence initial={false}>
-          {showStudyTools && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="overflow-hidden"
+          <div ref={studyToolsRef} className="relative z-50 shrink-0">
+            <button
+              type="button"
+              aria-expanded={showStudyTools}
+              onClick={() => {
+                playClickSound();
+                setShowStudyTools((prev) => !prev);
+              }}
+              className={`w-full sm:w-auto px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border whitespace-nowrap shrink-0 ${
+                showStudyTools
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/50'
+                  : 'bg-slate-950 text-slate-200 hover:text-white border-slate-800 hover:border-slate-700'
+              }`}
             >
-              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-400" />
+              <span>練習工具 {showStudyTools ? '▴' : '▾'}</span>
+            </button>
+
+            {showStudyTools && (
+              <div
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute right-0 top-full mt-1.5 z-50 w-full sm:w-64 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-1.5 space-y-1 isolate"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setShowStudyTools(false);
+                    setIsLaserMatchOpen(true);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors whitespace-nowrap"
+                >
+                  <span className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>⚡ 閃電連線（Laser Match）</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setShowStudyTools(false);
+                    setIsFlashcardOpen(true);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg hover:bg-slate-800 text-indigo-300 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors whitespace-nowrap"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileText className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    <span>翻卡記憶</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">3D</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setShowStudyTools(false);
+                    setIsMatchGameOpen(true);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg hover:bg-slate-800 text-emerald-300 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors whitespace-nowrap"
+                >
+                  <span className="flex items-center gap-2">
+                    <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>配對遊戲</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">連連看</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStudyTools(false);
+                    handleStartChallenge();
+                  }}
+                  className="w-full px-3 py-2 rounded-lg hover:bg-slate-800 text-amber-200 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors whitespace-nowrap"
+                >
+                  <span className="flex items-center gap-2">
+                    <Timer className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>快閃測驗</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">限時</span>
+                </button>
+
                 {onOpenMediaImportModal && (
                   <button
                     type="button"
                     onClick={() => {
                       playClickSound();
+                      setShowStudyTools(false);
                       onOpenMediaImportModal();
                     }}
-                    className="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border border-cyan-500/40 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className="w-full px-3 py-2 rounded-lg hover:bg-slate-800 text-cyan-300 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left transition-colors border-t border-slate-800 mt-1 pt-2 whitespace-nowrap"
                   >
-                    <Upload className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>導入單字</span>
+                    <span className="flex items-center gap-2">
+                      <Upload className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span>導入單字</span>
+                    </span>
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    setIsFlashcardOpen(true);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <FileText className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>翻卡記憶</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    setIsMatchGameOpen(true);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <Gamepad2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>配對遊戲</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleStartChallenge}
-                  className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-mono font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                >
-                  <Zap className="w-3.5 h-3.5 text-amber-400" />
-                  <span>快閃測驗</span>
-                </button>
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            )}
+          </div>
+        </div>
 
         {/* Category Pills Filter */}
         <div className="flex items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">
@@ -1393,6 +1457,55 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
         speechSpeed={speechSpeed}
         userNotes={userNotes}
       />
+
+      {/* Laser Match Modal (⚡ 閃電連線) */}
+      {isLaserMatchOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-3 sm:p-4"
+          onMouseDown={(e) => {
+            laserBackdropDownRef.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (laserBackdropDownRef.current && e.target === e.currentTarget) {
+              cancelSpeech();
+              setIsLaserMatchOpen(false);
+            }
+            laserBackdropDownRef.current = false;
+          }}
+        >
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl bg-slate-950 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+          >
+            <div className="px-4 py-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-amber-400" />
+                <h3 className="text-sm font-black text-slate-100">⚡ 閃電連線（Laser Match）</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelSpeech();
+                  setIsLaserMatchOpen(false);
+                }}
+                aria-label="關閉閃電連線"
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 sm:p-4 overflow-y-auto">
+              <LaserMatchGame
+                vocabList={filteredVocab.length >= 4 ? filteredVocab : allVocabList}
+                speechSpeed={speechSpeed}
+              />
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
     </div>
   );

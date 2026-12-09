@@ -1,7 +1,7 @@
 {
   "version": 2,
   "createdAt": "2026-11-14T03:18:41.449Z",
-  "lastFlushedAt": "2026-12-04T17:31:14.393Z",
+  "lastFlushedAt": "2026-12-09T16:46:36.756Z",
   "userProfiles": {
     "fse_engineer_local": {
       "userId": "fse_engineer_local",
@@ -9,7 +9,10 @@
       "visitedLessonIds": [
         "aoi-hw-lesson-1",
         "imported-lesson-1794625438474-0",
-        "aoi-hw-lesson-2"
+        "aoi-hw-lesson-2",
+        "imported-lesson-1796487805867-0",
+        "imported-lesson-1796487815788-0",
+        "imported-lesson-1796487815789-1"
       ],
       "readArticleIds": [
         "art-1",
@@ -2881,6 +2884,492 @@
           "exampleTranslation": "確認循環週期時間。",
           "exampleSentenceZh": "確認循環週期時間。",
           "memoryTrick": "Section(站別區域) + Cycle(循環週期)＝機台資訊列必看的兩大指標！"
+        },
+        {
+          "id": "imported-vocab-1796487805860-0-sensor",
+          "word": "sensor",
+          "partOfSpeech": "n.",
+          "translation": "感測器",
+          "ipa": "/ˈsen.sər/",
+          "kkPhonetic": "[ˋsɛnsɚ]",
+          "syllables": "sen·sor",
+          "singleSounds": [
+            {
+              "sound": "sen",
+              "kk": "[sen]",
+              "zhuyin": "ㄙㄣ",
+              "homophone": "森"
+            },
+            {
+              "sound": "sor",
+              "kk": "[sɚ]",
+              "zhuyin": "ㄙㄜˋ",
+              "homophone": "瑟"
+            }
+          ],
+          "taiwanPhonetic": "【 森-瑟 】",
+          "zhuyinPhonetic": "【 ㄕㄢ ㄙㄜˋ 】",
+          "mandarinPhonetic": "【 森-瑟 】",
+          "memoryTrick": "森林裡的瑟縮感測器，用來感應機台跳動。",
+          "exampleSentence": "Check the jump sensor.",
+          "exampleTranslation": "檢查跳動感測器。",
+          "exampleSentenceZh": "檢查跳動感測器。",
+          "cleanroomContext": "光纖感應器、晶圓在席檢知。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487805862-1-board",
+          "word": "board",
+          "partOfSpeech": "n.",
+          "translation": "板子",
+          "ipa": "/bɔːrd/",
+          "kkPhonetic": "[bord]",
+          "syllables": "board",
+          "singleSounds": [
+            {
+              "sound": "board",
+              "kk": "[bord]",
+              "zhuyin": "ㄅㄛㄉㄜ˙",
+              "homophone": "波德"
+            }
+          ],
+          "taiwanPhonetic": "【 波德 】",
+          "zhuyinPhonetic": "【 ㄅㄛˊ ㄉㄜ˙ 】",
+          "mandarinPhonetic": "【 波德 】",
+          "memoryTrick": "波德就像一塊平整的治具板。",
+          "exampleSentence": "Place the JIG board.",
+          "exampleTranslation": "放置治具板。",
+          "exampleSentenceZh": "放置治具板。",
+          "cleanroomContext": "從個人導入資料擷取的高頻實戰單字。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487805862-2-tune",
+          "word": "tune",
+          "partOfSpeech": "v.",
+          "translation": "調整",
+          "ipa": "/tuːn/",
+          "kkPhonetic": "[tun]",
+          "syllables": "tune",
+          "singleSounds": [
+            {
+              "sound": "tune",
+              "kk": "[tun]",
+              "zhuyin": "ㄊㄨˇ ㄣ",
+              "homophone": "吐恩"
+            }
+          ],
+          "taiwanPhonetic": "【 吐恩 】",
+          "zhuyinPhonetic": "【 ㄊㄨˊ ㄣ 】",
+          "mandarinPhonetic": "【 吐恩 】",
+          "memoryTrick": "吐恩調音，就像微調光學檢測的亮度。",
+          "exampleSentence": "We tune the light.",
+          "exampleTranslation": "我們調整光源。",
+          "exampleSentenceZh": "我們調整光源。",
+          "cleanroomContext": "從個人導入資料擷取的高頻實戰單字。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487805866-6-scan",
+          "word": "scan",
+          "partOfSpeech": "v.",
+          "translation": "掃描",
+          "ipa": "/skæn/",
+          "kkPhonetic": "[skæn]",
+          "syllables": "scan",
+          "singleSounds": [
+            {
+              "sound": "scan",
+              "kk": "[skæn]",
+              "zhuyin": "ㄙㄎㄢˇ",
+              "homophone": "斯坎"
+            }
+          ],
+          "taiwanPhonetic": "【 斯坎 】",
+          "zhuyinPhonetic": "【 ㄙ ㄍㄢ 】",
+          "mandarinPhonetic": "【 斯坎 】",
+          "memoryTrick": "斯坎一聲，快速掃描條碼。",
+          "exampleSentence": "Scan the 2D code.",
+          "exampleTranslation": "掃描二維碼。",
+          "exampleSentenceZh": "掃描二維碼。",
+          "cleanroomContext": "從個人導入資料擷取的高頻實戰單字。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487805866-7-underfill",
+          "word": "underfill",
+          "partOfSpeech": "n.",
+          "translation": "底部填充膠",
+          "ipa": "/ˈʌn.dər.fɪl/",
+          "kkPhonetic": "[ˋʌndɚ͵fɪl]",
+          "syllables": "un·der·fill",
+          "singleSounds": [
+            {
+              "sound": "un",
+              "kk": "[un]",
+              "zhuyin": "ㄢ",
+              "homophone": "安"
+            },
+            {
+              "sound": "der",
+              "kk": "[dɚ]",
+              "zhuyin": "ㄉㄜ˙",
+              "homophone": "德"
+            },
+            {
+              "sound": "fill",
+              "kk": "[fɪl]",
+              "zhuyin": "ㄈㄟㄦˇ",
+              "homophone": "菲爾"
+            }
+          ],
+          "taiwanPhonetic": "【 安-德-菲爾 】",
+          "zhuyinPhonetic": "【 ㄤ ㄉㄜ˙ ㄈㄟˋ ㄡ 】",
+          "mandarinPhonetic": "【 安-德-菲爾 】",
+          "memoryTrick": "在底下填滿膠水，保護凸塊。",
+          "exampleSentence": "Check the underfill.",
+          "exampleTranslation": "檢查底部填充膠。",
+          "exampleSentenceZh": "檢查底部填充膠。",
+          "cleanroomContext": "點塗在覆晶晶粒底部的保護環氧樹脂底膠，AOI 檢查溢膠寬度與氣泡。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487805867-8-inspect",
+          "word": "inspect",
+          "partOfSpeech": "v.",
+          "translation": "檢查",
+          "ipa": "/in.spect/",
+          "kkPhonetic": "[ɪnˋspɛkt]",
+          "syllables": "in·spect",
+          "singleSounds": [
+            {
+              "sound": "in",
+              "kk": "[ɪn]",
+              "zhuyin": "ㄧㄣ",
+              "homophone": "因"
+            },
+            {
+              "sound": "spect",
+              "kk": "[ˈspekt]",
+              "zhuyin": "ㄙㄆㄟˋ ㄎㄜˋ ㄊㄜˋ",
+              "homophone": "斯佩克特"
+            }
+          ],
+          "taiwanPhonetic": "【 因-斯佩克特 】",
+          "zhuyinPhonetic": "【 ㄧㄣ ㄙ ㄆㄟˋ ㄎㄜˋ ㄊㄜˋ 】",
+          "mandarinPhonetic": "【 因-斯佩克特 】",
+          "memoryTrick": "往裡面看清楚，仔細檢查。",
+          "exampleSentence": "Inspect the Cu pad.",
+          "exampleTranslation": "檢查銅焊墊。",
+          "exampleSentenceZh": "檢查銅焊墊。",
+          "cleanroomContext": "使用強光手電筒檢查密封圈是否有刮傷或顆粒污染。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487805867-9-pad",
+          "word": "pad",
+          "partOfSpeech": "n.",
+          "translation": "焊墊",
+          "ipa": "/pad/",
+          "kkPhonetic": "[pæd]",
+          "syllables": "pad",
+          "singleSounds": [
+            {
+              "sound": "pad",
+              "kk": "[pæd]",
+              "zhuyin": "ㄆㄞˋ ㄉㄜ˙",
+              "homophone": "派德"
+            }
+          ],
+          "taiwanPhonetic": "【 派德 】",
+          "zhuyinPhonetic": "【 ㄆㄞˋ ㄉㄜ˙ 】",
+          "mandarinPhonetic": "【 派德 】",
+          "memoryTrick": "派德就像一塊小小的軟墊或焊墊。",
+          "exampleSentence": "Inspect the Cu pad.",
+          "exampleTranslation": "檢查銅焊墊。",
+          "exampleSentenceZh": "檢查銅焊墊。",
+          "cleanroomContext": "CMP 機台研磨基盤 耗材表面，搭配 Conditioner 修整。",
+          "category": "imported",
+          "sourceFileName": "Optical_Inspection_20_Vocab.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815786-0-purge",
+          "word": "purge",
+          "partOfSpeech": "v.",
+          "translation": "吹掃、淨化",
+          "ipa": "/pɝːdʒ/",
+          "kkPhonetic": "[pɝdʒ]",
+          "syllables": "purge",
+          "singleSounds": [
+            {
+              "sound": "purge",
+              "kk": "[pɝdʒ]",
+              "zhuyin": "ㄆㄛˋ ㄐㄩ",
+              "homophone": "珀居"
+            }
+          ],
+          "taiwanPhonetic": "【 珀居 】",
+          "zhuyinPhonetic": "【 ㄆㄛˋ ㄐㄩ 】",
+          "mandarinPhonetic": "【 珀居 】",
+          "memoryTrick": "珀居，用高純度氣體把腔體內的殘留物吹走淨化。",
+          "exampleSentence": "Purge the chamber.",
+          "exampleTranslation": "吹掃腔體。",
+          "exampleSentenceZh": "吹掃腔體。",
+          "cleanroomContext": "保養或維修前使用高純度氮氣 吹除殘留毒氣或腐蝕性氣體。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815786-1-chamber",
+          "word": "chamber",
+          "partOfSpeech": "n.",
+          "translation": "腔體、反應室",
+          "ipa": "/ˈtʃeɪm.bər/",
+          "kkPhonetic": "[ˋtʃembɚ]",
+          "syllables": "cham·ber",
+          "singleSounds": [
+            {
+              "sound": "cham",
+              "kk": "[tʃam]",
+              "zhuyin": "ㄑㄧㄢ",
+              "homophone": "千"
+            },
+            {
+              "sound": "ber",
+              "kk": "[bɚ]",
+              "zhuyin": "ㄅㄛˊ",
+              "homophone": "伯"
+            }
+          ],
+          "taiwanPhonetic": "【 千-伯 】",
+          "zhuyinPhonetic": "【 ㄑㄧㄝ ㄇㄨˇ ㄅㄛˊ 】",
+          "mandarinPhonetic": "【 千-伯 】",
+          "memoryTrick": "千-伯，進行製程反應的密閉空間就像千百個小房間。",
+          "exampleSentence": "Clean the chamber.",
+          "exampleTranslation": "清潔腔體。",
+          "exampleSentenceZh": "清潔腔體。",
+          "cleanroomContext": "晶圓進行蝕刻、沉積或離子植入的密封製程空間。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815786-2-replace",
+          "word": "replace",
+          "partOfSpeech": "v.",
+          "translation": "更換、替換",
+          "ipa": "/re.place/",
+          "kkPhonetic": "[rɪˋples]",
+          "syllables": "re·place",
+          "singleSounds": [
+            {
+              "sound": "re",
+              "kk": "[re]",
+              "zhuyin": "ㄖㄨㄟˋ",
+              "homophone": "瑞"
+            },
+            {
+              "sound": "place",
+              "kk": "[ples]",
+              "zhuyin": "ㄆㄨˇ ㄌㄟˊ ㄙ",
+              "homophone": "普雷斯"
+            }
+          ],
+          "taiwanPhonetic": "【 瑞-普雷斯 】",
+          "zhuyinPhonetic": "【 ㄖㄨㄟˋ ㄆㄨˇ ㄌㄟˊ ㄙ 】",
+          "mandarinPhonetic": "【 瑞-普雷斯 】",
+          "memoryTrick": "瑞-普雷斯，重新放置一個新的零件上去就是更換。",
+          "exampleSentence": "Replace the part.",
+          "exampleTranslation": "更換零件。",
+          "exampleSentenceZh": "更換零件。",
+          "cleanroomContext": "定期保養時更換 O-ring 密封圈、ESC 靜電吸盤或濾心。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815787-3-o-ring",
+          "word": "O-ring",
+          "partOfSpeech": "n.",
+          "translation": "O型環、密封圈",
+          "ipa": "/ˈoʊ.rɪŋ/",
+          "kkPhonetic": "[ˋo͵rɪŋ]",
+          "syllables": "O·ring",
+          "singleSounds": [
+            {
+              "sound": "O",
+              "kk": "[o]",
+              "zhuyin": "ㄡ",
+              "homophone": "歐"
+            },
+            {
+              "sound": "ring",
+              "kk": "[rɪŋ]",
+              "zhuyin": "ㄖㄨㄟˋ ㄧㄥ",
+              "homophone": "瑞英"
+            }
+          ],
+          "taiwanPhonetic": "【 歐-瑞英 】",
+          "zhuyinPhonetic": "【 ㄡ ㄖㄨㄟˋ ㄧㄥ 】",
+          "mandarinPhonetic": "【 歐-瑞英 】",
+          "memoryTrick": "歐-瑞英，形狀像英文字母O的圓環，用來密封腔體。",
+          "exampleSentence": "Replace the O-ring.",
+          "exampleTranslation": "更換O型環。",
+          "exampleSentenceZh": "更換O型環。",
+          "cleanroomContext": "從個人導入資料擷取的高頻實戰單字。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815787-4-clean",
+          "word": "clean",
+          "partOfSpeech": "v.",
+          "translation": "清潔、清理",
+          "ipa": "/clean/",
+          "kkPhonetic": "[klin]",
+          "syllables": "clean",
+          "singleSounds": [
+            {
+              "sound": "clean",
+              "kk": "[klin]",
+              "zhuyin": "ㄎㄜˋ ㄌㄧㄣˊ",
+              "homophone": "克林"
+            }
+          ],
+          "taiwanPhonetic": "【 克林 】",
+          "zhuyinPhonetic": "【 ㄎㄜˋ ㄌㄧˋ ㄣ 】",
+          "mandarinPhonetic": "【 克林 】",
+          "memoryTrick": "克林，把機台表面的灰塵與微粒徹底擦拭乾淨。",
+          "exampleSentence": "Clean the nozzle.",
+          "exampleTranslation": "清潔噴嘴。",
+          "exampleSentenceZh": "清潔噴嘴。",
+          "cleanroomContext": "使用無塵布與 IPA (異丙醇) 擦拭機台腔體內部沉積物。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815787-5-nozzle",
+          "word": "nozzle",
+          "partOfSpeech": "n.",
+          "translation": "噴嘴",
+          "ipa": "/ˈnɑː.zəl/",
+          "kkPhonetic": "[ˋnɑz!]",
+          "syllables": "noz·zle",
+          "singleSounds": [
+            {
+              "sound": "noz",
+              "kk": "[noz]",
+              "zhuyin": "ㄋㄚˋ",
+              "homophone": "那"
+            },
+            {
+              "sound": "zle",
+              "kk": "[zle]",
+              "zhuyin": "ㄗㄨㄛˇ",
+              "homophone": "佐"
+            }
+          ],
+          "taiwanPhonetic": "【 那-佐 】",
+          "zhuyinPhonetic": "【 ㄋㄚˊ ㄗㄡˇ 】",
+          "mandarinPhonetic": "【 那-佐 】",
+          "memoryTrick": "那-佐，氣體或液體噴出的尖端出口。",
+          "exampleSentence": "Check the nozzle.",
+          "exampleTranslation": "檢查噴嘴。",
+          "exampleSentenceZh": "檢查噴嘴。",
+          "cleanroomContext": "從個人導入資料擷取的高頻實戰單字。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815788-6-reset",
+          "word": "reset",
+          "partOfSpeech": "v.",
+          "translation": "重置、復歸",
+          "ipa": "/re.set/",
+          "kkPhonetic": "[riˋsɛt]",
+          "syllables": "re·set",
+          "singleSounds": [
+            {
+              "sound": "re",
+              "kk": "[re]",
+              "zhuyin": "ㄖㄨㄟˋ",
+              "homophone": "瑞"
+            },
+            {
+              "sound": "set",
+              "kk": "[sɛt]",
+              "zhuyin": "ㄙㄞˋ ㄊㄜˋ",
+              "homophone": "賽特"
+            }
+          ],
+          "taiwanPhonetic": "【 瑞-賽特 】",
+          "zhuyinPhonetic": "【 ㄖㄨㄟˋ ㄙㄞˋ ㄊㄜˋ 】",
+          "mandarinPhonetic": "【 瑞-賽特 】",
+          "memoryTrick": "瑞-賽特，重新設定機台狀態讓警報解除。",
+          "exampleSentence": "Reset the system.",
+          "exampleTranslation": "重置系統。",
+          "exampleSentenceZh": "重置系統。",
+          "cleanroomContext": "排除警報後於 HMI 人機介面上按下 Alarm Reset 鍵。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
+        },
+        {
+          "id": "imported-vocab-1796487815788-7-interlock",
+          "word": "interlock",
+          "partOfSpeech": "n.",
+          "translation": "安全連鎖、互鎖",
+          "ipa": "/in.ter.lock/",
+          "kkPhonetic": "[ˋɪntɚ͵lɑk]",
+          "syllables": "in·ter·lock",
+          "singleSounds": [
+            {
+              "sound": "in",
+              "kk": "[ɪn]",
+              "zhuyin": "ㄧㄣ",
+              "homophone": "因"
+            },
+            {
+              "sound": "ter",
+              "kk": "[tɚ]",
+              "zhuyin": "ㄊㄜˋ",
+              "homophone": "特"
+            },
+            {
+              "sound": "lock",
+              "kk": "[lɑk]",
+              "zhuyin": "ㄌㄚㄎㄜˋ",
+              "homophone": "拉克"
+            }
+          ],
+          "taiwanPhonetic": "【 因-特-拉克 】",
+          "zhuyinPhonetic": "【 ㄧㄣ ㄊㄜˋ ㄌㄜˋ ㄎㄜˋ 】",
+          "mandarinPhonetic": "【 因-特-拉克 】",
+          "memoryTrick": "因-特-拉克，內部互相鎖定的安全保護機制，異常時會自動停機。",
+          "exampleSentence": "Reset the interlock.",
+          "exampleTranslation": "重置安全連鎖。",
+          "exampleSentenceZh": "重置安全連鎖。",
+          "cleanroomContext": "當機門開啟或氣體外洩時，硬體自動切斷高壓電源與雷射。",
+          "category": "imported",
+          "sourceFileName": "Chamber_PM_SOP_Checklist.txt",
+          "isImported": true
         }
       ],
       "importedLessons": [
@@ -2890,13 +3379,13 @@
           "english_sentence": "Check the jump sensor.",
           "chinese_translation": "檢查跳晶感測器。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
             "bridge": "the (這顆)",
-            "object": "jump sensor (跳晶感測器)."
+            "object": "jump sensor (跳晶感測器)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 醬普 ｜ 森瑟 】",
-          "memory_trick": "4字極簡句：Check(檢查) + the + jump sensor(跳晶感測器)！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 醬普 ｜ 森瑟 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「jump sensor」，諧音連讀 【 柴克 ｜ 得 ｜ 醬普 ｜ 森瑟 】！",
           "additional_context": "極簡 4 字句：Check + the + jump sensor",
           "category": "custom-imported"
         },
@@ -2906,13 +3395,13 @@
           "english_sentence": "Place the JIG board.",
           "chinese_translation": "放置 JIG 定位治具板。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "place (放置)",
             "bridge": "the (這塊)",
-            "object": "JIG board (JIG定位治具板)."
+            "object": "JIG board (JIG定位治具板)"
           },
-          "phonetic_taiwan": "【 普雷斯 ｜ 惹 ｜ 吉格 ｜ 博德 】",
-          "memory_trick": "4字極簡句：Place(放置) + the + JIG board(定位治具板)！",
+          "phonetic_taiwan": "【 普雷斯 ｜ 得 ｜ 吉格 ｜ 博德 】",
+          "memory_trick": "祈使句口訣：直接做動作「place」 → 橋樑「the」 → 目標「JIG board」，諧音連讀 【 普雷斯 ｜ 得 ｜ 吉格 ｜ 博德 】！",
           "additional_context": "極簡 4 字句：Place + the + JIG board",
           "category": "custom-imported"
         },
@@ -2925,9 +3414,9 @@
             "subject": "We (我們)",
             "action": "tune (調整)",
             "bridge": "the (這組)",
-            "object": "light (光源)."
+            "object": "light (光源)"
           },
-          "phonetic_taiwan": "【 威 ｜ 圖恩 ｜ 惹 ｜ 賴特 】",
+          "phonetic_taiwan": "【 微 ｜ 圖恩 ｜ 得 ｜ 賴特 】",
           "memory_trick": "4字極簡句：We(我們) + tune(調整) + the light(光源)，對應 Tuning Light！",
           "additional_context": "極簡 4 字句：We + tune + the light",
           "category": "custom-imported"
@@ -2938,13 +3427,13 @@
           "english_sentence": "Run inspection teach.",
           "chinese_translation": "執行檢測教導。",
           "components": {
-            "subject": "We (我們)",
-            "action": "run (執行)",
-            "bridge": "the (這項)",
-            "object": "inspection teach (檢測教導)."
+            "subject": "",
+            "action": "Run (運轉)",
+            "bridge": "",
+            "object": "inspection teach (工程術語教導點位)"
           },
-          "phonetic_taiwan": "【 潤 ｜ 因斯佩克宣 ｜ 替取 】",
-          "memory_trick": "3字極簡句：Run(執行) + inspection teach(檢測教導)！",
+          "phonetic_taiwan": "【 潤 ｜ 因斯佩克遜 ｜ 梯奇 】",
+          "memory_trick": "祈使句口訣：直接做動作「Run」 → 目標「inspection teach」，諧音連讀 【 潤 ｜ 因斯佩克遜 ｜ 梯奇 】！",
           "additional_context": "極簡 3 字句：Run + inspection teach",
           "category": "custom-imported"
         },
@@ -2957,9 +3446,9 @@
             "subject": "We (我們)",
             "action": "align (定位對準)",
             "bridge": "the (這張)",
-            "object": "layout (模板)."
+            "object": "layout (模板)"
           },
-          "phonetic_taiwan": "【 威 ｜ 額賴恩 ｜ 惹 ｜ 雷奧特 】",
+          "phonetic_taiwan": "【 微 ｜ 額賴恩 ｜ 得 ｜ 雷奧特 】",
           "memory_trick": "4字極簡句：同時學會 Align(定位) 與 Layout(模板)！",
           "additional_context": "極簡 4 字句：We + align + the layout",
           "category": "custom-imported"
@@ -2970,13 +3459,13 @@
           "english_sentence": "Scan the 2D code.",
           "chinese_translation": "掃描二維條碼。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "scan (掃描)",
             "bridge": "the (這個)",
-            "object": "2D code (二維條碼)."
+            "object": "2D code (二維條碼)"
           },
-          "phonetic_taiwan": "【 斯干 ｜ 惹 ｜ 兔迪 ｜ 扣得 】",
-          "memory_trick": "4字極簡句：Scan(掃描) + the + 2D code(二維條碼)！",
+          "phonetic_taiwan": "【 斯干 ｜ 得 ｜ 兔迪 ｜ 扣得 】",
+          "memory_trick": "祈使句口訣：直接做動作「scan」 → 橋樑「the」 → 目標「2D code」，諧音連讀 【 斯干 ｜ 得 ｜ 兔迪 ｜ 扣得 】！",
           "additional_context": "極簡 4 字句：Scan + the + 2D code",
           "category": "custom-imported"
         },
@@ -2986,13 +3475,13 @@
           "english_sentence": "Check the C4 bumps.",
           "chinese_translation": "檢查覆晶錫球。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
             "bridge": "the (這些)",
-            "object": "C4 bumps (覆晶錫球)."
+            "object": "C4 bumps (覆晶錫球)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 西佛 ｜ 棒普斯 】",
-          "memory_trick": "4字極簡句：Check(檢查) + the + C4 bumps(錫球)！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 西佛 ｜ 邦普斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「C4 bumps」，諧音連讀 【 柴克 ｜ 得 ｜ 西佛 ｜ 邦普斯 】！",
           "additional_context": "極簡 4 字句：Check + the + C4 bumps",
           "category": "custom-imported"
         },
@@ -3002,13 +3491,13 @@
           "english_sentence": "Check the couple dies.",
           "chinese_translation": "檢查複數晶粒。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
             "bridge": "the (這組)",
-            "object": "couple dies (複數晶粒)."
+            "object": "couple dies (複數晶粒)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 卡婆 ｜ 戴茲 】",
-          "memory_trick": "4字極簡句：Check(檢查) + the + couple dies(複數晶粒)！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 卡波 ｜ 代斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「couple dies」，諧音連讀 【 柴克 ｜ 得 ｜ 卡波 ｜ 代斯 】！",
           "additional_context": "極簡 4 字句：Check + the + couple dies",
           "category": "custom-imported"
         },
@@ -3018,13 +3507,13 @@
           "english_sentence": "Check the underfill.",
           "chinese_translation": "檢查底膠狀態。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
             "bridge": "the (這層)",
-            "object": "underfill (底膠)."
+            "object": "underfill (底膠)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 安德菲爾 】",
-          "memory_trick": "3字極簡句：Check(檢查) + the + underfill(底膠)！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 安德菲歐 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「underfill」，諧音連讀 【 柴克 ｜ 得 ｜ 安德菲歐 】！",
           "additional_context": "極簡 3 字句：Check + the + underfill",
           "category": "custom-imported"
         },
@@ -3034,13 +3523,13 @@
           "english_sentence": "Inspect the Cu pad.",
           "chinese_translation": "檢測基板銅墊。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "inspect (檢測)",
             "bridge": "the (這塊)",
-            "object": "Cu pad (銅墊)."
+            "object": "Cu pad (銅墊)"
           },
-          "phonetic_taiwan": "【 因斯佩克特 ｜ 惹 ｜ 卡珀 ｜ 派德 】",
-          "memory_trick": "4字極簡句：Inspect(檢測) + the + Cu pad(銅墊)！",
+          "phonetic_taiwan": "【 因斯佩克特 ｜ 得 ｜ 卡珀 ｜ 派德 】",
+          "memory_trick": "祈使句口訣：直接做動作「inspect」 → 橋樑「the」 → 目標「Cu pad」，諧音連讀 【 因斯佩克特 ｜ 得 ｜ 卡珀 ｜ 派德 】！",
           "additional_context": "極簡 4 字句：Inspect + the + Cu pad",
           "category": "custom-imported"
         },
@@ -3050,13 +3539,13 @@
           "english_sentence": "Check the PLC status.",
           "chinese_translation": "檢查控制器狀態。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
             "bridge": "the (這項)",
-            "object": "PLC status (控制器狀態)."
+            "object": "PLC status (控制器狀態)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 批艾歐西 ｜ 斯泰特斯 】",
-          "memory_trick": "4字極簡句：Check + the + PLC status！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 批艾歐西 ｜ 斯塔特斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「PLC status」，諧音連讀 【 柴克 ｜ 得 ｜ 批艾歐西 ｜ 斯塔特斯 】！",
           "additional_context": "極簡 4 字句：Check + the + PLC status",
           "category": "custom-imported"
         },
@@ -3066,13 +3555,13 @@
           "english_sentence": "Test the golden sample.",
           "chinese_translation": "測試黃金樣本。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "test (測試)",
             "bridge": "the (這片)",
-            "object": "golden sample (黃金樣本)."
+            "object": "golden sample (黃金樣本)"
           },
-          "phonetic_taiwan": "【 泰斯特 ｜ 惹 ｜ 勾登 ｜ 散婆 】",
-          "memory_trick": "4字極簡句：Test + the + golden sample！",
+          "phonetic_taiwan": "【 泰斯特 ｜ 得 ｜ 勾登 ｜ 山波 】",
+          "memory_trick": "祈使句口訣：直接做動作「test」 → 橋樑「the」 → 目標「golden sample」，諧音連讀 【 泰斯特 ｜ 得 ｜ 勾登 ｜ 山波 】！",
           "additional_context": "極簡 4 字句：Test + the + golden sample",
           "category": "custom-imported"
         },
@@ -3082,41 +3571,16 @@
           "english_sentence": "Tune the light.",
           "chinese_translation": "調整光源。",
           "components": {
-            "subject": "Tune (👤 調諧)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "light. (📦 關鍵目標)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Tune (調校)",
+            "bridge": "the (這個)",
+            "object": "light (光源)"
           },
-          "phonetic_taiwan": "【 圖恩 ｜ 得 ｜ 勒伊格赫特 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Tune」，接著做動作「the」，鎖定目標「light.」，諧音連讀 【 圖恩 ｜ 得 ｜ 勒伊格赫特 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 圖恩 ｜ 得 ｜ 賴特 】",
+          "memory_trick": "祈使句口訣：直接做動作「Tune」 → 橋樑「the」 → 目標「light」，諧音連讀 【 圖恩 ｜ 得 ｜ 賴特 】！",
           "category": "custom-imported",
           "additional_context": "擷取自「IMG_1663.JPG 等 4 張照片」專屬英文內容。",
-          "practiceQuestions": [
-            {
-              "id": "imp-q-1794625438474-0-1",
-              "question": "【導入句實戰 1/2】在「Tune the light.」中，代表『動作 (V)』的核心單字是？",
-              "options": [
-                "cancel",
-                "forget",
-                "ignore",
-                "the"
-              ],
-              "correctIndex": 3,
-              "explanation": "正確答案為「the」。掌握主角 + 動作即可快速完成無塵室口報。"
-            },
-            {
-              "id": "imp-q-1794625438483-0-2",
-              "question": "【導入句實戰 2/2】若要表達「調整光源。」，正確的英文句型為？",
-              "options": [
-                "Tune the light.",
-                "Nothing is ready for light..",
-                "Wait tomorrow shift check.",
-                "System unknown error now."
-              ],
-              "correctIndex": 0,
-              "explanation": "正確句型為「Tune the light.」（調整光源。）。"
-            }
-          ]
+          "practiceQuestions": []
         },
         {
           "id": "imported-lesson-1794625438484-1",
@@ -3124,41 +3588,16 @@
           "english_sentence": "Stop the load.",
           "chinese_translation": "停止載入。",
           "components": {
-            "subject": "Stop (👤 停止)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "load. (📦 關鍵目標)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Stop (停止)",
+            "bridge": "the (這個)",
+            "object": "load (工程術語)"
           },
-          "phonetic_taiwan": "【 斯塔普 ｜ 得 ｜ 勒歐阿德 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Stop」，接著做動作「the」，鎖定目標「load.」，諧音連讀 【 斯塔普 ｜ 得 ｜ 勒歐阿德 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 斯托普 ｜ 得 ｜ 洛德 】",
+          "memory_trick": "祈使句口訣：直接做動作「Stop」 → 橋樑「the」 → 目標「load」，諧音連讀 【 斯托普 ｜ 得 ｜ 洛德 】！",
           "category": "custom-imported",
           "additional_context": "擷取自「IMG_1663.JPG 等 4 張照片」專屬英文內容。",
-          "practiceQuestions": [
-            {
-              "id": "imp-q-1794625438484-1-1",
-              "question": "【導入句實戰 1/2】在「Stop the load.」中，代表『動作 (V)』的核心單字是？",
-              "options": [
-                "cancel",
-                "forget",
-                "ignore",
-                "the"
-              ],
-              "correctIndex": 3,
-              "explanation": "正確答案為「the」。掌握主角 + 動作即可快速完成無塵室口報。"
-            },
-            {
-              "id": "imp-q-1794625438484-1-2",
-              "question": "【導入句實戰 2/2】若要表達「停止載入。」，正確的英文句型為？",
-              "options": [
-                "Stop the load.",
-                "Nothing is ready for load..",
-                "Wait tomorrow shift check.",
-                "System unknown error now."
-              ],
-              "correctIndex": 0,
-              "explanation": "正確句型為「Stop the load.」（停止載入。）。"
-            }
-          ]
+          "practiceQuestions": []
         },
         {
           "id": "imported-lesson-1794625438484-2",
@@ -3166,41 +3605,16 @@
           "english_sentence": "Run the process.",
           "chinese_translation": "執行製程。",
           "components": {
-            "subject": "Run (👤 運轉)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "process. (📦 製程)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Run (運轉)",
+            "bridge": "the (這個)",
+            "object": "process (製程)"
           },
-          "phonetic_taiwan": "【 潤 ｜ 得 ｜ 普羅塞斯 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Run」，接著做動作「the」，鎖定目標「process.」，諧音連讀 【 潤 ｜ 得 ｜ 普羅塞斯 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 潤 ｜ 得 ｜ 普羅賽斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「Run」 → 橋樑「the」 → 目標「process」，諧音連讀 【 潤 ｜ 得 ｜ 普羅賽斯 】！",
           "category": "custom-imported",
           "additional_context": "擷取自「IMG_1663.JPG 等 4 張照片」專屬英文內容。",
-          "practiceQuestions": [
-            {
-              "id": "imp-q-1794625438484-2-1",
-              "question": "【導入句實戰 1/2】在「Run the process.」中，代表『動作 (V)』的核心單字是？",
-              "options": [
-                "cancel",
-                "forget",
-                "ignore",
-                "the"
-              ],
-              "correctIndex": 3,
-              "explanation": "正確答案為「the」。掌握主角 + 動作即可快速完成無塵室口報。"
-            },
-            {
-              "id": "imp-q-1794625438484-2-2",
-              "question": "【導入句實戰 2/2】若要表達「執行製程。」，正確的英文句型為？",
-              "options": [
-                "Run the process.",
-                "Nothing is ready for process..",
-                "Wait tomorrow shift check.",
-                "System unknown error now."
-              ],
-              "correctIndex": 0,
-              "explanation": "正確句型為「Run the process.」（執行製程。）。"
-            }
-          ]
+          "practiceQuestions": []
         },
         {
           "id": "imported-lesson-1794625438484-3",
@@ -3208,41 +3622,16 @@
           "english_sentence": "Align the die.",
           "chinese_translation": "晶粒對位。",
           "components": {
-            "subject": "Align (👤 對齊)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "die. (📦 晶粒)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Align (對齊)",
+            "bridge": "the (這個)",
+            "object": "die (晶粒)"
           },
-          "phonetic_taiwan": "【 阿賴恩 ｜ 得 ｜ 戴 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Align」，接著做動作「the」，鎖定目標「die.」，諧音連讀 【 阿賴恩 ｜ 得 ｜ 戴 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 額賴恩 ｜ 得 ｜ 代 】",
+          "memory_trick": "祈使句口訣：直接做動作「Align」 → 橋樑「the」 → 目標「die」，諧音連讀 【 額賴恩 ｜ 得 ｜ 代 】！",
           "category": "custom-imported",
           "additional_context": "擷取自「IMG_1663.JPG 等 4 張照片」專屬英文內容。",
-          "practiceQuestions": [
-            {
-              "id": "imp-q-1794625438484-3-1",
-              "question": "【導入句實戰 1/2】在「Align the die.」中，代表『動作 (V)』的核心單字是？",
-              "options": [
-                "cancel",
-                "forget",
-                "ignore",
-                "the"
-              ],
-              "correctIndex": 3,
-              "explanation": "正確答案為「the」。掌握主角 + 動作即可快速完成無塵室口報。"
-            },
-            {
-              "id": "imp-q-1794625438484-3-2",
-              "question": "【導入句實戰 2/2】若要表達「晶粒對位。」，正確的英文句型為？",
-              "options": [
-                "Align the die.",
-                "Nothing is ready for die..",
-                "Wait tomorrow shift check.",
-                "System unknown error now."
-              ],
-              "correctIndex": 0,
-              "explanation": "正確句型為「Align the die.」（晶粒對位。）。"
-            }
-          ]
+          "practiceQuestions": []
         },
         {
           "id": "imported-lesson-1794625438484-4",
@@ -3250,13 +3639,13 @@
           "english_sentence": "Check machine status.",
           "chinese_translation": "檢查機台狀態。",
           "components": {
-            "subject": "Check (👤 確認)",
-            "action": "machine (🏃‍♂️ 機台)",
-            "object": "status. (📦 狀態)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Check (確認)",
+            "bridge": "",
+            "object": "machine status (機台狀態)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 麼許恩 ｜ 斯泰特斯 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Check」，接著做動作「machine」，鎖定目標「status.」，諧音連讀 【 柴克 ｜ 麼許恩 ｜ 斯泰特斯 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 柴克 ｜ 馬興 ｜ 斯塔特斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「Check」 → 目標「machine status」，諧音連讀 【 柴克 ｜ 馬興 ｜ 斯塔特斯 】！",
           "category": "custom-imported",
           "additional_context": "擷取自「IMG_1663.JPG 等 4 張照片」專屬英文內容。",
           "practiceQuestions": [
@@ -3294,10 +3683,10 @@
           "components": {
             "subject": "What (👤 關鍵目標)",
             "action": "is (🏃‍♂️ 是)",
-            "object": "the PLC status? (📦 這狀態)",
-            "bridge": "the (🌉 這)"
+            "bridge": "the (🌉 這)",
+            "object": "PLC status? (📦 這狀態)"
           },
-          "phonetic_taiwan": "【 威赫阿特 ｜ 伊茲 ｜ 得 ｜ 普勒克 ｜ 斯泰特斯 】",
+          "phonetic_taiwan": "【 威赫阿特 ｜ 伊茲 ｜ 得 ｜ 批艾歐西 ｜ 斯塔特斯 】",
           "memory_trick": "無塵室實戰口訣：先抓主角「What」，接著做動作「is」，鎖定目標「the PLC status?」，諧音連讀 【 威赫阿特 ｜ 伊茲 ｜ 得 ｜ 普勒克 ｜ 斯泰特斯 】 一口氣完成交接！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1657.JPG」專屬英文內容。",
@@ -3309,12 +3698,12 @@
           "english_sentence": "There is no wafer present.",
           "chinese_translation": "目前沒有晶圓在機台內。",
           "components": {
-            "subject": "There (👤 關鍵目標)",
-            "action": "is (🏃‍♂️ 是)",
-            "object": "no wafer present. (📦 晶圓)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "There (工程術語)",
+            "action": "is (已經)",
+            "bridge": "",
+            "object": "no wafer present (工程術語晶圓工程術語)"
           },
-          "phonetic_taiwan": "【 斯欸瑞欸 ｜ 伊茲 ｜ 恩歐 ｜ 威弗 ｜ 普瑞欸斯欸恩 】",
+          "phonetic_taiwan": "【 賊爾 ｜ 伊茲 ｜ 恩歐 ｜ 威弗 ｜ 普瑞森特 】",
           "memory_trick": "無塵室實戰口訣：先抓主角「There」，接著做動作「is」，鎖定目標「no wafer present.」，諧音連讀 【 斯欸瑞欸 ｜ 伊茲 ｜ 恩歐 ｜ 威弗 ｜ 普瑞欸斯欸恩 】 一口氣完成交接！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1657.JPG」專屬英文內容。",
@@ -3326,13 +3715,13 @@
           "english_sentence": "Wait for the end process.",
           "chinese_translation": "等待製程程序結束。",
           "components": {
-            "subject": "Wait (👤 等待)",
-            "action": "for (🏃‍♂️ 為了)",
-            "object": "the end process. (📦 這製程)",
-            "bridge": "the (🌉 這)"
+            "subject": "",
+            "action": "Wait (等待)",
+            "bridge": "for the (為了這個)",
+            "object": "end process (工程術語製程)"
           },
-          "phonetic_taiwan": "【 威特 ｜ 佛 ｜ 得 ｜ 欸恩德 ｜ 普羅塞斯 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Wait」，接著做動作「for」，鎖定目標「the end process.」，諧音連讀 【 威特 ｜ 佛 ｜ 得 ｜ 欸恩德 ｜ 普羅塞斯 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 威特 ｜ 佛 ｜ 得 ｜ 恩德 ｜ 普羅賽斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「Wait」 → 橋樑「for the」 → 目標「end process」，諧音連讀 【 威特 ｜ 佛 ｜ 得 ｜ 恩德 ｜ 普羅賽斯 】！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1657.JPG」專屬英文內容。",
           "practiceQuestions": []
@@ -3343,13 +3732,13 @@
           "english_sentence": "Switch state to remote.",
           "chinese_translation": "將狀態切換至遠端。",
           "components": {
-            "subject": "Switch (👤 開關)",
-            "action": "state (🏃‍♂️ 關鍵目標)",
-            "object": "to remote. (📦 到)",
-            "bridge": "to (🌉 到)"
+            "subject": "",
+            "action": "Switch (開關)",
+            "bridge": "",
+            "object": "state to remote (工程術語至工程術語)"
           },
-          "phonetic_taiwan": "【 斯威奇 ｜ 斯特阿特欸 ｜ 吐 ｜ 瑞欸姆歐特欸 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Switch」，接著做動作「state」，鎖定目標「to remote.」，諧音連讀 【 斯威奇 ｜ 斯特阿特欸 ｜ 吐 ｜ 瑞欸姆歐特欸 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 斯威奇 ｜ 斯戴特 ｜ 吐 ｜ 瑞莫特 】",
+          "memory_trick": "祈使句口訣：直接做動作「Switch」 → 目標「state to remote」，諧音連讀 【 斯威奇 ｜ 斯戴特 ｜ 吐 ｜ 瑞莫特 】！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1657.JPG」專屬英文內容。",
           "practiceQuestions": []
@@ -3360,13 +3749,13 @@
           "english_sentence": "Check the alarm report now.",
           "chinese_translation": "現在檢查警報報告。",
           "components": {
-            "subject": "Check (👤 確認)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "alarm report now. (📦 警報維修報告現在)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Check (確認)",
+            "bridge": "the (這個)",
+            "object": "alarm report now (警報維修報告現在)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 阿拉姆 ｜ 瑞珀特 ｜ 腦 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Check」，接著做動作「the」，鎖定目標「alarm report now.」，諧音連讀 【 柴克 ｜ 得 ｜ 阿拉姆 ｜ 瑞珀特 ｜ 腦 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 額浪 ｜ 瑞珀特 ｜ 鬧 】",
+          "memory_trick": "祈使句口訣：直接做動作「Check」 → 橋樑「the」 → 目標「alarm report now」，諧音連讀 【 柴克 ｜ 得 ｜ 額浪 ｜ 瑞珀特 ｜ 鬧 】！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1658.JPG」專屬英文內容。",
           "practiceQuestions": []
@@ -3374,15 +3763,15 @@
         {
           "id": "imported-lesson-1794242507134-1",
           "scenario": "生產結束操作",
-          "english_sentence": "The Production Production Production Lot.",
-          "chinese_translation": "已接收到批次結束訊號。",
+          "english_sentence": "The lot end signal is received.",
+          "chinese_translation": "已收到批號結束訊號。",
           "components": {
-            "subject": "The (👤 這)",
-            "action": "lot (🏃‍♂️ 晶圓批號 (Lot))",
-            "object": "end signal received. (📦 訊號)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "The lot end signal (這個晶圓批號工程術語訊號)",
+            "action": "is (已經)",
+            "bridge": "",
+            "object": "received (工程術語)"
           },
-          "phonetic_taiwan": "【 得 ｜ 洛特 ｜ 欸恩德 ｜ 席格諾 ｜ 瑞欸克欸伊弗 】",
+          "phonetic_taiwan": "【 得 ｜ 洛特 ｜ 恩德 ｜ 席格諾 ｜ 伊茲 ｜ 瑞欸斯欸伊弗 】",
           "memory_trick": "無塵室實戰口訣：先抓主角「The」，接著做動作「lot」，鎖定目標「end signal received.」，諧音連讀 【 得 ｜ 洛特 ｜ 欸恩德 ｜ 席格諾 ｜ 瑞欸克欸伊弗 】 一口氣完成交接！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1658.JPG」專屬英文內容。",
@@ -3394,13 +3783,13 @@
           "english_sentence": "Open the data viewer tool.",
           "chinese_translation": "開啟數據查看工具。",
           "components": {
-            "subject": "Open (👤 開啟)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "data viewer tool. (📦 機台)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Open (開啟)",
+            "bridge": "the (這個)",
+            "object": "data viewer tool (工程術語檢視器機台)"
           },
-          "phonetic_taiwan": "【 歐噴 ｜ 得 ｜ 德阿特阿 ｜ 弗伊欸威爾 ｜ 圖爾 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Open」，接著做動作「the」，鎖定目標「data viewer tool.」，諧音連讀 【 歐噴 ｜ 得 ｜ 德阿特阿 ｜ 弗伊欸威爾 ｜ 圖爾 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 歐噴 ｜ 得 ｜ 戴塔 ｜ 菲優爾 ｜ 圖爾 】",
+          "memory_trick": "祈使句口訣：直接做動作「Open」 → 橋樑「the」 → 目標「data viewer tool」，諧音連讀 【 歐噴 ｜ 得 ｜ 戴塔 ｜ 菲優爾 ｜ 圖爾 】！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1658.JPG」專屬英文內容。",
           "practiceQuestions": []
@@ -3411,13 +3800,13 @@
           "english_sentence": "Test the golden sample first.",
           "chinese_translation": "先測試黃金標準樣品。",
           "components": {
-            "subject": "Test (👤 測試)",
-            "action": "the (🏃‍♂️ 這)",
-            "object": "golden sample first. (📦 關鍵目標)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Test (測試)",
+            "bridge": "the (這個)",
+            "object": "golden sample first (黃金標準的樣本工程術語)"
           },
-          "phonetic_taiwan": "【 泰斯特 ｜ 得 ｜ 格歐勒德欸恩 ｜ 斯阿姆普歐 ｜ 夫伊瑞斯特 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Test」，接著做動作「the」，鎖定目標「golden sample first.」，諧音連讀 【 泰斯特 ｜ 得 ｜ 格歐勒德欸恩 ｜ 斯阿姆普歐 ｜ 夫伊瑞斯特 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 泰斯特 ｜ 得 ｜ 勾登 ｜ 山波 ｜ 夫伊瑞史特 】",
+          "memory_trick": "祈使句口訣：直接做動作「Test」 → 橋樑「the」 → 目標「golden sample first」，諧音連讀 【 泰斯特 ｜ 得 ｜ 勾登 ｜ 山波 ｜ 夫伊瑞史特 】！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1658.JPG」專屬英文內容。",
           "practiceQuestions": []
@@ -3428,13 +3817,13 @@
           "english_sentence": "Check the SECS log error.",
           "chinese_translation": "檢查 SECS 通訊日誌錯誤。",
           "components": {
-            "subject": "Check the SECS (👤 確認這)",
-            "action": "log (🏃‍♂️ 記錄)",
-            "object": "error. (📦 錯誤)",
-            "bridge": "the (🌉 橋樑)"
+            "subject": "",
+            "action": "Check (確認)",
+            "bridge": "the (這個)",
+            "object": "SECS log error (半導體設備通訊協定記錄錯誤)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 斯欸克斯 ｜ 洛格 ｜ 艾惹 】",
-          "memory_trick": "無塵室實戰口訣：先抓主角「Check the SECS」，接著做動作「log」，鎖定目標「error.」，諧音連讀 【 柴克 ｜ 得 ｜ 斯欸克斯 ｜ 洛格 ｜ 艾惹 】 一口氣完成交接！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 賽克斯 ｜ 洛格 ｜ 艾惹 】",
+          "memory_trick": "祈使句口訣：直接做動作「Check」 → 橋樑「the」 → 目標「SECS log error」，諧音連讀 【 柴克 ｜ 得 ｜ 賽克斯 ｜ 洛格 ｜ 艾惹 】！",
           "category": "custom-imported",
           "additional_context": "擷取自您導入的「IMG_1658.JPG」專屬英文內容。",
           "practiceQuestions": []
@@ -3445,13 +3834,13 @@
           "english_sentence": "Wait for end process.",
           "chinese_translation": "等待製程結束。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "wait (等待)",
-            "object": "end process (製程結束).",
-            "bridge": "for (直到)"
+            "bridge": "for (直到)",
+            "object": "end process (製程結束)"
           },
           "phonetic_taiwan": "【 威特 ｜ 佛 ｜ 恩德 ｜ 普羅賽斯 】",
-          "memory_trick": "SECS/CIM 五態最後階段：End Process(製程結束)後才能做 Production Batch！",
+          "memory_trick": "祈使句口訣：直接做動作「wait」 → 橋樑「for」 → 目標「end process」，諧音連讀 【 威特 ｜ 佛 ｜ 恩德 ｜ 普羅賽斯 】！",
           "additional_context": "極簡 4 字句：Wait + for + end process",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3462,13 +3851,13 @@
           "english_sentence": "Open the result map.",
           "chinese_translation": "開啟檢測結果圖。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "open (開啟)",
-            "object": "result map (檢測結果圖).",
-            "bridge": "the (這張)"
+            "bridge": "the (這張)",
+            "object": "result map (檢測結果圖)"
           },
-          "phonetic_taiwan": "【 歐盆 ｜ 惹 ｜ 瑞造特 ｜ 麥普 】",
-          "memory_trick": "看整片良率分佈：Open + the + result map（紅點 NG、綠點 Pass）！",
+          "phonetic_taiwan": "【 歐噴 ｜ 得 ｜ 瑞佐特 ｜ 麥普 】",
+          "memory_trick": "祈使句口訣：直接做動作「open」 → 橋樑「the」 → 目標「result map」，諧音連讀 【 歐噴 ｜ 得 ｜ 瑞佐特 ｜ 麥普 】！",
           "additional_context": "極簡 4 字句：Open + the + result map",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3479,13 +3868,13 @@
           "english_sentence": "Check present and placement.",
           "chinese_translation": "確認在位與放置感應。",
           "components": {
-            "subject": "We (我們)",
-            "action": "check (檢查)",
-            "object": "present placement (在位與放置).",
-            "bridge": "and (以及)"
+            "subject": "",
+            "action": "Check (確認)",
+            "bridge": "",
+            "object": "present and placement (工程術語而且工程術語)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 普瑞森特 ｜ 恩德 ｜ 普雷斯門特 】",
-          "memory_trick": "上料防呆雙開關：Present(有無物體) + Placement(有無放平)！",
+          "phonetic_taiwan": "【 柴克 ｜ 普瑞森特 ｜ 安德 ｜ 普雷斯門特 】",
+          "memory_trick": "祈使句口訣：直接做動作「Check」 → 目標「present and placement」，諧音連讀 【 柴克 ｜ 普瑞森特 ｜ 安德 ｜ 普雷斯門特 】！",
           "additional_context": "極簡 4 字句：Check + present + and + placement",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3496,13 +3885,13 @@
           "english_sentence": "Check the position log.",
           "chinese_translation": "查詢位置日誌。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (查詢)",
-            "object": "position log (位置日誌).",
-            "bridge": "the (這份)"
+            "bridge": "the (這份)",
+            "object": "position log (位置日誌)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 婆吉訓 ｜ 羅格 】",
-          "memory_trick": "遇到馬達撞機或抓偏：先開 Position Log 查 XY 座標紀錄！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 珀西遜 ｜ 洛格 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「position log」，諧音連讀 【 柴克 ｜ 得 ｜ 珀西遜 ｜ 洛格 】！",
           "additional_context": "極簡 4 字句：Check + the + position log",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3513,13 +3902,13 @@
           "english_sentence": "Trace the SECS log.",
           "chinese_translation": "追蹤 SECS 通訊日誌。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "trace (追蹤)",
-            "object": "SECS log (連線通訊日誌).",
-            "bridge": "the (這份)"
+            "bridge": "the (這份)",
+            "object": "SECS log (連線通訊日誌)"
           },
-          "phonetic_taiwan": "【 吹斯 ｜ 惹 ｜ 賽克斯 ｜ 羅格 】",
-          "memory_trick": "CIM 斷線或帳務卡關必查：Trace + the + SECS log！",
+          "phonetic_taiwan": "【 吹斯 ｜ 得 ｜ 賽克斯 ｜ 洛格 】",
+          "memory_trick": "祈使句口訣：直接做動作「trace」 → 橋樑「the」 → 目標「SECS log」，諧音連讀 【 吹斯 ｜ 得 ｜ 賽克斯 ｜ 洛格 】！",
           "additional_context": "極簡 4 字句：Trace + the + SECS log",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3530,13 +3919,13 @@
           "english_sentence": "Switch to manual mode.",
           "chinese_translation": "切換至手動模式。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "switch (切換)",
-            "object": "manual mode (手動模式).",
-            "bridge": "to (至)"
+            "bridge": "to (至)",
+            "object": "manual mode (手動模式)"
           },
-          "phonetic_taiwan": "【 斯威區 ｜ 吐 ｜ 曼紐歐 ｜ 莫德 】",
-          "memory_trick": "現場單步調機排查前：先 Switch to Manual Mode！",
+          "phonetic_taiwan": "【 斯威奇 ｜ 吐 ｜ 曼紐歐 ｜ 莫德 】",
+          "memory_trick": "祈使句口訣：直接做動作「switch」 → 橋樑「to」 → 目標「manual mode」，諧音連讀 【 斯威奇 ｜ 吐 ｜ 曼紐歐 ｜ 莫德 】！",
           "additional_context": "極簡 4 字句：Switch + to + manual mode",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3547,13 +3936,13 @@
           "english_sentence": "Run machine initial.",
           "chinese_translation": "執行機台初始化復歸。",
           "components": {
-            "subject": "We (我們)",
-            "action": "run (執行)",
-            "object": "initial (初始化復歸).",
-            "bridge": "machine (機台)"
+            "subject": "",
+            "action": "Run (運轉)",
+            "bridge": "",
+            "object": "machine initial (機台工程術語)"
           },
-          "phonetic_taiwan": "【 軟 ｜ 嗎訊 ｜ 以尼秀 】",
-          "memory_trick": "開機或解除急停後必做：Run machine initial（全軸回原點）！",
+          "phonetic_taiwan": "【 潤 ｜ 馬興 ｜ 以尼秀 】",
+          "memory_trick": "祈使句口訣：直接做動作「Run」 → 目標「machine initial」，諧音連讀 【 潤 ｜ 馬興 ｜ 以尼秀 】！",
           "additional_context": "極簡 3 字句：Run + machine + initial",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3564,13 +3953,13 @@
           "english_sentence": "Press stop load now.",
           "chinese_translation": "立即按下停止上料。",
           "components": {
-            "subject": "We (我們)",
-            "action": "press (按下)",
-            "object": "now (立刻).",
-            "bridge": "stop load (停止上料)"
+            "subject": "",
+            "action": "Press (工程術語)",
+            "bridge": "",
+            "object": "stop load now (停止工程術語現在)"
           },
-          "phonetic_taiwan": "【 普瑞斯 ｜ 斯塔普 ｜ 羅德 ｜ 鬧 】",
-          "memory_trick": "要收尾清機或交接結批：Press stop load now（停止入料、出完在製品）！",
+          "phonetic_taiwan": "【 普瑞斯 ｜ 斯托普 ｜ 洛德 ｜ 鬧 】",
+          "memory_trick": "祈使句口訣：直接做動作「Press」 → 目標「stop load now」，諧音連讀 【 普瑞斯 ｜ 斯托普 ｜ 洛德 ｜ 鬧 】！",
           "additional_context": "極簡 4 字句：Press + stop load + now",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3581,13 +3970,13 @@
           "english_sentence": "Check the alarm log.",
           "chinese_translation": "檢查警報紀錄。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
-            "object": "alarm log (警報紀錄).",
-            "bridge": "the (這份)"
+            "bridge": "the (這份)",
+            "object": "alarm log (警報紀錄)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 額拉姆 ｜ 洛格 】",
-          "memory_trick": "跳機排查第一動作：Check + the + alarm log（先看時間與錯誤代碼）！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 額浪 ｜ 洛格 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「alarm log」，諧音連讀 【 柴克 ｜ 得 ｜ 額浪 ｜ 洛格 】！",
           "additional_context": "極簡 4 字句：Check + the + alarm log",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3598,13 +3987,13 @@
           "english_sentence": "Check the timer log.",
           "chinese_translation": "檢查計時器週期紀錄。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "check (檢查)",
-            "object": "timer log (計時器紀錄).",
-            "bridge": "the (這份)"
+            "bridge": "the (這份)",
+            "object": "timer log (計時器紀錄)"
           },
-          "phonetic_taiwan": "【 柴克 ｜ 惹 ｜ 太默 ｜ 洛格 】",
-          "memory_trick": "排查機台跑貨變慢與 Cycle Time 瓶頸：Check + the + timer log！",
+          "phonetic_taiwan": "【 柴克 ｜ 得 ｜ 太默 ｜ 洛格 】",
+          "memory_trick": "祈使句口訣：直接做動作「check」 → 橋樑「the」 → 目標「timer log」，諧音連讀 【 柴克 ｜ 得 ｜ 太默 ｜ 洛格 】！",
           "additional_context": "極簡 4 字句：Check + the + timer log",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3615,13 +4004,13 @@
           "english_sentence": "Export the AOI report.",
           "chinese_translation": "匯出光學檢測報告。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "export (匯出)",
-            "object": "AOI report (光學檢測報告).",
-            "bridge": "the (這份)"
+            "bridge": "the (這份)",
+            "object": "AOI report (光學檢測報告)"
           },
-          "phonetic_taiwan": "【 艾克斯波特 ｜ 惹 ｜ A O I ｜ 瑞波特 】",
-          "memory_trick": "交接良率分析必備：Export + the + AOI report！",
+          "phonetic_taiwan": "【 艾克斯珀特 ｜ 得 ｜ 欸歐愛 ｜ 瑞珀特 】",
+          "memory_trick": "祈使句口訣：直接做動作「export」 → 橋樑「the」 → 目標「AOI report」，諧音連讀 【 艾克斯珀特 ｜ 得 ｜ 欸歐愛 ｜ 瑞珀特 】！",
           "additional_context": "極簡 4 字句：Export + the + AOI report",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3632,13 +4021,13 @@
           "english_sentence": "Run the main process.",
           "chinese_translation": "執行主要檢測製程。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "run (執行)",
-            "object": "main process (主製程).",
-            "bridge": "the (這項)"
+            "bridge": "the (這項)",
+            "object": "main process (主製程)"
           },
-          "phonetic_taiwan": "【 潤 ｜ 惹 ｜ 梅恩 ｜ 普羅賽斯 】",
-          "memory_trick": "完成復歸準備正式開跑：Run + the + main process！",
+          "phonetic_taiwan": "【 潤 ｜ 得 ｜ 梅恩 ｜ 普羅賽斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「run」 → 橋樑「the」 → 目標「main process」，諧音連讀 【 潤 ｜ 得 ｜ 梅恩 ｜ 普羅賽斯 】！",
           "additional_context": "極簡 4 字句：Run + the + main process",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3649,13 +4038,13 @@
           "english_sentence": "Load die jump recipe.",
           "chinese_translation": "載入跳晶粒配方檔。",
           "components": {
-            "subject": "We (我們)",
-            "action": "load (載入)",
-            "object": "recipe (配方檔).",
-            "bridge": "die jump (跳晶粒)"
+            "subject": "",
+            "action": "Load (工程術語)",
+            "bridge": "",
+            "object": "die jump recipe (晶粒跳晶製程配方)"
           },
-          "phonetic_taiwan": "【 洛德 ｜ 戴 ｜ 醬普 ｜ 瑞瑟批 】",
-          "memory_trick": "指定特定免檢晶粒座標：Load + die jump + recipe！",
+          "phonetic_taiwan": "【 洛德 ｜ 代 ｜ 醬普 ｜ 瑞西披 】",
+          "memory_trick": "祈使句口訣：直接做動作「Load」 → 目標「die jump recipe」，諧音連讀 【 洛德 ｜ 代 ｜ 醬普 ｜ 瑞西披 】！",
           "additional_context": "極簡 4 字句：Load + die jump + recipe",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3666,13 +4055,13 @@
           "english_sentence": "Set control state remote.",
           "chinese_translation": "切換至遠端連線模式。",
           "components": {
-            "subject": "We (我們)",
-            "action": "set (設定)",
-            "object": "remote (遠端模式).",
-            "bridge": "control state (控制狀態)"
+            "subject": "",
+            "action": "Set (設定)",
+            "bridge": "",
+            "object": "control state remote (控制工程術語工程術語)"
           },
-          "phonetic_taiwan": "【 賽特 ｜ 康綽 ｜ 斯泰特 ｜ 瑞莫特 】",
-          "memory_trick": "修機完畢交回工廠自動派工：Set + control state + remote！",
+          "phonetic_taiwan": "【 塞特 ｜ 肯綽 ｜ 斯戴特 ｜ 瑞莫特 】",
+          "memory_trick": "祈使句口訣：直接做動作「Set」 → 目標「control state remote」，諧音連讀 【 塞特 ｜ 肯綽 ｜ 斯戴特 ｜ 瑞莫特 】！",
           "additional_context": "極簡 4 字句：Set + control state + remote",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3683,13 +4072,13 @@
           "english_sentence": "Inspect the lid surface.",
           "chinese_translation": "檢測散熱片金屬表面。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "inspect (檢測)",
-            "object": "lid surface (散熱片表面).",
-            "bridge": "the (這片)"
+            "bridge": "the (這片)",
+            "object": "lid surface (散熱片表面)"
           },
-          "phonetic_taiwan": "【 因斯佩克特 ｜ 惹 ｜ 利德 ｜ 瑟菲斯 】",
-          "memory_trick": "Lid(金屬散熱蓋) + surface(表面)＝檢查散熱片刮傷與平整度！",
+          "phonetic_taiwan": "【 因斯佩克特 ｜ 得 ｜ 利德 ｜ 瑟菲斯 】",
+          "memory_trick": "祈使句口訣：直接做動作「inspect」 → 橋樑「the」 → 目標「lid surface」，諧音連讀 【 因斯佩克特 ｜ 得 ｜ 利德 ｜ 瑟菲斯 】！",
           "additional_context": "極簡 4 字句：Inspect + the + lid surface",
           "category": "custom-imported",
           "practiceQuestions": []
@@ -3700,14 +4089,83 @@
           "english_sentence": "Run OCV and OCR.",
           "chinese_translation": "執行字元驗證與辨識。",
           "components": {
-            "subject": "We (我們)",
+            "subject": "",
             "action": "run (執行)",
+            "bridge": "",
             "object": "OCV and OCR (字元驗證與辨識)"
           },
-          "phonetic_taiwan": "【 潤 ｜ 歐西威 ｜ 恩德 ｜ 歐西阿 】",
-          "memory_trick": "V=驗證字體清晰度，R=辨識讀取英數字批號內容！",
+          "phonetic_taiwan": "【 潤 ｜ 歐西微 ｜ 安德 ｜ 歐西阿爾 】",
+          "memory_trick": "祈使句口訣：直接做動作「run」 → 目標「OCV and OCR」，諧音連讀 【 潤 ｜ 歐西微 ｜ 安德 ｜ 歐西阿爾 】！",
           "additional_context": "極簡 4 字句：Run + OCV + and + OCR",
           "category": "custom-imported",
+          "practiceQuestions": []
+        },
+        {
+          "id": "imported-lesson-1796487815788-0",
+          "scenario": "腔體氣體吹掃",
+          "english_sentence": "Purge the chamber.",
+          "chinese_translation": "吹掃腔體。",
+          "components": {
+            "subject": "",
+            "action": "Purge (吹驅)",
+            "bridge": "the (這個)",
+            "object": "chamber (反應腔體)"
+          },
+          "phonetic_taiwan": "【 珀居 ｜ 得 ｜ 錢伯 】",
+          "memory_trick": "祈使句口訣：直接做動作「Purge」 → 橋樑「the」 → 目標「chamber」，諧音連讀 【 珀居 ｜ 得 ｜ 錢伯 】！",
+          "category": "custom-imported",
+          "additional_context": "擷取自「Chamber_PM_SOP_Checklist.txt」專屬英文內容。",
+          "practiceQuestions": []
+        },
+        {
+          "id": "imported-lesson-1796487815789-1",
+          "scenario": "耗材零件更換",
+          "english_sentence": "Replace the O-ring.",
+          "chinese_translation": "更換O型環。",
+          "components": {
+            "subject": "",
+            "action": "Replace (更換)",
+            "bridge": "the (這個)",
+            "object": "O-ring (O型密封環)"
+          },
+          "phonetic_taiwan": "【 瑞普雷斯 ｜ 得 ｜ 歐瑞英 】",
+          "memory_trick": "祈使句口訣：直接做動作「Replace」 → 橋樑「the」 → 目標「O-ring」，諧音連讀 【 瑞普雷斯 ｜ 得 ｜ 歐瑞英 】！",
+          "category": "custom-imported",
+          "additional_context": "擷取自「Chamber_PM_SOP_Checklist.txt」專屬英文內容。",
+          "practiceQuestions": []
+        },
+        {
+          "id": "imported-lesson-1796487815789-2",
+          "scenario": "噴嘴日常清潔",
+          "english_sentence": "Clean the nozzle.",
+          "chinese_translation": "清潔噴嘴。",
+          "components": {
+            "subject": "",
+            "action": "Clean (清潔)",
+            "bridge": "the (這個)",
+            "object": "nozzle (噴嘴)"
+          },
+          "phonetic_taiwan": "【 克林 ｜ 得 ｜ 拿走 】",
+          "memory_trick": "祈使句口訣：直接做動作「Clean」 → 橋樑「the」 → 目標「nozzle」，諧音連讀 【 克林 ｜ 得 ｜ 拿走 】！",
+          "category": "custom-imported",
+          "additional_context": "擷取自「Chamber_PM_SOP_Checklist.txt」專屬英文內容。",
+          "practiceQuestions": []
+        },
+        {
+          "id": "imported-lesson-1796487815789-3",
+          "scenario": "安全系統復歸",
+          "english_sentence": "Reset the interlock.",
+          "chinese_translation": "重置安全連鎖。",
+          "components": {
+            "subject": "",
+            "action": "Reset (重置)",
+            "bridge": "the (這個)",
+            "object": "interlock (互鎖機制)"
+          },
+          "phonetic_taiwan": "【 瑞塞特 ｜ 得 ｜ 因特洛克 】",
+          "memory_trick": "祈使句口訣：直接做動作「Reset」 → 橋樑「the」 → 目標「interlock」，諧音連讀 【 瑞塞特 ｜ 得 ｜ 因特洛克 】！",
+          "category": "custom-imported",
+          "additional_context": "擷取自「Chamber_PM_SOP_Checklist.txt」專屬英文內容。",
           "practiceQuestions": []
         }
       ],
@@ -3735,15 +4193,15 @@
       "pronunciationAnalytics": {
         "sessions": [],
         "phonemeStats": {},
-        "updatedAt": 1796405171806
+        "updatedAt": 1796834730715
       },
       "weaknessVocabList": [],
       "speechSpeed": 0.85,
       "speechSpeedUpdatedAt": 1795285480065,
       "speechRecordingsCount": 0,
       "completedDrillsCount": 0,
-      "revision": 27,
-      "lastUpdated": "2026-12-04T17:26:11.806Z"
+      "revision": 30,
+      "lastUpdated": "2026-12-09T16:45:30.715Z"
     },
     "default_fse_user": {
       "userId": "default_fse_user",
@@ -3789,6 +4247,36 @@
     }
   },
   "syncJournals": [
+    {
+      "id": "sync_1796834730715_6yhq6",
+      "userId": "fse_engineer_local",
+      "type": "push",
+      "syncedItemsCount": 0,
+      "clientTimestamp": 1796834731132,
+      "serverTimestamp": 1796834730715,
+      "status": "success",
+      "details": "Merged 0 updates into revision 30"
+    },
+    {
+      "id": "sync_1796534236945_zvkmq",
+      "userId": "fse_engineer_local",
+      "type": "push",
+      "syncedItemsCount": 1,
+      "clientTimestamp": 1796534237784,
+      "serverTimestamp": 1796534236945,
+      "status": "success",
+      "details": "Merged 1 updates into revision 29"
+    },
+    {
+      "id": "sync_1796533976442_dpwi8",
+      "userId": "fse_engineer_local",
+      "type": "push",
+      "syncedItemsCount": 21,
+      "clientTimestamp": 1796533977256,
+      "serverTimestamp": 1796533976442,
+      "status": "success",
+      "details": "Merged 21 updates into revision 28"
+    },
     {
       "id": "sync_1796405171807_212u1",
       "userId": "fse_engineer_local",

@@ -4,20 +4,29 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
+  Layers,
   Pause,
   Play,
+  RotateCcw,
   RotateCw,
   SkipForward,
+  Star,
   Volume2,
-  X
+  X,
 } from 'lucide-react';
 import { DriveStoryScript, PlaylistItem } from '../utils/drivingAudioPlayer';
 import { isAnySpeechPlaying, speakEnglish } from '../utils/speech';
 import { getSentenceKKPhonetic, lookupWordDefinition } from '../utils/wordDictionary';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
-import { playClickSound } from '../utils/audioEffects';
+import { playClickSound, playDriveMarkReviewCue } from '../utils/audioEffects';
+
+export interface HudCoPilotQuizState {
+  active: boolean;
+  promptZh: string;
+  answerEn: string;
+  revealed: boolean;
+}
 
 export interface DriveDeepFocusOverlayProps {
   isOpen: boolean;
@@ -26,11 +35,23 @@ export interface DriveDeepFocusOverlayProps {
   currentStoryScript: DriveStoryScript | null;
   currentTrackNumber: number;
   totalTracks: number;
+  modeLabel?: string;
+  currentStepPrompt?: string;
+  repeatProgressText?: string;
+  activeAccentLabel?: string;
+  commuteStageLabel?: string;
+  commuteRemainingText?: string;
+  coPilotQuizState?: HudCoPilotQuizState | null;
   isEchoCountdown: number | null;
+  echoTotalSeconds?: number;
+  hideEnglishForRecall?: boolean;
+  isMarkedForReview?: boolean;
   onExit: () => void;
   onTogglePlayPause: () => void;
+  onReplayCurrent: () => void;
   onNextTrack: () => void;
   onPrevTrack: () => void;
+  onMarkForReview: () => void;
 }
 
 interface KeyWordFlashcard {
@@ -51,7 +72,7 @@ interface KeyWordFlashcard {
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'to', 'of', 'in', 'on', 'at', 'is', 'are', 'am', 'be',
-  'it', 'this', 'that', 'and', 'or', 'for', 'with', 'by', 'as', 'from', 'please'
+  'it', 'this', 'that', 'and', 'or', 'for', 'with', 'by', 'as', 'from', 'please',
 ]);
 
 function stripBracketDecorations(text?: string): string {
@@ -121,14 +142,13 @@ function buildStoryFlashcards(
     });
   };
 
-  // 1. Primary source: Authentic aligned story blocks (exact English = KK = homophone = Chinese)
   const blocks = script?.elementary?.blocks || [];
   for (const block of blocks) {
     const normalized = block.en.trim().toLowerCase();
     if (STOP_WORDS.has(normalized) && blocks.length > 2) continue;
     pushCard(
       block.en,
-      block.stepLabel || '故事關鍵字',
+      block.stepLabel || '關鍵語塊',
       block.zh,
       block.taiwanSound,
       false,
@@ -136,7 +156,6 @@ function buildStoryFlashcards(
     );
   }
 
-  // 2. Extract additional meaningful single keywords from the full English sentence (skip already covered words)
   const sentenceWords = item.english
     .replace(/[^a-zA-Z0-9\s'-]/g, ' ')
     .split(/\s+/)
@@ -157,10 +176,9 @@ function buildStoryFlashcards(
     }
   }
 
-  // 3. Final summary card: full authentic core sentence for quick glance reinforcement
   pushCard(
     exampleEn,
-    '本集核心句',
+    '本句完整原句',
     exampleZh,
     getMandarinPhoneticFromSentence(exampleEn, item.taiwanPhonetic),
     true,
@@ -177,25 +195,42 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   currentStoryScript,
   currentTrackNumber,
   totalTracks,
+  modeLabel = '駕車隨身聽',
+  currentStepPrompt = '',
+  repeatProgressText = '',
+  activeAccentLabel = '',
+  commuteStageLabel = '',
+  commuteRemainingText = '',
+  coPilotQuizState = null,
   isEchoCountdown,
+  echoTotalSeconds = 3,
+  hideEnglishForRecall = false,
+  isMarkedForReview = false,
   onExit,
   onTogglePlayPause,
+  onReplayCurrent,
   onNextTrack,
   onPrevTrack,
+  onMarkForReview,
 }) => {
   const [isFlashcardOpen, setIsFlashcardOpen] = useState(false);
   const [cardIndex, setCardIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
-  const [chromeVisible, setChromeVisible] = useState(true);
   const [whisperText, setWhisperText] = useState<string | null>(null);
-  const [pullProgress, setPullProgress] = useState(0);
+  const [reviewJustMarked, setReviewJustMarked] = useState(false);
   const [cardDragX, setCardDragX] = useState(0);
   const [speakingCardId, setSpeakingCardId] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const chromeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const whisperTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reviewBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speakingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Left blind-zone gesture tracking (single tap = replay, double tap or long press = prev track)
+  const leftLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leftSingleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leftLongPressFiredRef = useRef<boolean>(false);
+  const leftLastTapTimeRef = useRef<number>(0);
 
   // Live animation refs (zero React re-renders during 60fps canvas animation)
   const isPlayingRef = useRef(isPlaying);
@@ -205,8 +240,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   const isFlashcardOpenRef = useRef(isFlashcardOpen);
   isFlashcardOpenRef.current = isFlashcardOpen;
 
-  // Pointer / Touch gesture tracking refs
-  const pointerStartRef = useRef<{ x: number; y: number; time: number; active: boolean; pointerId: number } | null>(null);
   const cardPointerStartRef = useRef<{ x: number; y: number; time: number; active: boolean; pointerId: number } | null>(null);
 
   const flashcards = useMemo(
@@ -217,37 +250,34 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   const safeCardIndex = flashcards.length > 0 ? Math.min(cardIndex, flashcards.length - 1) : 0;
   const activeCard = flashcards[safeCardIndex];
 
-  // Reset card state when switching story episode
   useEffect(() => {
     setCardIndex(0);
     setIsFlipped(false);
+    setReviewJustMarked(false);
   }, [currentItem?.lessonId]);
 
-  // Reset overlay transient states when opening/closing
   useEffect(() => {
     if (!isOpen) {
       setIsFlashcardOpen(false);
       setIsFlipped(false);
-      setPullProgress(0);
       setCardDragX(0);
       setWhisperText(null);
+      setReviewJustMarked(false);
+      if (leftLongPressTimerRef.current) clearTimeout(leftLongPressTimerRef.current);
+      if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
       return;
     }
-    // Briefly display subtle gesture hint & exit affordance, then auto-hide completely for pure waveform focus
-    setChromeVisible(true);
-    if (chromeTimerRef.current) clearTimeout(chromeTimerRef.current);
-    chromeTimerRef.current = setTimeout(() => {
-      setChromeVisible(false);
-    }, 3200);
 
     return () => {
-      if (chromeTimerRef.current) clearTimeout(chromeTimerRef.current);
       if (whisperTimerRef.current) clearTimeout(whisperTimerRef.current);
+      if (reviewBadgeTimerRef.current) clearTimeout(reviewBadgeTimerRef.current);
       if (speakingTimerRef.current) clearTimeout(speakingTimerRef.current);
+      if (leftLongPressTimerRef.current) clearTimeout(leftLongPressTimerRef.current);
+      if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
     };
   }, [isOpen]);
 
-  // Prevent background page scrolling while Deep Focus Mask covers the viewport
+  // Prevent background page scrolling while HUD covers viewport
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
@@ -257,20 +287,12 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     };
   }, [isOpen]);
 
-  const revealChromeBriefly = useCallback((durationMs = 3000) => {
-    setChromeVisible(true);
-    if (chromeTimerRef.current) clearTimeout(chromeTimerRef.current);
-    chromeTimerRef.current = setTimeout(() => {
-      setChromeVisible(false);
-    }, durationMs);
-  }, []);
-
   const showWhisper = useCallback((msg: string) => {
     setWhisperText(msg);
     if (whisperTimerRef.current) clearTimeout(whisperTimerRef.current);
     whisperTimerRef.current = setTimeout(() => {
       setWhisperText(null);
-    }, 1450);
+    }, 1500);
   }, []);
 
   const openFlashcards = useCallback(() => {
@@ -278,7 +300,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     playClickSound();
     setIsFlashcardOpen(true);
     setIsFlipped(false);
-    setPullProgress(0);
   }, [flashcards.length]);
 
   const closeFlashcards = useCallback(() => {
@@ -286,8 +307,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     setIsFlashcardOpen(false);
     setIsFlipped(false);
     setCardDragX(0);
-    revealChromeBriefly(1800);
-  }, [revealChromeBriefly]);
+  }, []);
 
   const goToNextCard = useCallback(() => {
     if (flashcards.length <= 1) return;
@@ -314,7 +334,86 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     }, card.isSentenceCard ? 2600 : 1400);
   }, []);
 
-  // Keyboard navigation while Deep Focus Mask is active (captures events before DriveModeTab)
+  // Safe exit handler with zero bubbling
+  const handleExitClick = useCallback(
+    (e: React.MouseEvent | React.PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      playClickSound();
+      onExit();
+    },
+    [onExit]
+  );
+
+  // Left blind-zone: single tap -> Replay current, long press (520ms) or double tap (<=340ms) -> Previous track
+  const handleLeftZonePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    leftLongPressFiredRef.current = false;
+    if (leftLongPressTimerRef.current) clearTimeout(leftLongPressTimerRef.current);
+    leftLongPressTimerRef.current = setTimeout(() => {
+      leftLongPressFiredRef.current = true;
+      leftLastTapTimeRef.current = 0;
+      if (leftSingleTapTimerRef.current) {
+        clearTimeout(leftSingleTapTimerRef.current);
+        leftSingleTapTimerRef.current = null;
+      }
+      onPrevTrack();
+      showWhisper('⏮ 已切換至上一句');
+    }, 520);
+  };
+
+  const handleLeftZonePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (leftLongPressTimerRef.current) {
+      clearTimeout(leftLongPressTimerRef.current);
+      leftLongPressTimerRef.current = null;
+    }
+    if (leftLongPressFiredRef.current) {
+      leftLongPressFiredRef.current = false;
+      return;
+    }
+
+    const now = Date.now();
+    if (now - leftLastTapTimeRef.current <= 340) {
+      // Double tap -> Previous track
+      leftLastTapTimeRef.current = 0;
+      if (leftSingleTapTimerRef.current) {
+        clearTimeout(leftSingleTapTimerRef.current);
+        leftSingleTapTimerRef.current = null;
+      }
+      onPrevTrack();
+      showWhisper('⏮ 雙擊返回上一句');
+    } else {
+      leftLastTapTimeRef.current = now;
+      if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
+      leftSingleTapTimerRef.current = setTimeout(() => {
+        leftSingleTapTimerRef.current = null;
+        onReplayCurrent();
+        showWhisper('↺ 重播本句');
+      }, 260);
+    }
+  };
+
+  const handleLeftZonePointerCancel = () => {
+    if (leftLongPressTimerRef.current) {
+      clearTimeout(leftLongPressTimerRef.current);
+      leftLongPressTimerRef.current = null;
+    }
+  };
+
+  const handleMarkReviewTap = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    playDriveMarkReviewCue();
+    onMarkForReview();
+    setReviewJustMarked(true);
+    showWhisper('★ 已標記「沒聽懂」，自動加入今日待複習');
+    if (reviewBadgeTimerRef.current) clearTimeout(reviewBadgeTimerRef.current);
+    reviewBadgeTimerRef.current = setTimeout(() => {
+      setReviewJustMarked(false);
+    }, 2400);
+  };
+
+  // Keyboard navigation while HUD is active
   useEffect(() => {
     if (!isOpen) return;
 
@@ -328,24 +427,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
           closeFlashcards();
         } else {
           onExit();
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!isFlashcardOpenRef.current) {
-          openFlashcards();
-        }
-        return;
-      }
-
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (isFlashcardOpenRef.current) {
-          closeFlashcards();
         }
         return;
       }
@@ -364,14 +445,31 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
           e.stopPropagation();
           setIsFlipped((prev) => !prev);
         }
+      } else {
+        if (e.code === 'ArrowRight') {
+          e.preventDefault();
+          e.stopPropagation();
+          onNextTrack();
+          showWhisper('⏭ 下一句');
+        } else if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          e.stopPropagation();
+          onPrevTrack();
+          showWhisper('⏮ 上一句');
+        } else if (e.code === 'KeyR') {
+          e.preventDefault();
+          e.stopPropagation();
+          onReplayCurrent();
+          showWhisper('↺ 重播本句');
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
-  }, [isOpen, closeFlashcards, openFlashcards, goToNextCard, goToPrevCard, onExit]);
+  }, [isOpen, closeFlashcards, goToNextCard, goToPrevCard, onExit, onNextTrack, onPrevTrack, onReplayCurrent, showWhisper]);
 
-  // 60fps Canvas Dynamic Voice Waveform Visualizer
+  // Low-glare night-driving ambient waveform canvas
   useEffect(() => {
     if (!isOpen) return;
     const canvas = canvasRef.current;
@@ -404,12 +502,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     window.addEventListener('resize', resize);
 
     let phase = 0;
-    let smoothEnergy = 0.08;
+    let smoothEnergy = 0.06;
     let echoBlend = 0;
-    let dimBlend = 0;
     let lastFrameTime = performance.now();
 
-    // Organic cadence oscillators simulating natural human vocal formants when speech is active
     const render = (now: number) => {
       const dt = Math.min((now - lastFrameTime) / 1000, 0.05);
       lastFrameTime = now;
@@ -417,179 +513,65 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       const speaking = isAnySpeechPlaying();
       const playing = isPlayingRef.current;
       const inEcho = isEchoCountdownRef.current !== null;
-      const cardOpen = isFlashcardOpenRef.current;
 
-      // Target acoustic energy envelope
-      let targetEnergy = 0.05;
+      let targetEnergy = 0.04;
       if (speaking) {
-        // Multi-frequency syllable modulation so waveform rises and falls like real spoken prosody
         const syllableEnv =
-          0.55 +
-          0.25 * Math.sin(now * 0.0085) +
-          0.14 * Math.sin(now * 0.019 + 1.3) +
-          0.08 * Math.cos(now * 0.031 + 0.5);
-        targetEnergy = prefersReducedMotion ? 0.42 : Math.max(0.28, Math.min(1.0, syllableEnv));
+          0.42 +
+          0.2 * Math.sin(now * 0.008) +
+          0.12 * Math.sin(now * 0.017 + 1.1);
+        targetEnergy = prefersReducedMotion ? 0.28 : Math.max(0.22, Math.min(0.75, syllableEnv));
       } else if (inEcho) {
-        targetEnergy = 0.24 + 0.08 * Math.sin(now * 0.004);
+        targetEnergy = 0.18 + 0.06 * Math.sin(now * 0.004);
       } else if (playing) {
-        // Gentle breathing baseline between story phrases
-        targetEnergy = 0.14 + 0.04 * Math.sin(now * 0.0024);
-      } else {
-        targetEnergy = 0.045;
+        targetEnergy = 0.1 + 0.03 * Math.sin(now * 0.0024);
       }
 
-      // Fast attack when speech begins, silky exponential release when pausing
-      const attackRate = targetEnergy > smoothEnergy ? 7.5 : 3.2;
+      const attackRate = targetEnergy > smoothEnergy ? 6.0 : 2.8;
       smoothEnergy += (targetEnergy - smoothEnergy) * Math.min(1, dt * attackRate);
       echoBlend += ((inEcho ? 1 : 0) - echoBlend) * Math.min(1, dt * 4.5);
-      dimBlend += ((cardOpen ? 1 : 0) - dimBlend) * Math.min(1, dt * 5.0);
 
-      const speedFactor = prefersReducedMotion ? 0.35 : (0.65 + smoothEnergy * 2.15);
-      phase += dt * speedFactor * 2.4;
+      const speedFactor = prefersReducedMotion ? 0.25 : 0.55 + smoothEnergy * 1.8;
+      phase += dt * speedFactor * 2.1;
 
-      // Clear obsidian backdrop
-      ctx.fillStyle = '#02040a';
+      // Pure anti-glare obsidian black background for night driving
+      ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, width, height);
 
-      const centerY = height * 0.5;
-      const centerX = width * 0.5;
-      const maxAmp = Math.min(height * 0.24, 156) * smoothEnergy * (1 - dimBlend * 0.45);
-      const visibilityAlpha = 1 - dimBlend * 0.52;
-
-      // 1. Subtle night-safe ambient center aura (amber-gold while listening, cool cyan during 3s follow-along)
-      const auraRadius = Math.max(width, height) * (0.22 + smoothEnergy * 0.12);
-      const aura = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, auraRadius);
+      const centerY = height * 0.48;
+      const maxAmp = Math.min(height * 0.14, 90) * smoothEnergy;
       const rCore = Math.round(245 * (1 - echoBlend) + 56 * echoBlend);
       const gCore = Math.round(168 * (1 - echoBlend) + 189 * echoBlend);
       const bCore = Math.round(52 * (1 - echoBlend) + 248 * echoBlend);
 
-      aura.addColorStop(0, `rgba(${rCore}, ${gCore}, ${bCore}, ${(0.11 * smoothEnergy + 0.025) * visibilityAlpha})`);
-      aura.addColorStop(0.55, `rgba(56, 128, 214, ${(0.045 * smoothEnergy + 0.01) * visibilityAlpha})`);
-      aura.addColorStop(1, 'rgba(2, 4, 10, 0)');
-      ctx.fillStyle = aura;
-      ctx.fillRect(0, 0, width, height);
+      // Subtle low-luminance silk wave lines (glare-safe)
+      const sampleCount = width < 640 ? 72 : 110;
+      const startX = width * 0.05;
+      const spanW = width * 0.9;
 
-      // 2. Subtle quiet acoustic horizon guideline
-      ctx.beginPath();
-      ctx.moveTo(width * 0.08, centerY);
-      ctx.lineTo(width * 0.92, centerY);
-      ctx.strokeStyle = `rgba(148, 163, 184, ${0.07 * visibilityAlpha})`;
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      // 3. Four layered acoustic silk wave ribbons with Gaussian edge tapering
-      const layers = [
-        {
-          freq: 1.55,
-          phaseMul: 0.72,
-          phaseOffset: 0.0,
-          ampScale: 0.88,
-          lineWidth: 1.6,
-          colorStart: `rgba(56, 189, 248, ${0.08 * visibilityAlpha})`,
-          colorMid: `rgba(99, 102, 241, ${0.36 * visibilityAlpha})`,
-          colorEnd: `rgba(56, 189, 248, ${0.08 * visibilityAlpha})`,
-          fillAlpha: 0.055 * visibilityAlpha,
-          fillRgb: '99, 102, 241',
-        },
-        {
-          freq: 2.35,
-          phaseMul: -1.05,
-          phaseOffset: 1.7,
-          ampScale: 0.74,
-          lineWidth: 2.0,
-          colorStart: `rgba(34, 211, 238, ${0.06 * visibilityAlpha})`,
-          colorMid: `rgba(56, 189, 248, ${(0.48 + echoBlend * 0.25) * visibilityAlpha})`,
-          colorEnd: `rgba(34, 211, 238, ${0.06 * visibilityAlpha})`,
-          fillAlpha: 0.06 * visibilityAlpha,
-          fillRgb: '56, 189, 248',
-        },
-        {
-          freq: 1.95,
-          phaseMul: 1.25,
-          phaseOffset: 0.6,
-          ampScale: 1.0,
-          lineWidth: 2.8,
-          colorStart: `rgba(${rCore}, ${gCore}, ${bCore}, ${0.06 * visibilityAlpha})`,
-          colorMid: `rgba(${rCore}, ${gCore}, ${bCore}, ${(0.88) * visibilityAlpha})`,
-          colorEnd: `rgba(${rCore}, ${gCore}, ${bCore}, ${0.06 * visibilityAlpha})`,
-          fillAlpha: 0.085 * visibilityAlpha,
-          fillRgb: `${rCore}, ${gCore}, ${bCore}`,
-        },
-        {
-          freq: 3.15,
-          phaseMul: 1.65,
-          phaseOffset: 2.8,
-          ampScale: 0.56,
-          lineWidth: 1.35,
-          colorStart: `rgba(254, 243, 199, ${0.04 * visibilityAlpha})`,
-          colorMid: `rgba(254, 243, 199, ${(0.72 * (0.4 + smoothEnergy * 0.6)) * visibilityAlpha})`,
-          colorEnd: `rgba(254, 243, 199, ${0.04 * visibilityAlpha})`,
-          fillAlpha: 0,
-          fillRgb: '254, 243, 199',
-        },
+      const waveConfigs = [
+        { freq: 1.6, mul: 0.85, offset: 0, amp: 0.72, alpha: 0.18, width: 1.4 },
+        { freq: 2.1, mul: -1.1, offset: 1.5, amp: 1.0, alpha: 0.28, width: 2.0 },
       ];
 
-      const sampleCount = width < 640 ? 96 : 144;
-      const startX = width * 0.04;
-      const spanW = width * 0.92;
-
-      for (let l = 0; l < layers.length; l++) {
-        const layer = layers[l];
-        const strokeGrad = ctx.createLinearGradient(startX, centerY, startX + spanW, centerY);
-        strokeGrad.addColorStop(0, layer.colorStart);
-        strokeGrad.addColorStop(0.5, layer.colorMid);
-        strokeGrad.addColorStop(1, layer.colorEnd);
-
+      for (const w of waveConfigs) {
         ctx.beginPath();
         for (let i = 0; i <= sampleCount; i++) {
-          const u = i / sampleCount; // 0..1
+          const u = i / sampleCount;
           const x = startX + u * spanW;
-          // Smooth bell-curve envelope so wave tapers cleanly to 0 at screen edges
-          const distFromCenter = (u - 0.5) * 2; // -1..1
-          const envelope = Math.exp(-distFromCenter * distFromCenter * 3.1);
-
-          const primary = Math.sin(u * Math.PI * 2 * layer.freq + phase * layer.phaseMul + layer.phaseOffset);
-          const harmonic =
-            0.42 * Math.sin(u * Math.PI * 2 * (layer.freq * 1.85) - phase * 1.35 + layer.phaseOffset * 1.4) +
-            0.22 * Math.cos(u * Math.PI * 2 * (layer.freq * 2.9) + phase * 0.85);
-
-          const y = centerY + (primary * 0.72 + harmonic * 0.28) * maxAmp * layer.ampScale * envelope;
+          const dist = (u - 0.5) * 2;
+          const env = Math.exp(-dist * dist * 3.0);
+          const y =
+            centerY +
+            Math.sin(u * Math.PI * 2 * w.freq + phase * w.mul + w.offset) *
+              maxAmp *
+              w.amp *
+              env;
           if (i === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
-
-        ctx.strokeStyle = strokeGrad;
-        ctx.lineWidth = layer.lineWidth;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-
-        // Soft mirrored translucent acoustic body fill
-        if (layer.fillAlpha > 0) {
-          ctx.lineTo(startX + spanW, centerY);
-          ctx.lineTo(startX, centerY);
-          ctx.closePath();
-          ctx.fillStyle = `rgba(${layer.fillRgb}, ${layer.fillAlpha * (0.4 + smoothEnergy * 0.6)})`;
-          ctx.fill();
-        }
-      }
-
-      // 4. Delicate vertical harmonic ticks along center axis when actively speaking
-      const barCount = width < 640 ? 28 : 44;
-      const barSpan = width * 0.58;
-      const barStart = (width - barSpan) * 0.5;
-      for (let i = 0; i < barCount; i++) {
-        const u = i / (barCount - 1);
-        const x = barStart + u * barSpan;
-        const d = (u - 0.5) * 2;
-        const env = Math.exp(-d * d * 2.8);
-        const pulse = Math.abs(Math.sin(u * 9.5 + phase * 1.9) * Math.cos(u * 4.2 - phase * 1.1));
-        const barH = (2 + pulse * maxAmp * 0.68) * env;
-        ctx.beginPath();
-        ctx.moveTo(x, centerY - barH);
-        ctx.lineTo(x, centerY + barH);
-        ctx.strokeStyle = `rgba(${rCore}, ${gCore}, ${bCore}, ${(0.12 + 0.24 * smoothEnergy) * env * visibilityAlpha})`;
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = `rgba(${rCore}, ${gCore}, ${bCore}, ${w.alpha})`;
+        ctx.lineWidth = w.width;
         ctx.stroke();
       }
 
@@ -597,78 +579,13 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     };
 
     rafId = requestAnimationFrame(render);
-
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
     };
   }, [isOpen]);
 
-  // Stage pointer/touch swipe handlers (works on mobile touch & desktop mouse drag)
-  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isFlashcardOpen) return;
-    if ((e.target as HTMLElement).closest('button')) return;
-    pointerStartRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      time: Date.now(),
-      active: true,
-      pointerId: e.pointerId,
-    };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
-  };
-
-  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerStartRef.current?.active || isFlashcardOpen) return;
-    const dy = e.clientY - pointerStartRef.current.y;
-    const dx = e.clientX - pointerStartRef.current.x;
-
-    // Show subtle rising feedback when swiping up or left to summon flashcards
-    if (dy < -12 || dx < -18) {
-      const progress = Math.min(1, Math.max(-dy / 70, -dx / 85));
-      setPullProgress(progress);
-    } else {
-      setPullProgress(0);
-    }
-  };
-
-  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const start = pointerStartRef.current;
-    pointerStartRef.current = null;
-    setPullProgress(0);
-    if (!start?.active || isFlashcardOpen) return;
-
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    const elapsed = Date.now() - start.time;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-
-    // Swipe Up or Swipe Left -> Summon Key Word Flashcards
-    if ((dy < -46 && absY >= absX * 0.75) || (dx < -55 && absX > absY)) {
-      openFlashcards();
-      return;
-    }
-
-    // Swipe Down -> Exit Deep Focus Mask
-    if (dy > 110 && absY > absX * 1.2) {
-      playClickSound();
-      onExit();
-      return;
-    }
-
-    // Gentle Tap -> Toggle Play / Pause + briefly surface minimal controls
-    if (absX < 14 && absY < 14 && elapsed < 320) {
-      const willPlay = !isPlaying;
-      onTogglePlayPause();
-      showWhisper(willPlay ? '繼續聆聽故事' : '已暫停');
-      revealChromeBriefly(2800);
-    }
-  };
-
-  // Flashcard container swipe handlers (Left/Right: switch card, Down: dismiss)
+  // Flashcard container swipe handlers
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button')) return;
     cardPointerStartRef.current = {
@@ -706,18 +623,14 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       closeFlashcards();
       return;
     }
-
     if (dx < -45 && absX > absY) {
       goToNextCard();
       return;
     }
-
     if (dx > 45 && absX > absY) {
       goToPrevCard();
       return;
     }
-
-    // Tap on card face flips front/back
     if (absX < 12 && absY < 12 && elapsed < 300) {
       playClickSound();
       setIsFlipped((prev) => !prev);
@@ -726,6 +639,20 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
 
   if (typeof document === 'undefined') return null;
 
+  const displayEnglish =
+    currentStoryScript?.elementary.simpleEnglish || currentItem?.english || '準備就緒';
+  const displayChinese =
+    currentStoryScript?.elementary.simpleChinese || currentItem?.chinese || '';
+
+  const ringRadius = 46;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const safeTotalEcho = Math.max(1, echoTotalSeconds);
+  const echoRatio =
+    isEchoCountdown !== null
+      ? Math.max(0, Math.min(1, isEchoCountdown / safeTotalEcho))
+      : 0;
+  const ringOffset = ringCircumference * (1 - echoRatio);
+
   return createPortal(
     <AnimatePresence>
       {isOpen && (
@@ -733,113 +660,308 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
           id="drive-deep-focus-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="深層專注聆聽遮罩"
+          aria-label="行車安全 HUD 全螢幕盲操介面"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.28 }}
-          onMouseMove={() => {
-            if (!isFlashcardOpen) revealChromeBriefly(2600);
-          }}
-          className="fixed inset-0 z-[90] bg-[#02040a] text-slate-100 select-none overflow-hidden"
+          transition={{ duration: 0.22 }}
+          className="fixed inset-0 z-[90] bg-black text-slate-100 select-none overflow-hidden flex flex-col h-dvh"
         >
-          {/* Full-screen 60fps Dynamic Voice Waveform Canvas */}
-          <div
-            onPointerDown={handleStagePointerDown}
-            onPointerMove={handleStagePointerMove}
-            onPointerUp={handleStagePointerUp}
-            onPointerCancel={() => {
-              pointerStartRef.current = null;
-              setPullProgress(0);
-            }}
-            className="absolute inset-0 touch-none cursor-pointer"
-          >
-            <canvas ref={canvasRef} className="block w-full h-full" />
-          </div>
+          {/* Low-glare Ambient Waveform Background */}
+          <canvas
+            ref={canvasRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 block w-full h-full"
+          />
 
-          {/* Minimal Auto-Hiding Top Exit Trigger (completely hidden during listening, appears briefly on entry or interaction) */}
+          {/* 1. Always-Accessible Anti-Glare Top Header (Zero-bubble Exit Trigger) */}
           <div
-            className={`fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-5 pt-5 pb-3 transition-opacity duration-500 ${
-              chromeVisible && !isFlashcardOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
-            }`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-30 flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-2.5 border-b border-slate-900/90 bg-black/75 shrink-0"
           >
-            <div className="text-xs font-medium text-slate-400/90 tabular-nums truncate max-w-[60vw]">
-              {currentItem ? (
+            <div className="min-w-0 flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-400 tabular-nums overflow-hidden">
+              <span className="text-amber-300/95 font-bold whitespace-nowrap">行車安全 HUD</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{coPilotQuizState?.active ? '🎙️ 副駕抽考中' : modeLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono whitespace-nowrap">
+                {currentTrackNumber} / {totalTracks}
+              </span>
+              {repeatProgressText && !coPilotQuizState?.active && (
                 <>
-                  <span>第 {currentTrackNumber} / {totalTracks} 集</span>
-                  <span className="mx-1.5" aria-hidden="true">·</span>
-                  <span>{isPlaying ? '深層專注中' : '已暫停'}</span>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span className="hidden sm:inline text-cyan-300/90 whitespace-nowrap">
+                    {repeatProgressText}
+                  </span>
                 </>
-              ) : (
-                <span>深層專注中</span>
+              )}
+              {activeAccentLabel && !coPilotQuizState?.active && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-emerald-300 font-bold whitespace-nowrap">
+                    {activeAccentLabel}
+                  </span>
+                </>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                playClickSound();
-                onExit();
-              }}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900/75 hover:bg-slate-800/90 border border-slate-700/70 text-slate-200 hover:text-white text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <X className="w-4 h-4 shrink-0" />
-              <span>退出專注</span>
-            </button>
-          </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {flashcards.length > 0 && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openFlashcards();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Layers className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">關鍵單字卡</span>
+                </button>
+              )}
 
-          {/* Brief Center Whisper Feedback (only shown for 1.4s on tap play/pause) */}
-          <AnimatePresence>
-            {whisperText && !isFlashcardOpen && (
-              <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2 }}
-                className="fixed inset-x-0 top-1/2 -translate-y-24 flex justify-center pointer-events-none z-20"
+              <button
+                id="drive-hud-exit-btn"
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={handleExitClick}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 hover:text-white text-xs sm:text-sm font-black flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <span className="text-sm font-medium tracking-wide text-amber-200/90">
-                  {whisperText}
-                </span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Subtle Gesture Pull-Up Feedback Indicator */}
-          {pullProgress > 0.08 && !isFlashcardOpen && (
-            <div
-              style={{
-                opacity: Math.min(1, pullProgress * 1.15),
-                transform: `translateY(${(1 - pullProgress) * 18}px)`,
-              }}
-              className="fixed inset-x-0 bottom-12 flex flex-col items-center gap-1 pointer-events-none z-20"
-            >
-              <ChevronUp className="w-5 h-5 text-amber-300" />
-              <span className="text-xs font-medium text-amber-200 tracking-wide">
-                放開開啟關鍵單字快閃卡
-              </span>
+                <X className="w-4 h-4 shrink-0" />
+                <span>退出專注</span>
+              </button>
             </div>
-          )}
+          </div>
 
-          {/* Minimal Auto-Hiding Bottom Swipe Hint (auto-fades to 0 so ONLY waveform remains during story audio) */}
-          <div
-            className={`fixed bottom-0 left-0 right-0 z-20 flex flex-col items-center pb-7 pt-4 transition-opacity duration-500 ${
-              chromeVisible && !isFlashcardOpen && pullProgress <= 0.08
-                ? 'opacity-100'
-                : 'opacity-0 pointer-events-none'
-            }`}
-          >
+          {/* 2. Large-Print Night-Safe Sentence, Commute Stage & Co-Pilot Quiz Display */}
+          <div className="relative z-20 px-5 sm:px-8 pt-3 pb-2 flex flex-col items-center text-center shrink-0">
+            {commuteStageLabel && (
+              <div className="mb-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-mono font-bold text-amber-300/95 tabular-nums">
+                <span>{commuteStageLabel}</span>
+                {commuteRemainingText && (
+                  <>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span className="text-cyan-300">剩餘 {commuteRemainingText}</span>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="max-w-3xl w-full space-y-2">
+              {coPilotQuizState?.active ? (
+                <div className="py-1.5 space-y-2">
+                  <div className="text-xs sm:text-sm font-black text-amber-300 tracking-wide">
+                    🎙️ 副駕抽考中 · {coPilotQuizState.revealed ? '標準英文正解（播 2 遍）' : '請憑記憶說出英文'}
+                  </div>
+                  <div className="text-xl sm:text-3xl font-extrabold text-amber-100 leading-snug text-balance">
+                    「{coPilotQuizState.promptZh}」
+                  </div>
+                  {coPilotQuizState.revealed ? (
+                    <div className="font-en text-2xl sm:text-4xl font-extrabold text-cyan-300 leading-tight tracking-[0.015em] text-balance">
+                      {coPilotQuizState.answerEn}
+                    </div>
+                  ) : (
+                    <div className="text-xs sm:text-sm font-mono text-cyan-300/90">
+                      聽到「叮」後直接開口回答…
+                    </div>
+                  )}
+                </div>
+              ) : hideEnglishForRecall ? (
+                <div className="py-2 space-y-1.5">
+                  <div className="text-xs sm:text-sm font-bold text-cyan-300/90 tracking-wide">
+                    Pimsleur 主動回想 · 憑記憶說出英文
+                  </div>
+                  <div className="text-2xl sm:text-4xl font-extrabold text-amber-200 leading-snug text-balance">
+                    {displayChinese || '請回想對應英文句'}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="font-en text-2xl sm:text-4xl md:text-5xl font-extrabold text-slate-100 leading-tight tracking-[0.015em] text-balance">
+                    {displayEnglish}
+                  </div>
+                  {displayChinese && (
+                    <div className="text-base sm:text-xl font-semibold text-amber-300/85 leading-snug">
+                      {displayChinese}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {currentStepPrompt && (
+                <div className="text-xs sm:text-sm font-mono text-slate-400 truncate">
+                  {currentStepPrompt}
+                </div>
+              )}
+            </div>
+
+            {/* Whisper feedback toast */}
+            <AnimatePresence>
+              {whisperText && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16 }}
+                  className="mt-2 px-3.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold"
+                >
+                  {whisperText}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* 3. Main Eyes-Free 3-Column Blind-Touch Control Field (Left: Replay/Prev | Center: Play/Pause + Countdown Ring | Right: Next) */}
+          <div className="relative z-20 flex-1 min-h-0 px-3 sm:px-6 py-2 grid grid-cols-3 gap-2.5 sm:gap-4 items-stretch">
+            {/* Left Large Blind-Touch Zone: Replay Current (Long Press / Double Tap -> Previous) */}
             <button
+              id="drive-hud-left-zone"
               type="button"
-              onClick={openFlashcards}
-              className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              onPointerDown={handleLeftZonePointerDown}
+              onPointerUp={handleLeftZonePointerUp}
+              onPointerCancel={handleLeftZonePointerCancel}
+              onPointerLeave={handleLeftZonePointerCancel}
+              aria-label="重播本句，長按或雙擊回上一句"
+              className="h-full min-h-[140px] rounded-3xl bg-slate-950/70 hover:bg-slate-900/80 active:bg-slate-800/90 border border-slate-800/90 hover:border-amber-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
             >
-              <ChevronUp className="w-4 h-4 text-amber-400/80 shrink-0" />
-              <span>上滑或左滑呼叫關鍵單字快閃卡</span>
+              <RotateCcw className="w-9 h-9 sm:w-12 sm:h-12 text-amber-300/90 shrink-0" />
+              <div className="text-base sm:text-xl font-black text-slate-100">
+                重播本句
+              </div>
+              <div className="text-[11px] sm:text-xs text-slate-400 font-medium leading-tight">
+                長按或雙擊回上一句
+              </div>
+            </button>
+
+            {/* Center Huge Circular Play / Pause + Echo Countdown Ring */}
+            <div className="flex flex-col items-center justify-center min-h-[140px]">
+              <button
+                id="drive-hud-center-play"
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const willPlay = !isPlaying;
+                  onTogglePlayPause();
+                  showWhisper(willPlay ? '▶ 繼續播放' : '⏸ 已暫停');
+                }}
+                aria-label={isPlaying ? '暫停播放' : '開始播放'}
+                className={`relative w-36 h-36 sm:w-48 sm:h-48 rounded-full flex flex-col items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer touch-manipulation border-2 ${
+                  isEchoCountdown !== null
+                    ? 'bg-cyan-950/75 border-cyan-400/80 text-cyan-100 shadow-[0_0_32px_rgba(34,211,238,0.22)]'
+                    : isPlaying
+                    ? 'bg-amber-400/15 hover:bg-amber-400/20 border-amber-400/85 text-amber-200 shadow-[0_0_36px_rgba(251,191,36,0.18)]'
+                    : 'bg-amber-400 hover:bg-amber-300 border-amber-200 text-slate-950 shadow-[0_0_32px_rgba(251,191,36,0.25)]'
+                }`}
+              >
+                {/* Smooth SVG Circular Countdown Ring during Echo / Recall Pause */}
+                {isEchoCountdown !== null && (
+                  <svg
+                    viewBox="0 0 104 104"
+                    className="pointer-events-none absolute inset-0 w-full h-full -rotate-90"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx="52"
+                      cy="52"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="rgba(34,211,238,0.18)"
+                      strokeWidth="4.5"
+                    />
+                    <circle
+                      cx="52"
+                      cy="52"
+                      r={ringRadius}
+                      fill="none"
+                      stroke="#22d3ee"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringOffset}
+                      style={{ transition: 'stroke-dashoffset 850ms linear' }}
+                    />
+                  </svg>
+                )}
+
+                {isEchoCountdown !== null ? (
+                  <>
+                    <span className="text-4xl sm:text-5xl font-black font-mono tabular-nums text-cyan-200 leading-none">
+                      {isEchoCountdown}
+                    </span>
+                    <span className="text-xs sm:text-sm font-black text-cyan-300">
+                      {coPilotQuizState?.active ? '副駕抽考 · 開口答' : '開口唸 · 點擊暫停'}
+                    </span>
+                  </>
+                ) : isPlaying ? (
+                  <>
+                    <Pause className="w-11 h-11 sm:w-14 sm:h-14 fill-current shrink-0" />
+                    <span className="text-sm sm:text-base font-black">暫停</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-11 h-11 sm:w-14 sm:h-14 fill-current translate-x-0.5 shrink-0" />
+                    <span className="text-sm sm:text-base font-black">播放</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Right Large Blind-Touch Zone: Next Track */}
+            <button
+              id="drive-hud-right-zone"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onNextTrack();
+                showWhisper('⏭ 已切換至下一句');
+              }}
+              aria-label="下一句"
+              className="h-full min-h-[140px] rounded-3xl bg-slate-950/70 hover:bg-slate-900/80 active:bg-slate-800/90 border border-slate-800/90 hover:border-cyan-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
+            >
+              <SkipForward className="w-9 h-9 sm:w-12 sm:h-12 text-cyan-300/90 shrink-0" />
+              <div className="text-base sm:text-xl font-black text-slate-100">
+                下一句
+              </div>
+              <div className="text-[11px] sm:text-xs text-slate-400 font-medium leading-tight">
+                點擊立即跳下一句
+              </div>
             </button>
           </div>
 
-          {/* Key Word Flashcard Overlay (Summoned via Swipe Up / Swipe Left) */}
+          {/* 4. Full-Width Bottom Blind-Touch Bar: Mark as Difficult / Due For Review */}
+          <div className="relative z-20 px-3 sm:px-6 pb-4 pt-2 shrink-0">
+            <button
+              id="drive-hud-mark-review"
+              type="button"
+              onClick={handleMarkReviewTap}
+              className={`w-full min-h-[68px] sm:min-h-[76px] rounded-2xl border-2 font-black text-base sm:text-xl flex items-center justify-center gap-2.5 transition-colors cursor-pointer touch-manipulation ${
+                reviewJustMarked || isMarkedForReview
+                  ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                  : 'bg-slate-950/90 hover:bg-slate-900 active:bg-amber-500/20 border-amber-500/40 text-amber-300'
+              }`}
+            >
+              <Star
+                className={`w-6 h-6 shrink-0 ${
+                  reviewJustMarked || isMarkedForReview ? 'fill-amber-400 text-amber-400' : 'text-amber-400'
+                }`}
+              />
+              <span>
+                {reviewJustMarked
+                  ? '已加入今日待複習清單！'
+                  : isMarkedForReview
+                  ? '已標記待複習 · 再次點擊加強排程'
+                  : '沒聽懂，標記待複習'}
+              </span>
+            </button>
+          </div>
+
+          {/* Optional Parked Key Word Flashcard Sheet */}
           <AnimatePresence>
             {isFlashcardOpen && activeCard && (
               <motion.div
@@ -847,7 +969,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="fixed inset-0 z-30 flex flex-col justify-end sm:justify-center items-center bg-[#02040a]/70 backdrop-blur-sm p-0 sm:p-6"
+                className="fixed inset-0 z-40 flex flex-col justify-end sm:justify-center items-center bg-black/80 backdrop-blur-sm p-0 sm:p-6"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) closeFlashcards();
                 }}
@@ -856,7 +978,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   initial={{ y: 72, opacity: 0, scale: 0.98 }}
                   animate={{ y: 0, opacity: 1, scale: 1 }}
                   exit={{ y: 84, opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   onPointerDown={handleCardPointerDown}
                   onPointerMove={handleCardPointerMove}
                   onPointerUp={handleCardPointerUp}
@@ -864,26 +986,26 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     cardPointerStartRef.current = null;
                     setCardDragX(0);
                   }}
-                  className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-950/95 border-t sm:border border-slate-800 shadow-2xl overflow-hidden touch-none"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-slate-950 border-t sm:border border-slate-800 shadow-2xl overflow-hidden touch-none"
                 >
-                  {/* Sheet Grab Handle & Header */}
                   <div className="pt-3 px-5 pb-3 border-b border-slate-800/80">
                     <div className="w-10 h-1.5 rounded-full bg-slate-700/80 mx-auto mb-3" />
                     <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-xs text-slate-400 tabular-nums">
-                          <span className="text-amber-300 font-semibold">關鍵單字快閃卡</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{activeCard.roleLabel}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono">{safeCardIndex + 1} / {flashcards.length}</span>
-                        </div>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400 tabular-nums">
+                        <span className="text-amber-300 font-semibold">關鍵單字快閃卡</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{activeCard.roleLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">
+                          {safeCardIndex + 1} / {flashcards.length}
+                        </span>
                       </div>
 
                       <button
                         type="button"
                         onClick={closeFlashcards}
-                        aria-label="收合快閃卡回到波形專注"
+                        aria-label="收合快閃卡回到行車 HUD"
                         className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/70 transition-colors cursor-pointer shrink-0"
                       >
                         <X className="w-5 h-5" />
@@ -891,21 +1013,19 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     </div>
                   </div>
 
-                  {/* Interactive Flashcard Face (Tap to flip Front / Back, Swipe Left / Right to switch) */}
                   <div className="px-5 py-6 sm:px-7 sm:py-7">
                     <div
                       style={{
                         transform: `translateX(${cardDragX}px)`,
                         transition: cardDragX === 0 ? 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none',
                       }}
-                      className="min-h-[248px] flex flex-col justify-between rounded-2xl bg-slate-900/75 border border-slate-800/90 p-5 sm:p-6 cursor-pointer"
+                      className="min-h-[240px] flex flex-col justify-between rounded-2xl bg-slate-900/75 border border-slate-800/90 p-5 sm:p-6 cursor-pointer"
                     >
                       {!isFlipped ? (
                         <>
-                          {/* Front: Key Word + Phonetics + Meaning */}
                           <div className="space-y-3 text-center">
                             <div
-                              className={`font-bold tracking-tight text-white break-words ${
+                              className={`font-en font-bold tracking-tight text-white break-words ${
                                 activeCard.isSentenceCard
                                   ? 'text-xl sm:text-2xl leading-snug'
                                   : 'text-3xl sm:text-4xl'
@@ -915,7 +1035,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                             </div>
 
                             {activeCard.kkPhonetic && (
-                              <div className="text-sm font-mono text-cyan-300/95 tracking-wide">
+                              <div className="text-sm font-phonetic text-cyan-300/95 tracking-wide">
                                 {activeCard.kkPhonetic}
                               </div>
                             )}
@@ -925,7 +1045,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                             </div>
                           </div>
 
-                          {/* Taiwan Homophone & Zhuyin Aid */}
                           {(activeCard.taiwanSound || activeCard.zhuyin) && (
                             <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-1.5 text-center">
                               {activeCard.taiwanSound && (
@@ -943,7 +1062,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                             </div>
                           )}
 
-                          {/* Action Strip: Slow Pronunciation & Flip Hint */}
                           <div className="mt-5 flex items-center justify-between gap-3 pt-2">
                             <button
                               type="button"
@@ -968,17 +1086,16 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                               className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-cyan-300 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                             >
                               <RotateCw className="w-3.5 h-3.5 shrink-0" />
-                              <span>看故事例句</span>
+                              <span>看完整例句</span>
                             </button>
                           </div>
                         </>
                       ) : (
                         <>
-                          {/* Back: Full Story Sentence + Polite Upgrade + Memory Tip */}
                           <div className="space-y-4">
                             <div>
-                              <div className="text-xs text-slate-400 mb-1">本集故事原句</div>
-                              <div className="text-lg font-bold text-white leading-snug">
+                              <div className="text-xs text-slate-400 mb-1">本句原句</div>
+                              <div className="font-en text-lg font-bold text-white leading-snug">
                                 {activeCard.exampleEn}
                               </div>
                               <div className="text-sm text-amber-300 mt-1">
@@ -989,7 +1106,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                             {activeCard.upgradeEn && (
                               <div className="pt-3 border-t border-slate-800/80">
                                 <div className="text-xs text-slate-400 mb-1">禮貌加分說法</div>
-                                <div className="text-sm font-semibold text-cyan-200">
+                                <div className="font-en text-sm font-semibold text-cyan-200">
                                   {activeCard.upgradeEn}
                                 </div>
                                 {activeCard.upgradeZh && (
@@ -1041,7 +1158,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                       )}
                     </div>
 
-                    {/* Progress Dots / Segments (functional navigation) */}
                     {flashcards.length > 1 && (
                       <div className="flex items-center justify-center gap-1.5 mt-4">
                         {flashcards.map((fc, idx) => (
@@ -1065,7 +1181,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     )}
                   </div>
 
-                  {/* Thumb-Zone Bottom Controls */}
                   <div className="px-5 pb-5 pt-3 border-t border-slate-800/80 bg-slate-950 flex items-center justify-between gap-2">
                     <button
                       type="button"
@@ -1078,42 +1193,13 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                       <span>上一張</span>
                     </button>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          onTogglePlayPause();
-                        }}
-                        aria-label={isPlaying ? '暫停故事音頻' : '繼續播放故事音頻'}
-                        className="min-h-[46px] min-w-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        {isPlaying ? (
-                          <>
-                            <Pause className="w-4 h-4 fill-current shrink-0" />
-                            <span>暫停</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-4 h-4 fill-current shrink-0" />
-                            <span>播放</span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          onNextTrack();
-                        }}
-                        aria-label="下一集故事"
-                        title="下一集故事"
-                        className="min-h-[46px] min-w-[46px] rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                      >
-                        <SkipForward className="w-4 h-4" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={closeFlashcards}
+                      className="min-h-[46px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      返回行車 HUD
+                    </button>
 
                     <button
                       type="button"
@@ -1125,11 +1211,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                       <span>下一張</span>
                       <ChevronRight className="w-4 h-4 shrink-0" />
                     </button>
-                  </div>
-
-                  {/* Quiet Footer Swipe Hint */}
-                  <div className="pb-3.5 text-center text-[11px] text-slate-500">
-                    左右滑切換單字 · 下滑返回波形專注
                   </div>
                 </motion.div>
               </motion.div>

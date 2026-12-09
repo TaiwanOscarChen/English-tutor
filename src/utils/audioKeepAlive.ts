@@ -115,6 +115,24 @@ export interface MediaSessionMetadataPayload {
   artwork?: { src: string; sizes: string; type: string }[];
 }
 
+const FSE_MEDIA_ARTWORK_SVG =
+  'data:image/svg+xml;charset=utf-8,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#020617"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+      <circle cx="256" cy="256" r="176" fill="none" stroke="#fbbf24" stroke-width="14" opacity="0.9"/>
+      <circle cx="256" cy="256" r="118" fill="none" stroke="#38bdf8" stroke-width="6" opacity="0.5"/>
+      <text x="256" y="244" text-anchor="middle" fill="#fbbf24" font-family="system-ui,sans-serif" font-size="78" font-weight="900">FSE</text>
+      <text x="256" y="308" text-anchor="middle" fill="#e2e8f0" font-family="system-ui,sans-serif" font-size="34" font-weight="700">DRIVE STUDIO</text>
+    </svg>`
+  );
+
 /**
  * Updates browser MediaSession API for in-car Bluetooth screens, steering wheel controls, and lock screens
  */
@@ -123,8 +141,12 @@ export function updateCarMediaSession(
   handlers: {
     onPlay?: () => void;
     onPause?: () => void;
+    onStop?: () => void;
     onNext?: () => void;
     onPrev?: () => void;
+    onSeekBackward?: () => void;
+    onSeekForward?: () => void;
+    playbackState?: 'playing' | 'paused' | 'none';
   }
 ): void {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -133,33 +155,36 @@ export function updateCarMediaSession(
     const MediaMeta = (window as any).MediaMetadata || (navigator as any).mediaSession?.metadata?.constructor;
     if (MediaMeta) {
       navigator.mediaSession.metadata = new MediaMeta({
-        title: metadata.title,
-        artist: metadata.artist,
-        album: metadata.album,
+        title: metadata.title || 'FSE Studio 駕車隨身聽',
+        artist: metadata.artist || '半導體無塵室英語',
+        album: metadata.album || 'FSE Studio',
         artwork: metadata.artwork || [
           {
-            src: 'https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=512&q=80',
+            src: FSE_MEDIA_ARTWORK_SVG,
             sizes: '512x512',
-            type: 'image/jpeg'
+            type: 'image/svg+xml'
           }
         ]
       });
     }
 
-    navigator.mediaSession.playbackState = 'playing';
+    navigator.mediaSession.playbackState = handlers.playbackState || 'playing';
 
-    if (handlers.onPlay) {
-      navigator.mediaSession.setActionHandler('play', handlers.onPlay);
-    }
-    if (handlers.onPause) {
-      navigator.mediaSession.setActionHandler('pause', handlers.onPause);
-    }
-    if (handlers.onNext) {
-      navigator.mediaSession.setActionHandler('nexttrack', handlers.onNext);
-    }
-    if (handlers.onPrev) {
-      navigator.mediaSession.setActionHandler('previoustrack', handlers.onPrev);
-    }
+    const bindAction = (action: MediaSessionAction, fn?: () => void) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, fn || null);
+      } catch {
+        // Some browsers do not support all MediaSessionAction values
+      }
+    };
+
+    bindAction('play', handlers.onPlay);
+    bindAction('pause', handlers.onPause);
+    bindAction('stop', handlers.onStop || handlers.onPause);
+    bindAction('nexttrack', handlers.onNext);
+    bindAction('previoustrack', handlers.onPrev);
+    bindAction('seekbackward', handlers.onSeekBackward || handlers.onPrev);
+    bindAction('seekforward', handlers.onSeekForward || handlers.onNext);
   } catch (err) {
     console.warn("MediaSession update notice:", err);
   }
@@ -174,3 +199,19 @@ export function pauseCarMediaSession(): void {
     navigator.mediaSession.playbackState = 'paused';
   } catch (err) {}
 }
+
+/**
+ * Clears MediaSession handlers cleanly on unmount
+ */
+export function clearCarMediaSessionHandlers(): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.playbackState = 'none';
+    (['play', 'pause', 'stop', 'nexttrack', 'previoustrack', 'seekbackward', 'seekforward'] as MediaSessionAction[]).forEach((action) => {
+      try {
+        navigator.mediaSession.setActionHandler(action, null);
+      } catch {}
+    });
+  } catch {}
+}
+

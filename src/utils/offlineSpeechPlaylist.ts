@@ -580,10 +580,29 @@ class OfflineSpeechPlaylistEngine {
     }
   }
 
+  private isSuppressed: boolean = false;
+
+  /**
+   * 進入駕車隨身聽等獨佔音源模式時，暫停並禁止離線自動搶播
+   */
+  public setSuppressed(suppressed: boolean) {
+    this.isSuppressed = suppressed;
+    if (suppressed) {
+      if (this.offlineAutoStartTimer) {
+        clearTimeout(this.offlineAutoStartTimer);
+        this.offlineAutoStartTimer = null;
+      }
+      if (this.isPlaying && !this.isPaused) {
+        this.pause();
+      }
+    }
+  }
+
   /**
    * 偵測到離線時自動觸發朗讀（若啟用 autoStartOnOffline 且尚未播放中）
    */
   public handleOfflineDetected() {
+    if (this.isSuppressed) return;
     if (this.config.autoStartOnOffline && !this.isPlaying) {
       if (this.offlineAutoStartTimer) {
         clearTimeout(this.offlineAutoStartTimer);
@@ -591,7 +610,7 @@ class OfflineSpeechPlaylistEngine {
       // 稍微延遲 600ms 讓用戶看到離線提示後平順啟動
       this.offlineAutoStartTimer = setTimeout(() => {
         this.offlineAutoStartTimer = null;
-        if (!this.isPlaying && this.config.autoStartOnOffline) {
+        if (!this.isSuppressed && !this.isPlaying && this.config.autoStartOnOffline) {
           this.start(0);
         }
       }, 600);

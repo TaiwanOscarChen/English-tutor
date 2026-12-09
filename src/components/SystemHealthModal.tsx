@@ -245,14 +245,17 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="晶圓系統強化監控中心"
-        onClick={() => {
-          cancelSpeech();
-          setTestSpeechActive(false);
-          onClose();
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) {
+            cancelSpeech();
+            setTestSpeechActive(false);
+            onClose();
+          }
         }}
         className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto"
       >
         <motion.div
+          onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           initial={{ scale: 0.94, opacity: 0, y: 16 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -432,7 +435,7 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({
 
                   <div className="text-xs text-slate-300 space-y-1 font-mono text-[11px] bg-slate-900/90 p-2 rounded-lg border border-slate-800/80 tabular-nums">
                     <div><span className="text-slate-400">主模型：</span><span className="text-cyan-200 font-bold">{report?.aiEngine.primaryModel || 'gemini-4-hydrogen'}</span></div>
-                    <div><span className="text-slate-400">備援機制：</span><span className="text-amber-200">gemini-3.1-flash-lite ➔ 離線教材包</span></div>
+                    <div><span className="text-slate-400">備援機制：</span><span className="text-amber-200">gemini-3.1-flash-lite → 離線教材包</span></div>
                     <div><span className="text-slate-400">更迭輪次：</span><span className="text-emerald-300 font-bold">第 {cycleNumber || report?.aiEngine.activeCycle || 18} 輪</span></div>
                   </div>
 

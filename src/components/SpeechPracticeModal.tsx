@@ -1525,7 +1525,7 @@ export const SpeechPracticeModal: React.FC<SpeechPracticeModalProps> = ({
                 className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-400/20 active:scale-95 transition-all cursor-pointer touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 <Mic className="w-4 h-4 text-slate-950" />
-                <span>點擊啟用麥克風 ✕ 開始口說實測</span>
+                <span>點擊啟用麥克風 · 開始口說實測</span>
               </button>
             )}
 

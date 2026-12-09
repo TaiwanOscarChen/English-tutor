@@ -818,7 +818,8 @@ function escapeXmlForSsml(input: string): string {
 function resolveEdgeNeuralVoices(
   tl: "en" | "zh-TW",
   tone: TtsToneMode,
-  emotion: ContextualEmotionLevel = "neutral"
+  emotion: ContextualEmotionLevel = "neutral",
+  isUkAccent: boolean = false
 ): Array<{ voice: string; locale: string }> {
   if (tl === "zh-TW") {
     // 故障碼／重度警報：切換至張力更強、咬字果斷急促的男聲 YunjianNeural
@@ -845,6 +846,13 @@ function resolveEdgeNeuralVoices(
     return [
       { voice: "zh-CN-YunxiNeural", locale: "zh-CN" },
       { voice: "zh-CN-YunyangNeural", locale: "zh-CN" },
+    ];
+  }
+  // British English (en-GB): natural conversational British male Neural AI voices for US/UK dual-accent training
+  if (isUkAccent) {
+    return [
+      { voice: "en-GB-RyanNeural", locale: "en-GB" },
+      { voice: "en-GB-ThomasNeural", locale: "en-GB" },
     ];
   }
   // English (en-US): studio-grade ultra-conversational American male AI voices
@@ -882,9 +890,10 @@ async function synthesizeViaEdgeNeuralTts(
   style: TtsStyleMode,
   speedBucket: number,
   emotion: ContextualEmotionLevel = "neutral",
-  pressure: TtsPressureLevel = "low"
+  pressure: TtsPressureLevel = "low",
+  isUkAccent: boolean = false
 ): Promise<{ buffer: Buffer; voiceName: string; bakedRate: number } | null> {
-  const candidates = resolveEdgeNeuralVoices(tl, tone, emotion);
+  const candidates = resolveEdgeNeuralVoices(tl, tone, emotion, isUkAccent);
   const safeXmlText = escapeXmlForSsml(shapeTextForMelodicSpeech(text, tl, emotion));
   if (!safeXmlText) return null;
 
@@ -1007,6 +1016,8 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
     }
 
     const tl = langParam.toLowerCase().startsWith("zh") ? "zh-TW" : "en";
+    const isUkAccent = tl === "en" && /^en[-_]gb$/i.test(langParam);
+    const cacheLangTag = isUkAccent ? "en-GB" : tl;
     const resolvedEmotion: ContextualEmotionLevel =
       emotionParam === "auto"
         ? analyzeSpeechContextEmotion(rawText).level
@@ -1015,7 +1026,7 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
     const voiceName = MALE_TTS_VOICES.has(requestedVoice)
       ? requestedVoice
       : resolveDefaultVoiceForTone(tone, tl, resolvedEmotion);
-    const cacheKey = `${tl}:${tone}:${style}:emo_${resolvedEmotion}:prs_${pressure}:${voiceName}:spd${speedBucket.toFixed(2)}:fluent-ai-v12:${rawText.toLowerCase()}`;
+    const cacheKey = `${cacheLangTag}:${tone}:${style}:emo_${resolvedEmotion}:prs_${pressure}:${voiceName}:spd${speedBucket.toFixed(2)}:fluent-ai-v12:${rawText.toLowerCase()}`;
 
     if (ttsAudioCache.has(cacheKey)) {
       const cached = ttsAudioCache.get(cacheKey)!;
@@ -1050,7 +1061,10 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
           if (ttsAi) {
             const isShortWord = isShortIsolatedPhrase(rawText, tl);
             const melodicText = shapeTextForMelodicSpeech(rawText, tl, resolvedEmotion);
-            const metadataStyle = resolveTtsSpeechMetadataStyle(tone, style, tl, isShortWord, resolvedEmotion, pressure);
+            const baseMetadataStyle = resolveTtsSpeechMetadataStyle(tone, style, tl, isShortWord, resolvedEmotion, pressure);
+            const metadataStyle = isUkAccent
+              ? `Speak with a crisp, natural British English (en-GB) accent. ${baseMetadataStyle}`
+              : baseMetadataStyle;
             const neuralModels: Array<"gemini-3.8-flash-tts" | "gemini-3.8-flash-lite-tts"> = [
               "gemini-3.8-flash-tts",
               "gemini-3.8-flash-lite-tts",
@@ -1135,7 +1149,7 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
           }
 
           // 2. Tier 2: Studio Multilingual Conversational Male Neural AI TTS (24kHz 96kbps MP3 with contextual emotion & pressure-matched rhythm)
-          const edgeResult = await synthesizeViaEdgeNeuralTts(rawText, tl, tone, style, speedBucket, resolvedEmotion, pressure);
+          const edgeResult = await synthesizeViaEdgeNeuralTts(rawText, tl, tone, style, speedBucket, resolvedEmotion, pressure, isUkAccent);
           if (edgeResult && edgeResult.buffer.length > 256) {
             const entry: CachedTtsEntry = {
               buffer: edgeResult.buffer,
@@ -2737,7 +2751,7 @@ app.post("/api/3day-auto-update", async (req, res) => {
 // POST /api/analyze-speech - AI Speech & Taiwanese Phonetic Diagnostics
 app.post("/api/analyze-speech", async (req, res) => {
   const rawTarget = String(req.body?.targetSentence || "").trim().slice(0, 400);
-  const rawTranscript = String(req.body?.userTranscript || "").trim().slice(0, 600);
+  const rawTranscript = String(req.body?.userTranscript ?? req.body?.spokenText ?? "").trim().slice(0, 600);
   const targetSentence = sanitizeTextToPublicSafe(rawTarget).text || rawTarget;
   const userTranscript = sanitizeTextToPublicSafe(rawTranscript).text || rawTranscript;
   const defaultSpeechAnalysis = {
@@ -2914,24 +2928,60 @@ function buildSmartLocalDecomposition(rawSentence: string) {
   const phoneticTaiwan = `【 ${phoneticParts.join(" ｜ ")} 】`;
   const zhuyinPhonetic = convertPhoneticToZhuyin(phoneticTaiwan);
 
-  // 智能切分 S (主角) / V (動作) / Bridge (橋樑) / O (東西)
-  const bridgeWords = new Set(["the", "a", "an", "to", "in", "on", "at", "for", "with", "from", "by", "of", "into", "before", "after", "during"]);
-  let verbIdx = defs.findIndex((d, idx) => idx > 0 && d.def.partOfSpeech.startsWith("v"));
-  if (verbIdx === -1) {
-    verbIdx = tokens.length > 1 ? 1 : 0;
+  // 智能切分 S (主角) / V (動作) / Bridge (橋樑) / O (東西) — 嚴格區分祈使句與陳述句
+  const bridgeWords = new Set(["the", "a", "an", "this", "that", "to", "in", "on", "at", "for", "with", "from", "by", "of", "into"]);
+  const articleWords = new Set(["the", "a", "an", "this", "that"]);
+  const nonImperativeStarters = new Set(["i", "we", "you", "he", "she", "they", "it", "the", "a", "an", "this", "that", "there", "here", "what", "which", "who", "where", "when", "why", "how"]);
+  const imperativeVerbList = new Set(["purge", "check", "test", "clean", "reset", "align", "replace", "inspect", "scan", "place", "run", "open", "close", "stop", "start", "load", "set", "switch", "press", "export", "trace", "wait", "lock", "calibrate", "adjust", "fix", "tune", "verify", "submit", "teach", "fill", "wipe", "vent", "swap", "clear", "reboot", "monitor", "isolate", "turn", "keep", "degas", "bypass", "enable", "disable", "unload", "hold", "change", "please"]);
+
+  const firstClean = (defs[0]?.clean || "").toLowerCase();
+  const hasLinkingAfterFirst = defs.some((d, i) => i > 0 && /^(is|are|was|were|looks|seems|stays)$/i.test(d.clean));
+  const isImperative =
+    defs.length >= 2 &&
+    !cleanSentence.endsWith("?") &&
+    !nonImperativeStarters.has(firstClean) &&
+    !hasLinkingAfterFirst &&
+    (imperativeVerbList.has(firstClean) || defs[0]?.def?.partOfSpeech?.startsWith("v"));
+
+  let subjectTokens: typeof defs = [];
+  let actionTokens: typeof defs = [];
+  let bridgeTokens: typeof defs = [];
+  let objectTokens: typeof defs = [];
+
+  if (isImperative) {
+    const actCount = firstClean === "please" && defs.length >= 3 ? 2 : 1;
+    actionTokens = defs.slice(0, actCount);
+    const rest = defs.slice(actCount);
+    if (rest.length >= 2 && bridgeWords.has(rest[0].clean.toLowerCase())) {
+      if (rest.length >= 3 && !articleWords.has(rest[0].clean.toLowerCase()) && articleWords.has(rest[1].clean.toLowerCase())) {
+        bridgeTokens = rest.slice(0, 2);
+        objectTokens = rest.slice(2);
+      } else {
+        bridgeTokens = [rest[0]];
+        objectTokens = rest.slice(1);
+      }
+    } else {
+      objectTokens = rest;
+    }
+  } else {
+    let verbIdx = defs.findIndex((d, idx) => idx > 0 && d.def.partOfSpeech.startsWith("v"));
+    if (verbIdx === -1) {
+      verbIdx = defs.length > 1 ? 1 : 0;
+    }
+    subjectTokens = defs.slice(0, Math.max(1, verbIdx));
+    actionTokens = [defs[verbIdx] || defs[0]];
+    const rest = defs.slice(verbIdx + 1);
+    if (rest.length >= 2 && bridgeWords.has(rest[0].clean.toLowerCase())) {
+      bridgeTokens = [rest[0]];
+      objectTokens = rest.slice(1);
+    } else {
+      objectTokens = rest;
+    }
   }
 
-  const subjectTokens = defs.slice(0, Math.max(1, verbIdx));
-  const actionToken = defs[verbIdx] || defs[0];
-  const restTokens = defs.slice(verbIdx + 1);
-
-  const bridgeIdx = restTokens.findIndex((d) => bridgeWords.has(d.clean.toLowerCase()));
-  const bridgeToken = bridgeIdx >= 0 ? restTokens[bridgeIdx] : null;
-  const objectTokens = restTokens.length > 0 ? restTokens : [defs[defs.length - 1]];
-
   const formatBlock = (items: typeof defs, roleIcon: string) => {
-    if (!items || items.length === 0) return `the tool (${roleIcon} 機台設備)`;
-    const eng = items.map((i) => i.raw).join(" ");
+    if (!items || items.length === 0) return "";
+    const eng = items.map((i) => i.raw.replace(/[.,!?;:]+$/g, "")).join(" ");
     const zh = items
       .map((i) => i.def.translation.split("/")[0].trim())
       .filter((t) => t && t !== "工程術語" && t !== "符號")
@@ -2945,18 +2995,25 @@ function buildSmartLocalDecomposition(rawSentence: string) {
       .filter((t) => t && t !== "符號")
       .join("") + "。";
 
+  const actionRaw = actionTokens.map((a) => a.raw.replace(/[.,!?;:]+$/g, "")).join(" ");
+  const bridgeRaw = bridgeTokens.map((b) => b.raw.replace(/[.,!?;:]+$/g, "")).join(" ");
+  const objectRaw = objectTokens.map((o) => o.raw.replace(/[.,!?;:]+$/g, "")).join(" ");
+  const subjectRaw = subjectTokens.map((s) => s.raw.replace(/[.,!?;:]+$/g, "")).join(" ");
+
   return {
     english_sentence: cleanSentence,
     chinese_translation: chineseSentence || "我們檢視晶圓製程機台狀態。",
     components: {
       subject: formatBlock(subjectTokens, "👤"),
-      action: formatBlock(actionToken ? [actionToken] : [], "🏃‍♂️"),
-      bridge: bridgeToken ? formatBlock([bridgeToken], "🌉") : "the (🌉 橋樑)",
+      action: formatBlock(actionTokens, "🏃‍♂️"),
+      bridge: formatBlock(bridgeTokens, "🌉"),
       object: formatBlock(objectTokens, "📦"),
     },
     phonetic_taiwan: phoneticTaiwan,
     phonetic_zhuyin: zhuyinPhonetic,
-    memory_trick: `無塵室實戰口訣：先抓主角「${subjectTokens.map((s) => s.raw).join(" ")}」，接著做動作「${actionToken?.raw || "check"}」，鎖定目標「${objectTokens.map((o) => o.raw).join(" ")}」，諧音連讀 ${phoneticTaiwan} 一口氣完成交接！`,
+    memory_trick: isImperative
+      ? `祈使句口訣：直接做動作「${actionRaw}」${bridgeRaw ? `，透過「${bridgeRaw}」` : ""}，鎖定目標「${objectRaw}」，諧音連讀 ${phoneticTaiwan} 一口氣完成指令！`
+      : `無塵室實戰口訣：先抓主角「${subjectRaw}」，接著做動作「${actionRaw}」，鎖定目標「${objectRaw}」，諧音連讀 ${phoneticTaiwan} 一口氣完成交接！`,
   };
 }
 
@@ -2994,32 +3051,38 @@ app.post("/api/decompose-sentence", async (req, res) => {
 5. memory_trick: 生動諧音與無塵室畫面記憶故事
 `;
 
-    const response = await generateContentWithRetry(ai, {
-      contents: promptText,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            english_sentence: { type: Type.STRING },
-            chinese_translation: { type: Type.STRING },
-            components: {
-              type: Type.OBJECT,
-              properties: {
-                subject: { type: Type.STRING },
-                action: { type: Type.STRING },
-                object: { type: Type.STRING },
-                bridge: { type: Type.STRING }
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        contents: promptText,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              english_sentence: { type: Type.STRING },
+              chinese_translation: { type: Type.STRING },
+              components: {
+                type: Type.OBJECT,
+                properties: {
+                  subject: { type: Type.STRING },
+                  action: { type: Type.STRING },
+                  object: { type: Type.STRING },
+                  bridge: { type: Type.STRING }
+                },
+                required: ["subject", "action", "object"]
               },
-              required: ["subject", "action", "object"]
+              phonetic_taiwan: { type: Type.STRING },
+              memory_trick: { type: Type.STRING }
             },
-            phonetic_taiwan: { type: Type.STRING },
-            memory_trick: { type: Type.STRING }
-          },
-          required: ["english_sentence", "chinese_translation", "components", "phonetic_taiwan", "memory_trick"]
+            required: ["english_sentence", "chinese_translation", "components", "phonetic_taiwan", "memory_trick"]
+          }
         }
-      }
-    });
+      },
+      "gemini-4-hydrogen",
+      ["gemini-3.1-flash-lite"],
+      { primaryTimeoutMs: 6500, fallbackTimeoutMs: 4000 }
+    );
 
     const result = safeParseJson<any>(response.text, {});
     const rawComp = result?.components || {};
@@ -3917,10 +3980,11 @@ app.post("/api/stress-test", async (req, res) => {
     for (let i = 0; i < iterations; i++) {
       const sentence = sampleTerms[i % sampleTerms.length];
       const decomposed = buildSmartLocalDecomposition(sentence);
+      const isImperativeSample = /^(please|check)\b/i.test(sentence.trim());
       if (
         decomposed.phonetic_taiwan &&
         decomposed.phonetic_zhuyin &&
-        decomposed.components.subject &&
+        (isImperativeSample || Boolean(decomposed.components.subject)) &&
         decomposed.components.action &&
         decomposed.components.object
       ) {
@@ -4317,8 +4381,10 @@ app.post("/api/chat-stream", async (req, res) => {
   res.flushHeaders?.();
 
   let clientDisconnected = false;
-  req.on("close", () => {
-    clientDisconnected = true;
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      clientDisconnected = true;
+    }
   });
 
   const sendEvent = (payload: Record<string, any>) => {

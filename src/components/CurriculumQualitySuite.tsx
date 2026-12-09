@@ -281,7 +281,7 @@ export const CurriculumQualitySuite: React.FC<CurriculumQualitySuiteProps> = ({
           </div>
           <div>
             <h3 className="text-sm sm:text-base font-black text-slate-100 flex items-center gap-2 flex-wrap">
-              <span>全量教材發音壓測 ✕ 國小拆解法 AI 審計中心</span>
+              <span>全量教材發音壓測 · 國小拆解法 AI 審計中心</span>
               <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/35 text-[10px] font-mono font-bold text-cyan-300">
                 baseLessons: {baseLessons.length} 句
               </span>
@@ -821,7 +821,7 @@ export const CurriculumQualitySuite: React.FC<CurriculumQualitySuiteProps> = ({
                               <span className="line-through text-rose-300/80 font-mono">
                                 {sug.originalSentence}
                               </span>
-                              <span className="text-slate-500">➔</span>
+                              <span className="text-slate-500">→</span>
                               <span className="text-emerald-300 font-mono font-black text-sm">
                                 {sug.simplifiedSentence}
                               </span>

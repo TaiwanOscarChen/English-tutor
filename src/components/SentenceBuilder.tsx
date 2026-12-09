@@ -432,7 +432,7 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
             </h2>
           </div>
           <p className="text-xs text-slate-400 font-medium mt-0.5">
-            國小直覺語序 ✕ 晶圓無塵室實戰指令拆解
+            國小直覺語序 · 晶圓無塵室實戰指令拆解
           </p>
         </div>
 
@@ -557,7 +557,7 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
                   const isNextStep = idx === selectedTiles.length && !isSuccess;
                   return (
                     <React.Fragment key={roleKey}>
-                      {idx > 0 && <span className="text-slate-600 font-mono text-[10px]">➔</span>}
+                      {idx > 0 && <span className="text-slate-600 font-mono text-[10px]">→</span>}
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-black transition-all ${
                           isFilledWrong
@@ -600,7 +600,7 @@ export const SentenceBuilder: React.FC<SentenceBuilderProps> = ({ speechSpeed, o
             >
               {selectedTiles.length === 0 ? (
                 <span className="text-xs text-slate-500 font-medium italic">
-                  請依 S 主角 ➔ V 動作 ➔ B 橋樑 ➔ O 東西，從下方點擊零件飛入組裝...
+                  請依 S 主角 → V 動作 → B 橋樑 → O 東西，從下方點擊零件飛入組裝...
                 </span>
               ) : (
                 <AnimatePresence mode="popLayout">

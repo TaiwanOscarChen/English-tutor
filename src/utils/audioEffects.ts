@@ -772,3 +772,111 @@ export function playSvoAssembleChime(): void {
   } catch (e) {}
 }
 
+/**
+ * 駕車隨身聽「準備開口唸（停頓開始）」輕脆高音「叮」（Web Audio API 合成，極輕柔不刺耳）
+ * 讓駕駛免看螢幕即知「現在輪到我講，不是藍牙斷線」
+ */
+export function playDriveSpeakStartCue(): void {
+  triggerHapticFeedback(10);
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const dest = getMasterAudioDestination(ctx);
+
+    // 主音：清亮柔和 C6 (1046.5Hz) 正弦波，平滑起音避免爆音
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(1046.5, now);
+
+    gain1.gain.setValueAtTime(0.0001, now);
+    gain1.gain.linearRampToValueAtTime(0.095, now + 0.012);
+    gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+    osc1.connect(gain1);
+    gain1.connect(dest);
+    osc1.start(now);
+    osc1.stop(now + 0.29);
+
+    // 極輕微泛音 G6 (1567.98Hz) 增加通透質感但不刺耳
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(1567.98, now);
+
+    gain2.gain.setValueAtTime(0.0001, now);
+    gain2.gain.linearRampToValueAtTime(0.028, now + 0.01);
+    gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    osc2.connect(gain2);
+    gain2.connect(dest);
+    osc2.start(now);
+    osc2.stop(now + 0.17);
+  } catch (e) {}
+}
+
+/**
+ * 駕車隨身聽「停頓結束／切換下一句」柔和低音「咚」（Web Audio API 合成）
+ */
+export function playDriveStepEndCue(): void {
+  triggerHapticFeedback(8);
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const dest = getMasterAudioDestination(ctx);
+
+    // 溫潤低音：A4 (440Hz) 柔滑落至 E4 (329.63Hz)
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.exponentialRampToValueAtTime(329.63, now + 0.18);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  } catch (e) {}
+}
+
+/**
+ * 駕車 HUD 盲操「標記待複習」溫和雙音確認提示
+ */
+export function playDriveMarkReviewCue(): void {
+  triggerHapticFeedback([14, 30, 18]);
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const dest = getMasterAudioDestination(ctx);
+    const notes = [659.25, 880.0]; // E5 -> A5
+
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.095, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start(start);
+      osc.stop(start + 0.23);
+    });
+  } catch (e) {}
+}
+
+

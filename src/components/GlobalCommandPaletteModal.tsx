@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import {
   Search,
@@ -78,9 +79,13 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFlatIndex, setActiveFlatIndex] = useState<number>(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const backdropPointerDownRef = useRef<boolean>(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      backdropPointerDownRef.current = false;
+      return;
+    }
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 50);
     setSearchQuery('');
     setActiveFlatIndex(0);
@@ -436,40 +441,57 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose, activeFlatIndex, flatHandlers]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const totalResultsCount = flatHandlers.length;
   const vocabStartOffset = quickActions.length;
   const articleStartOffset = vocabStartOffset + matchedVocab.length;
   const lessonStartOffset = articleStartOffset + matchedArticles.length;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label="全域指令與術語快搜"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-10 sm:pt-16 p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md"
-      onClick={onClose}
+      className="fixed inset-0 z-[70] pointer-events-auto flex items-start justify-center pt-10 sm:pt-16 p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md"
+      onPointerDown={(e) => {
+        backdropPointerDownRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && backdropPointerDownRef.current) {
+          backdropPointerDownRef.current = false;
+          onClose();
+        } else {
+          backdropPointerDownRef.current = false;
+        }
+      }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: -10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.96, y: -10 }}
+        initial={false}
+        animate={{ opacity: 1, y: 0 }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="bg-slate-900 border-2 border-cyan-400/80 rounded-3xl w-full max-w-3xl max-h-[84vh] flex flex-col shadow-2xl overflow-hidden"
+        className="pointer-events-auto bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[84vh] flex flex-col shadow-2xl overflow-hidden"
       >
         {/* Search Input Bar */}
-        <div className="p-3.5 sm:p-4 bg-slate-950 border-b border-slate-800 flex items-center gap-3 shrink-0">
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="p-3.5 sm:p-4 bg-slate-950 border-b border-slate-800 flex items-center gap-3 shrink-0"
+        >
           <Search className="w-5 h-5 text-cyan-400 shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={searchQuery}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
             onChange={(e) => {
               setSearchQuery(e.target.value);
               setActiveFlatIndex(0);
             }}
-            placeholder="搜尋晶圓廠單字、導入單音、SOP 文章、實戰例句或工具..."
+            placeholder="搜尋單字、例句或單元..."
             className="flex-1 bg-transparent text-sm sm:text-base text-slate-100 placeholder-slate-500 outline-none font-medium"
           />
           {searchQuery && (
@@ -488,7 +510,11 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
           <button
             type="button"
             aria-label="關閉指令搜尋面板"
-            onClick={onClose}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
             className="px-2.5 py-1 rounded-lg text-[11px] font-mono text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
           >
             ESC 關閉
@@ -839,9 +865,10 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
               ⌘K
             </kbd>
           </div>
-          <span className="tabular-nums">共 {totalResultsCount} 筆結果 · 科技英文 ✕ 國小拆解法</span>
+          <span className="tabular-nums">共 {totalResultsCount} 筆結果 · 科技英文 · 國小拆解法</span>
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Sparkles, Volume2, Search, Bookmark, ShieldCheck, AlertCircle, Check, Copy } from 'lucide-react';
 import { speakEnglish } from '../utils/speech';
-import { playClickSound, playSuccessChime } from '../utils/audioEffects';
+import { playSnap, playSuccess } from '../utils/uiSound';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getSentenceKKPhonetic } from '../utils/wordDictionary';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
@@ -50,23 +51,72 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
   const [isBookmarked, setIsBookmarked] = useState<boolean>(false);
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
+  const userCancelledRef = useRef<boolean>(false);
   const copyTimerRef = useRef<number | null>(null);
+
+  const handleCloseSafe = useCallback(() => {
+    userCancelledRef.current = true;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsLoading(false);
+    onClose();
+  }, [onClose]);
+
+  const applyLocalFallback = useCallback((sanitizedText: string, extraSanitizeCount: number, notice: string) => {
+    const fallback = buildLocalFallbackDecomposition(sanitizedText);
+    const { lesson: safeLesson, changes } = sanitizeLessonToPublicSafe({
+      id: 'decomposed-' + Date.now(),
+      scenario: '本機離線基礎拆解句型',
+      ...fallback
+    });
+    setSanitizedCount(extraSanitizeCount + changes.length);
+    setDecomposedResult(safeLesson);
+    setErrorNotice(notice);
+    setIsLoading(false);
+  }, []);
 
   const runDecompose = useCallback(async (targetSentence: string, playSfx = true) => {
     const trimmed = targetSentence.trim();
     if (!trimmed) return;
-    if (playSfx) playClickSound();
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+    if (playSfx) playSnap();
 
-    setIsLoading(true);
+    // 中止前次請求
+    userCancelledRef.current = false;
+    abortRef.current?.abort();
+    abortRef.current = null;
+
     setDecomposedResult(null);
     setErrorNotice(null);
     setIsBookmarked(false);
 
     const sanitizedInput = sanitizeTextToPublicSafe(trimmed);
+
+    // 離線狀態優先檢查（包含瀏覽器真實斷網與模擬無塵室離線模式）
+    let isSimulatedOffline = false;
+    try {
+      isSimulatedOffline = localStorage.getItem('fse_simulated_offline') === 'true';
+    } catch {}
+    const isCurrentlyOffline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) || isSimulatedOffline;
+
+    if (isCurrentlyOffline) {
+      applyLocalFallback(
+        sanitizedInput.text,
+        sanitizedInput.reasons.length,
+        '目前為離線模式，已立即啟用「本機離線基礎拆詞備援」完成 S+V+O 與發音拆解。'
+      );
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let didTimeout = false;
+    const timeoutId = window.setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+    }, 10000);
+
+    setIsLoading(true);
 
     try {
       const response = await fetch('/api/decompose-sentence', {
@@ -79,9 +129,10 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
         throw new Error(`HTTP ${response.status}`);
       }
       const data = await response.json();
+      if (userCancelledRef.current) return;
       const { lesson: safeLesson, changes } = sanitizeLessonToPublicSafe({
         id: 'decomposed-' + Date.now(),
-        scenario: '🎬 AI 隨手拆解解密句型',
+        scenario: 'AI 隨手拆解解密句型',
         english_sentence: data.english_sentence || sanitizedInput.text,
         chinese_translation: data.chinese_translation || '',
         components: data.components || { subject: 'We', action: 'check', object: 'the tool' },
@@ -90,25 +141,28 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
       });
       setSanitizedCount(sanitizedInput.reasons.length + changes.length);
       setDecomposedResult(safeLesson);
-      playSuccessChime();
+      setIsLoading(false);
+      playSuccess();
     } catch {
-      if (controller.signal.aborted) return;
-      const fallback = buildLocalFallbackDecomposition(sanitizedInput.text);
-      const { lesson: safeLesson, changes } = sanitizeLessonToPublicSafe({
-        id: 'decomposed-' + Date.now(),
-        scenario: '🎬 離線極速拆解句型',
-        ...fallback
-      });
-      setSanitizedCount(sanitizedInput.reasons.length + changes.length);
-      setDecomposedResult(safeLesson);
-      setErrorNotice('AI 連線繁忙，已自動啟用本機離線 SVO 結構與發音拆解引擎。');
+      if (userCancelledRef.current) {
+        setIsLoading(false);
+        return;
+      }
+      applyLocalFallback(
+        sanitizedInput.text,
+        sanitizedInput.reasons.length,
+        didTimeout
+          ? 'AI 拆解逾時（超過 10 秒），已自動切換為「本機離線基礎拆詞備援」，可立即練習或稍後重試。'
+          : 'AI 連線暫時異常，已自動切換為「本機離線基礎拆詞備援」完成 S+V+O 拆解。'
+      );
     } finally {
       window.clearTimeout(timeoutId);
-      if (!controller.signal.aborted) {
-        setIsLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
       }
+      setIsLoading(false);
     }
-  }, []);
+  }, [applyLocalFallback]);
 
   useEffect(() => {
     if (isOpen && initialSentence && initialSentence.trim()) {
@@ -129,23 +183,26 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
+      userCancelledRef.current = true;
       abortRef.current?.abort();
+      abortRef.current = null;
+      setIsLoading(false);
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        handleCloseSafe();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, handleCloseSafe]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const handleCopyDecomposed = () => {
     if (!decomposedResult) return;
-    playClickSound();
+    playSnap();
     const kk = getSentenceKKPhonetic(decomposedResult.english_sentence);
     const zh = convertPhoneticToZhuyin(decomposedResult.phonetic_taiwan || '').trim().replace(/^【\s*|\s*】$/g, '').trim();
     const homophone = (decomposedResult.phonetic_taiwan || '').trim().replace(/^【\s*|\s*】$/g, '').trim();
@@ -178,33 +235,40 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
     } catch {}
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="AI 任意句國小拆解法"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md"
+      aria-label="AI 任意句拆解器"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) handleCloseSafe();
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleCloseSafe();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0B1120]/85 backdrop-blur-md"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 4 }}
+        transition={{ duration: 0.14 }}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-xl rounded-2xl bg-slate-900 border border-cyan-500/40 p-5 shadow-2xl text-slate-100 flex flex-col max-h-[92vh] overflow-y-auto litho-laser-line"
+        className="relative w-full max-w-xl rounded-2xl bg-[#0F172A] border border-slate-700/90 p-5 shadow-2xl text-slate-100 flex flex-col max-h-[92vh] overflow-y-auto"
       >
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-800 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-amber-400/15 text-amber-300 border border-amber-400/35 shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-100">
-                AI 任意句國小拆解法、KK音標與台味諧音
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-100 truncate">
+                AI 拆句器 · KK 與諧音
               </h2>
-              <p className="text-xs text-slate-400">
-                貼上任何英文句子，自動執行資安去識別化並拆解為 👤主角 🏃‍♂️動作 📦東西 與 KK音標
+              <p className="text-xs text-slate-400 truncate">
+                支援離線備援 · 貼上英文立即拆解 S+V+O
               </p>
             </div>
           </div>
@@ -212,13 +276,15 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
           <button
             type="button"
             aria-label="關閉 AI 拆句視窗"
-            onClick={() => {
-              playClickSound();
-              onClose();
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              playSnap();
+              handleCloseSafe();
             }}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            className="p-2 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/80 transition-all active:scale-[0.98] cursor-pointer shrink-0 z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -346,7 +412,7 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
                         type="button"
                         disabled={isBookmarked}
                         onClick={() => {
-                          playSuccessChime();
+                          playSuccess();
                           setIsBookmarked(true);
                           onBookmarkLesson({
                             id: 'decomposed-' + Date.now(),
@@ -441,6 +507,7 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
           </AnimatePresence>
         </div>
       </motion.div>
-    </div>
+    </div>,
+    document.body
   );
 };

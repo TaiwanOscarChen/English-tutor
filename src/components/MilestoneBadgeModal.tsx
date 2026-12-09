@@ -30,7 +30,7 @@ export const MilestoneBadgeModal: React.FC<MilestoneBadgeModalProps> = ({
 
   const handleExportBadgeCard = () => {
     const text = `======================================\n` +
-      `   FSE 科技英文 ✕ 晶圓維修成就榮譽徽章卡\n` +
+      `   FSE 科技英文 · 晶圓維修成就榮譽徽章卡\n` +
       `======================================\n` +
       `獲得稱號：【 ${badge.title} 】\n` +
       `解鎖類別：${badge.category}\n` +

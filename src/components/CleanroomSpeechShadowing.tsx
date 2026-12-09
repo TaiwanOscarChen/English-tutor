@@ -23,12 +23,18 @@ import {
   Check,
   Activity
 } from 'lucide-react';
-import { speakEnglish, cancelSpeech, cleanEnglishText } from '../utils/speech';
+import { speakEnglish, cancelSpeech, cleanEnglishText, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { getSentenceKKPhonetic, getWordKKPhonetic } from '../utils/wordDictionary';
 import { InteractiveSentenceViewer } from './InteractiveSentenceViewer';
+import { MinimalPairsTrainer } from './MinimalPairsTrainer';
+import { GoldStarburst } from './GoldStarburst';
+import { VoiceOrb } from './VoiceOrb';
+import { RippleButton } from './RippleButton';
+import { triggerFloatingFeedback } from './FloatingFeedback';
 import { playClickSound, playSuccessChime } from '../utils/audioEffects';
+import { playSnap, playSuccess } from '../utils/uiSound';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { Lesson } from '../types';
 
@@ -231,11 +237,37 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   const [showTipsCard, setShowTipsCard] = useState<boolean>(false);
   const [showPickerCard, setShowPickerCard] = useState<boolean>(true);
 
+  const [activeSubMode, setActiveSubMode] = useState<'shadowing' | 'minimal_pairs'>('shadowing');
+
+  // 原生 MediaRecorder 5 秒錄音 A/B 回放對照（純本機 Blob URL + Web Audio API AnalyserNode 聲波視覺化）
+  const [isAbRecording, setIsAbRecording] = useState<boolean>(false);
+  const [abSecondsLeft, setAbSecondsLeft] = useState<number>(5);
+  const [userAudioUrl, setUserAudioUrl] = useState<string | null>(null);
+  const [isPlayingUserAudio, setIsPlayingUserAudio] = useState<boolean>(false);
+  const [abMicError, setAbMicError] = useState<string | null>(null);
+  const [hasRecordedWaveform, setHasRecordedWaveform] = useState<boolean>(false);
+  const [abLiveVolume, setAbLiveVolume] = useState<number>(0);
+
   const recognitionRef = useRef<any>(null);
   const animFrameRef = useRef<number | null>(null);
   const simTimeoutRef = useRef<any>(null);
   const transcriptRef = useRef<string>('');
   const shadowSessionRef = useRef<number>(0);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const abStreamRef = useRef<MediaStream | null>(null);
+  const abTimerRef = useRef<number | null>(null);
+  const abChunksRef = useRef<Blob[]>([]);
+  const userAudioRef = useRef<HTMLAudioElement | null>(null);
+  const userAudioUrlRef = useRef<string | null>(null);
+
+  // Web Audio API AnalyserNode 聲波圖專用 Refs
+  const abCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const abAudioCtxRef = useRef<AudioContext | null>(null);
+  const abAnalyserRef = useRef<AnalyserNode | null>(null);
+  const abWaveRafRef = useRef<number | null>(null);
+  const playbackWaveRafRef = useRef<number | null>(null);
+  const recordedWaveEnvelopeRef = useRef<number[]>([]);
 
   const allScenarios: ShadowingScenario[] = useMemo(() => {
     const builtInLower = new Set(SHADOWING_SCENARIOS.map((s) => cleanEnglishText(s.targetEnglish).toLowerCase()));
@@ -261,6 +293,8 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
     }
     return [...dynamicScenarios, ...SHADOWING_SCENARIOS];
   }, [lessons]);
+
+  const [celebrationTick, setCelebrationTick] = useState<number>(0);
 
   const safeSelectedIdx = Math.min(Math.max(0, selectedIdx), Math.max(0, allScenarios.length - 1));
   const currentScenario = allScenarios[safeSelectedIdx] || SHADOWING_SCENARIOS[0];
@@ -357,13 +391,403 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
       }
+      if (abTimerRef.current !== null) {
+        window.clearInterval(abTimerRef.current);
+        abTimerRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try { mediaRecorderRef.current.stop(); } catch {}
+      }
+      if (abStreamRef.current) {
+        abStreamRef.current.getTracks().forEach((t) => t.stop());
+        abStreamRef.current = null;
+      }
+      if (userAudioRef.current) {
+        userAudioRef.current.pause();
+        userAudioRef.current = null;
+      }
+      if (abWaveRafRef.current !== null) {
+        cancelAnimationFrame(abWaveRafRef.current);
+        abWaveRafRef.current = null;
+      }
+      if (playbackWaveRafRef.current !== null) {
+        cancelAnimationFrame(playbackWaveRafRef.current);
+        playbackWaveRafRef.current = null;
+      }
+      if (abAudioCtxRef.current) {
+        abAudioCtxRef.current.close().catch(() => {});
+        abAudioCtxRef.current = null;
+      }
+      abAnalyserRef.current = null;
+      if (userAudioUrlRef.current) {
+        URL.revokeObjectURL(userAudioUrlRef.current);
+        userAudioUrlRef.current = null;
+      }
     };
   }, []);
+
+  const isReducedMotionEnabled = () => {
+    if (typeof window === 'undefined') return false;
+    return (
+      document.documentElement.classList.contains('reduced-motion') ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    );
+  };
+
+  const drawAbWaveform = (
+    bars: number[],
+    mode: 'recording' | 'playback' | 'idle',
+    progressRatio: number = 0
+  ) => {
+    const canvas = abCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const width = canvas.width;
+    const height = canvas.height;
+    ctx.clearRect(0, 0, width, height);
+
+    // Subtle baseline grid
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, height / 2);
+    ctx.lineTo(width, height / 2);
+    ctx.stroke();
+
+    const barCount = Math.max(1, bars.length);
+    const gap = 3;
+    const padX = 8;
+    const usableWidth = width - padX * 2;
+    const barWidth = Math.max(3, (usableWidth - gap * (barCount - 1)) / barCount);
+
+    bars.forEach((rawVal, idx) => {
+      const clamped = Math.min(1, Math.max(0.08, rawVal));
+      const barH = Math.max(5, clamped * (height - 14));
+      const x = padX + idx * (barWidth + gap);
+      const y = (height - barH) / 2;
+
+      if (mode === 'recording') {
+        ctx.fillStyle = clamped > 0.65 ? '#fbbf24' : clamped > 0.35 ? '#38bdf8' : '#34d399';
+      } else if (mode === 'playback') {
+        const barRatio = (idx + 0.5) / barCount;
+        ctx.fillStyle = barRatio <= progressRatio ? '#fbbf24' : 'rgba(52, 211, 153, 0.38)';
+      } else {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.55)';
+      }
+
+      const r = Math.min(3, barWidth / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + barWidth - r, y);
+      ctx.quadraticCurveTo(x + barWidth, y, x + barWidth, y + r);
+      ctx.lineTo(x + barWidth, y + barH - r);
+      ctx.quadraticCurveTo(x + barWidth, y + barH, x + barWidth - r, y + barH);
+      ctx.lineTo(x + r, y + barH);
+      ctx.quadraticCurveTo(x, y + barH, x, y + barH - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+      ctx.fill();
+    });
+  };
+
+  const getNormalizedEnvelopeBars = (targetBars: number = 28): number[] => {
+    const raw = recordedWaveEnvelopeRef.current;
+    if (raw.length === 0) {
+      return Array.from({ length: targetBars }, (_, i) => 0.22 + ((i * 7) % 5) * 0.08);
+    }
+    const result: number[] = [];
+    for (let i = 0; i < targetBars; i++) {
+      const start = Math.floor((i * raw.length) / targetBars);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * raw.length) / targetBars));
+      let peak = 0.1;
+      for (let j = start; j < end && j < raw.length; j++) {
+        if (raw[j] > peak) peak = raw[j];
+      }
+      result.push(Math.min(1, Math.max(0.12, peak)));
+    }
+    return result;
+  };
+
+  const stopAbWaveformAnalyser = () => {
+    if (abWaveRafRef.current !== null) {
+      cancelAnimationFrame(abWaveRafRef.current);
+      abWaveRafRef.current = null;
+    }
+    if (playbackWaveRafRef.current !== null) {
+      cancelAnimationFrame(playbackWaveRafRef.current);
+      playbackWaveRafRef.current = null;
+    }
+    if (abAudioCtxRef.current) {
+      abAudioCtxRef.current.close().catch(() => {});
+      abAudioCtxRef.current = null;
+    }
+    abAnalyserRef.current = null;
+  };
+
+  const stopAbRecording = () => {
+    if (abTimerRef.current !== null) {
+      window.clearInterval(abTimerRef.current);
+      abTimerRef.current = null;
+    }
+    stopAbWaveformAnalyser();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {}
+    }
+    if (abStreamRef.current) {
+      abStreamRef.current.getTracks().forEach((t) => t.stop());
+      abStreamRef.current = null;
+    }
+    setIsAbRecording(false);
+  };
+
+  const clearAbRecording = () => {
+    stopAbRecording();
+    if (userAudioRef.current) {
+      userAudioRef.current.pause();
+      userAudioRef.current = null;
+    }
+    setIsPlayingUserAudio(false);
+    if (userAudioUrlRef.current) {
+      URL.revokeObjectURL(userAudioUrlRef.current);
+      userAudioUrlRef.current = null;
+    }
+    recordedWaveEnvelopeRef.current = [];
+    setHasRecordedWaveform(false);
+    setUserAudioUrl(null);
+    setAbMicError(null);
+  };
+
+  // 當錄音完成進入靜態檢視時，繪製最終錄下的 28 段聲波包絡
+  useEffect(() => {
+    if (!isAbRecording && !isPlayingUserAudio && hasRecordedWaveform) {
+      drawAbWaveform(getNormalizedEnvelopeBars(28), 'idle', 0);
+    }
+  }, [isAbRecording, isPlayingUserAudio, hasRecordedWaveform]);
+
+  const startAbRecording = async () => {
+    playClickSound();
+    cancelSpeech();
+    setIsPlayingReference(false);
+    setAbMicError(null);
+    stopAbWaveformAnalyser();
+
+    if (userAudioRef.current) {
+      userAudioRef.current.pause();
+      userAudioRef.current = null;
+      setIsPlayingUserAudio(false);
+    }
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setAbMicError(
+        '此瀏覽器或預覽環境尚未開放錄音介面（MediaRecorder）。建議改用新版 Chrome / Edge，或於網址列左側開啟麥克風權限。'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      abStreamRef.current = stream;
+      abChunksRef.current = [];
+      recordedWaveEnvelopeRef.current = [];
+
+      // 建立 Web Audio API AnalyserNode 即時抓取聲波頻譜
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const audioCtx = new AudioCtx();
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 128;
+          analyser.smoothingTimeConstant = 0.72;
+          source.connect(analyser);
+          abAudioCtxRef.current = audioCtx;
+          abAnalyserRef.current = analyser;
+        }
+      } catch {
+        abAudioCtxRef.current = null;
+        abAnalyserRef.current = null;
+      }
+
+      const preferredMime =
+        typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          abChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        stopAbWaveformAnalyser();
+        if (abStreamRef.current) {
+          abStreamRef.current.getTracks().forEach((t) => t.stop());
+          abStreamRef.current = null;
+        }
+        if (abChunksRef.current.length > 0) {
+          const blob = new Blob(abChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          if (userAudioUrlRef.current) {
+            URL.revokeObjectURL(userAudioUrlRef.current);
+          }
+          const nextUrl = URL.createObjectURL(blob);
+          userAudioUrlRef.current = nextUrl;
+          setUserAudioUrl(nextUrl);
+          setHasRecordedWaveform(true);
+        }
+        setIsAbRecording(false);
+        setAbLiveVolume(0);
+      };
+
+      recorder.start();
+      setIsAbRecording(true);
+      setAbSecondsLeft(5);
+
+      // 啟動即時 Canvas 28 頻段聲波繪製迴圈（同步驅動 VoiceOrb 即時音量縮放）
+      const BAR_COUNT = 28;
+      const reducedMotion = isReducedMotionEnabled();
+      let lastDrawAt = 0;
+      const renderLiveWave = (now: number) => {
+        if (!abStreamRef.current) return;
+        const intervalMs = reducedMotion ? 180 : 45;
+        if (now - lastDrawAt >= intervalMs) {
+          lastDrawAt = now;
+          const analyser = abAnalyserRef.current;
+          if (analyser) {
+            const freqData = new Uint8Array(analyser.frequencyBinCount);
+            analyser.getByteFrequencyData(freqData);
+            const bucketSize = Math.max(1, Math.floor(freqData.length / BAR_COUNT));
+            const bars: number[] = [];
+            let framePeak = 0;
+            for (let b = 0; b < BAR_COUNT; b++) {
+              let sum = 0;
+              for (let k = 0; k < bucketSize; k++) {
+                sum += freqData[Math.min(freqData.length - 1, b * bucketSize + k)];
+              }
+              const norm = Math.min(1, (sum / bucketSize / 255) * 1.45);
+              bars.push(Math.max(0.1, norm));
+              if (norm > framePeak) framePeak = norm;
+            }
+            recordedWaveEnvelopeRef.current.push(Math.max(0.12, framePeak));
+            setAbLiveVolume(framePeak);
+            drawAbWaveform(bars, 'recording');
+          } else {
+            const fallbackPeak = 0.22 + Math.random() * 0.45;
+            const fallbackBars = Array.from({ length: BAR_COUNT }, () => 0.16 + Math.random() * 0.45);
+            recordedWaveEnvelopeRef.current.push(0.35);
+            setAbLiveVolume(fallbackPeak);
+            drawAbWaveform(fallbackBars, 'recording');
+          }
+        }
+        abWaveRafRef.current = requestAnimationFrame(renderLiveWave);
+      };
+      abWaveRafRef.current = requestAnimationFrame(renderLiveWave);
+
+      let remaining = 5;
+      if (abTimerRef.current !== null) window.clearInterval(abTimerRef.current);
+      abTimerRef.current = window.setInterval(() => {
+        remaining -= 1;
+        setAbSecondsLeft(Math.max(0, remaining));
+        if (remaining <= 0) {
+          stopAbRecording();
+        }
+      }, 1000);
+    } catch {
+      stopAbWaveformAnalyser();
+      setIsAbRecording(false);
+      setAbLiveVolume(0);
+      setAbMicError(
+        '未取得麥克風權限：請點擊瀏覽器網址列左側「鎖頭／權限」圖示 → 將「麥克風」改為「允許」後再點一次錄音。'
+      );
+    }
+  };
+
+  const handlePlayUserRecording = () => {
+    if (!userAudioUrl) return;
+    playClickSound();
+    cancelSpeech();
+    setIsPlayingReference(false);
+
+    if (playbackWaveRafRef.current !== null) {
+      cancelAnimationFrame(playbackWaveRafRef.current);
+      playbackWaveRafRef.current = null;
+    }
+
+    if (userAudioRef.current) {
+      userAudioRef.current.pause();
+      userAudioRef.current.currentTime = 0;
+    }
+
+    const audio = new Audio(userAudioUrl);
+    userAudioRef.current = audio;
+    setIsPlayingUserAudio(true);
+
+    const baseBars = getNormalizedEnvelopeBars(28);
+    const reducedMotion = isReducedMotionEnabled();
+    const animatePlaybackWave = () => {
+      if (!userAudioRef.current || userAudioRef.current.paused || userAudioRef.current.ended) {
+        return;
+      }
+      const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 5;
+      const ratio = Math.min(1, Math.max(0, audio.currentTime / duration));
+      const animatedBars = reducedMotion
+        ? baseBars
+        : baseBars.map((val, idx) => {
+            const barPos = (idx + 0.5) / baseBars.length;
+            const dist = Math.abs(barPos - ratio);
+            const boost = dist < 0.08 ? 0.25 : 0;
+            return Math.min(1, val + boost);
+          });
+      drawAbWaveform(animatedBars, 'playback', ratio);
+      playbackWaveRafRef.current = requestAnimationFrame(animatePlaybackWave);
+    };
+
+    audio.onended = () => {
+      if (playbackWaveRafRef.current !== null) {
+        cancelAnimationFrame(playbackWaveRafRef.current);
+        playbackWaveRafRef.current = null;
+      }
+      setIsPlayingUserAudio(false);
+      drawAbWaveform(baseBars, 'idle', 0);
+    };
+    audio.onerror = () => {
+      if (playbackWaveRafRef.current !== null) {
+        cancelAnimationFrame(playbackWaveRafRef.current);
+        playbackWaveRafRef.current = null;
+      }
+      setIsPlayingUserAudio(false);
+      setAbMicError('無法播放錄音檔，請重新錄製一次。');
+    };
+    audio
+      .play()
+      .then(() => {
+        playbackWaveRafRef.current = requestAnimationFrame(animatePlaybackWave);
+      })
+      .catch(() => {
+        setIsPlayingUserAudio(false);
+      });
+  };
 
   // Reset states on scenario change
   const handleSelectScenario = (index: number) => {
     shadowSessionRef.current++;
     cancelSpeech();
+    clearAbRecording();
     if (simTimeoutRef.current) {
       clearTimeout(simTimeoutRef.current);
       simTimeoutRef.current = null;
@@ -385,13 +809,14 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
     setManualInputText('');
   };
 
-  // Play Reference Pronunciation
+  // Play Reference Pronunciation (Single Global Audio Session Token guarded)
   const handlePlayReference = (speed: number = 0.85) => {
     playClickSound();
     const mySession = ++shadowSessionRef.current;
+    const audioSessionId = beginSpeechSession();
     setIsPlayingReference(true);
     speakEnglish(currentScenario.targetEnglish, speed, () => {
-      if (shadowSessionRef.current === mySession) {
+      if (shadowSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
         setIsPlayingReference(false);
       }
     });
@@ -453,7 +878,13 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
     recordScenarioScore(currentScenario.id, finalScore);
 
     if (finalScore >= 80) {
-      playSuccessChime();
+      playSuccess();
+      setCelebrationTick((t) => t + 1);
+      triggerFloatingFeedback({
+        text: `✨ 發音達標 ${finalScore}分! +1 熟練`,
+        variant: 'gold',
+        starburst: true,
+      });
     }
   };
 
@@ -658,33 +1089,82 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   return (
     <div className="space-y-2.5 max-w-6xl mx-auto w-full min-w-0">
       
-      {/* Clean Compact Header Bar */}
-      <div className="bg-slate-900/95 border border-slate-800/90 rounded-2xl px-4 py-3 shadow-lg relative overflow-hidden litho-laser-line">
+      {/* Clean Compact Header Bar with 2-Tab Submode Switcher (口語跟讀與聲波對照 | 發音辨音特訓 15組) */}
+      <div className="bg-[#111827] border border-slate-800/90 rounded-2xl px-4 py-3 shadow-lg relative overflow-hidden litho-laser-line space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5 relative z-10">
           <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-black text-white font-mono flex items-center gap-2">
-              <span>口語跟讀評測</span>
+              <span>{activeSubMode === 'shadowing' ? '口語跟讀與聲波評測' : '發音辨音特訓'}</span>
               <span className="text-xs font-mono font-bold text-slate-400 tabular-nums">
-                ({allScenarios.length} 組)
+                {activeSubMode === 'shadowing' ? `(${allScenarios.length} 組)` : '(15 組)'}
               </span>
             </h2>
-            {shadowingSummary.practicedCount > 0 && (
+            {activeSubMode === 'shadowing' && shadowingSummary.practicedCount > 0 && (
               <p className="text-xs font-mono text-emerald-300 font-bold tabular-nums mt-0.5">
                 已達標 {shadowingSummary.masteredCount} / {allScenarios.length} 組 · 平均 {shadowingSummary.averageScore} 分
               </p>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleJumpNextUnmastered}
-            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-sm"
-            title="直接跳至下一個尚未突破 80 分的劇本"
-          >
-            跳至未達標劇本
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 2-Tab Sub-mode Switcher */}
+            <div className="inline-flex items-center p-1 rounded-xl bg-[#0B1120] border border-slate-800" role="tablist" aria-label="口語特訓模式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSubMode === 'shadowing'}
+                onClick={() => {
+                  playClickSound();
+                  cancelSpeech();
+                  setActiveSubMode('shadowing');
+                }}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-black transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                  activeSubMode === 'shadowing'
+                    ? 'bg-amber-400 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                口語跟讀與聲波
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSubMode === 'minimal_pairs'}
+                onClick={() => {
+                  playClickSound();
+                  cancelSpeech();
+                  clearAbRecording();
+                  if (isRecording) stopRecording();
+                  setActiveSubMode('minimal_pairs');
+                }}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-black transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap ${
+                  activeSubMode === 'minimal_pairs'
+                    ? 'bg-amber-400 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                發音辨音特訓 (15組)
+              </button>
+            </div>
+
+            {activeSubMode === 'shadowing' && (
+              <button
+                type="button"
+                onClick={handleJumpNextUnmastered}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.98] text-slate-950 font-black text-xs cursor-pointer transition-all whitespace-nowrap shadow-sm"
+                title="直接跳至下一個尚未突破 80 分的劇本"
+              >
+                跳至未達標劇本
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {activeSubMode === 'minimal_pairs' ? (
+        <MinimalPairsTrainer />
+      ) : (
+        <>
 
       {/* Simplified 4-Group Category Tabs with Gliding Active Pill */}
       <div className="grid grid-cols-4 gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/90 text-xs">
@@ -730,21 +1210,21 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
       </div>
 
       {/* Main Interactive Stage */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
         
         {/* Left Side: Scenario Carousel & Practice Card (8 Cols) */}
-        <div className="lg:col-span-8 space-y-3">
+        <div className="lg:col-span-8 space-y-2.5">
           
           <motion.div
             key={currentScenario.id}
-            initial={{ opacity: 0.7, y: 6 }}
+            initial={{ opacity: 0.7, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="bg-slate-900/95 border border-slate-800/90 rounded-2xl p-4 sm:p-5 shadow-2xl relative gpu-smooth"
+            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            className="bg-slate-900/95 border border-slate-800/90 rounded-2xl p-3 sm:p-3.5 shadow-2xl relative gpu-smooth"
           >
             
             {/* Header info of current scenario */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 gap-2">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-800 gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-mono text-[11px] font-bold">
                   {currentScenario.categoryLabel}
@@ -797,15 +1277,203 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
               </div>
             </div>
 
-            {/* Target English Sentence & Pronunciation */}
-            <div className="mt-4 space-y-3">
-              <div className="space-y-2">
-                <span className="text-[10px] font-mono text-indigo-400 font-bold uppercase tracking-wider block">
-                  標準句型
-                </span>
-                <p className="text-base sm:text-lg font-bold text-slate-100 font-sans tracking-wide leading-relaxed">
-                  {currentScenario.targetEnglish}
-                </p>
+            {/* Target English Sentence + VoiceOrb + First-Screen Core Controls Hero Zone */}
+            <div className="mt-3 space-y-2.5">
+              <div className="relative space-y-2.5">
+                <GoldStarburst triggerKey={celebrationTick} />
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <span className="text-[10px] font-mono text-indigo-400 font-bold uppercase tracking-wider block">
+                      標準句型
+                    </span>
+                    <p className="font-en study-en-hero focus-en text-lg sm:text-xl font-extrabold leading-relaxed">
+                      {currentScenario.targetEnglish}
+                    </p>
+                  </div>
+                  <VoiceOrb
+                    size="md"
+                    state={
+                      isRecording || isAbRecording
+                        ? 'listening'
+                        : isPlayingReference || isPlayingUserAudio
+                        ? 'speaking'
+                        : 'idle'
+                    }
+                    audioLevel={
+                      isAbRecording
+                        ? abLiveVolume
+                        : isRecording
+                        ? Math.min(1, audioLevel / 100)
+                        : 0
+                    }
+                    caption={
+                      isRecording || isAbRecording
+                        ? '人聲收音中'
+                        : isPlayingReference
+                        ? '示範朗讀'
+                        : isPlayingUserAudio
+                        ? '回放錄音'
+                        : '聲波待命'
+                    }
+                  />
+                </div>
+
+                {/* First-Screen Primary Action Dock: Start Shadowing + 5s A/B Record + Reference Audio */}
+                <div className="p-2.5 rounded-xl bg-[#0B1120] border border-slate-800 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {/* Primary Practice Buttons */}
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      {!isRecording ? (
+                        <RippleButton
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            startRecording();
+                          }}
+                          disabled={isSimulating}
+                          rippleColor="rgba(15, 23, 42, 0.28)"
+                          className="min-h-[38px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono font-black text-xs transition-colors shadow-md shadow-amber-400/20 flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                        >
+                          <Mic className="w-4 h-4 shrink-0" />
+                          <span>{speechSupported ? '開始跟讀' : 'AI 聲學跟讀'}</span>
+                        </RippleButton>
+                      ) : (
+                        <RippleButton
+                          type="button"
+                          onClick={stopRecording}
+                          className="min-h-[38px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-mono font-black text-xs transition-colors shadow-md shadow-rose-600/35 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        >
+                          <MicOff className="w-4 h-4 shrink-0" />
+                          <span>停止評分</span>
+                        </RippleButton>
+                      )}
+
+                      {!isAbRecording ? (
+                        <RippleButton
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            startAbRecording();
+                          }}
+                          rippleColor="rgba(244, 63, 94, 0.35)"
+                          className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-rose-500/45 hover:border-rose-400 text-rose-200 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                          <span>{userAudioUrl ? '重錄 5s' : '錄音 5s'}</span>
+                        </RippleButton>
+                      ) : (
+                        <RippleButton
+                          type="button"
+                          onClick={stopAbRecording}
+                          className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums"
+                        >
+                          <MicOff className="w-3.5 h-3.5 shrink-0" />
+                          <span>停止 ({abSecondsLeft}s)</span>
+                        </RippleButton>
+                      )}
+
+                      {userAudioUrl && !isAbRecording && (
+                        <RippleButton
+                          type="button"
+                          onClick={handlePlayUserRecording}
+                          className={`min-h-[38px] px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                            isPlayingUserAudio
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-black'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/40'
+                          }`}
+                        >
+                          <Play className="w-3.5 h-3.5 shrink-0" />
+                          <span>{isPlayingUserAudio ? '回放中...' : '播我的錄音'}</span>
+                        </RippleButton>
+                      )}
+                    </div>
+
+                    {/* Reference Audio & Keyboard Input Toggle */}
+                    <div className="flex items-center gap-1.5">
+                      <RippleButton
+                        type="button"
+                        onClick={() => handlePlayReference(0.85)}
+                        disabled={isPlayingReference}
+                        rippleColor="rgba(56, 189, 248, 0.35)"
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          isPlayingReference
+                            ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400'
+                            : 'bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-slate-700 hover:border-cyan-500/40'
+                        }`}
+                      >
+                        <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{isPlayingReference ? '朗讀中' : '示範音'}</span>
+                      </RippleButton>
+
+                      <RippleButton
+                        type="button"
+                        onClick={() => handlePlayReference(0.7)}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold font-mono bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+                        title="0.7x 慢速精聽"
+                      >
+                        0.7x
+                      </RippleButton>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSnap();
+                          setShowManualInput(!showManualInput);
+                        }}
+                        className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-mono transition-colors cursor-pointer ${
+                          showManualInput
+                            ? 'bg-amber-400 text-slate-950 border-amber-400 font-bold'
+                            : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+                        }`}
+                        title="展開鍵盤輸入手動自檢"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Web Audio API AnalyserNode Canvas Waveform */}
+                  {(isAbRecording || hasRecordedWaveform) && (
+                    <div className="space-y-1 pt-1 border-t border-slate-800/80">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 px-0.5">
+                        <span className="flex items-center gap-1.5">
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              isAbRecording
+                                ? 'bg-rose-400 motion-safe:animate-pulse'
+                                : isPlayingUserAudio
+                                ? 'bg-amber-400 motion-safe:animate-pulse'
+                                : 'bg-cyan-400'
+                            }`}
+                          />
+                          <span>
+                            {isAbRecording
+                              ? `即時麥克風頻譜聲波（剩餘 ${abSecondsLeft}s）`
+                              : isPlayingUserAudio
+                              ? '正在回放您的錄音聲波軌跡...'
+                              : '已擷取發音聲波圖（可點「播我的錄音」對照重音節奏）'}
+                          </span>
+                        </span>
+                        <span className="text-slate-500 tabular-nums">Web Audio 28-Band</span>
+                      </div>
+                      <canvas
+                        ref={abCanvasRef}
+                        width={360}
+                        height={52}
+                        className="w-full h-12 rounded-lg bg-[#070B14] border border-slate-800/90 block"
+                        aria-label="即時語音聲波視覺化圖表"
+                      />
+                    </div>
+                  )}
+
+                  {abMicError && (
+                    <div className="flex items-start gap-2 text-[11px] text-amber-200 bg-amber-950/30 border border-amber-500/35 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                      <span>{abMicError}</span>
+                    </div>
+                  )}
+                </div>
+
                 {/* Zero-Basis 4-Layer Word-by-Word Interactive Cards */}
                 <InteractiveSentenceViewer
                   sentence={currentScenario.targetEnglish}
@@ -815,15 +1483,15 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
               </div>
 
               {/* Chinese Translation */}
-              <div className="bg-slate-950/70 p-3 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] font-mono text-slate-400 block mb-0.5">中文廠內口譯</span>
-                <p className="text-xs sm:text-sm text-cyan-200 font-medium">
+              <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/80">
+                <span className="text-[10px] font-mono focus-meta block mb-0.5">中文廠內口譯</span>
+                <p className="text-xs sm:text-sm focus-zh study-zh font-medium">
                   {currentScenario.chinese}
                 </p>
               </div>
 
-              {/* Dual-Track Phonetic Aid: 整句 KK音標 + 整句注音 + 整句台味諧音 + 重點發音訣竅 */}
-              <div className="bg-slate-950/90 border border-slate-800/90 p-3 rounded-xl space-y-2 shadow-inner">
+              {/* Clean 3-Layer Phonetic Aid (Removed duplicate 關鍵字訣竅 row) */}
+              <div className="bg-slate-950/90 border border-slate-800/90 p-2.5 rounded-xl space-y-1.5 shadow-inner">
                 {(() => {
                   const fullKK = getSentenceKKPhonetic(currentScenario.targetEnglish);
                   const fullHomophone = getMandarinPhoneticFromSentence(currentScenario.targetEnglish)
@@ -838,35 +1506,26 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                         <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono font-black text-[10px] shrink-0 mt-0.5">
                           KK音標
                         </span>
-                        <p className="text-xs sm:text-[13px] text-cyan-300 font-mono font-black tracking-wide leading-relaxed break-words flex-1">
+                        <p className="font-phonetic study-phonetic text-xs sm:text-[13px] text-cyan-300 font-bold leading-relaxed break-words flex-1">
                           {fullKK}
                         </p>
                       </div>
 
-                      <div className="flex items-start gap-2 pt-2 border-t border-slate-800/80 min-w-0">
+                      <div className="flex items-start gap-2 pt-1.5 border-t border-slate-800/80 min-w-0">
                         <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-mono font-black text-[10px] shrink-0 mt-0.5">
                           整句注音
                         </span>
-                        <p className="text-xs sm:text-[13px] text-amber-300 font-mono font-black tracking-wider leading-relaxed break-words flex-1">
+                        <p className="study-aux focus-aux text-xs font-bold tracking-wider leading-relaxed break-words flex-1">
                           【 {fullZhuyin} 】
                         </p>
                       </div>
 
-                      <div className="flex items-start gap-2 pt-2 border-t border-slate-800/80 min-w-0">
+                      <div className="flex items-start gap-2 pt-1.5 border-t border-slate-800/80 min-w-0">
                         <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono font-black text-[10px] shrink-0 mt-0.5">
                           整句諧音
                         </span>
-                        <p className="text-xs sm:text-[13px] text-emerald-300 font-sans font-bold leading-relaxed break-words flex-1">
+                        <p className="study-aux focus-aux text-xs font-semibold leading-relaxed break-words flex-1">
                           【 {fullHomophone} 】
-                        </p>
-                      </div>
-
-                      <div className="flex items-start gap-2 pt-2 border-t border-slate-800/80 min-w-0">
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-black text-[10px] shrink-0 mt-0.5">
-                          關鍵字訣竅
-                        </span>
-                        <p className="text-xs text-cyan-200 font-mono font-semibold leading-relaxed break-words flex-1">
-                          {currentScenario.phoneticNotes}
                         </p>
                       </div>
                     </>
@@ -875,8 +1534,8 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
               </div>
 
               {/* Keywords Tagging with KK音標 */}
-              <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                <span className="text-[10px] font-mono text-slate-400">廠務關鍵字：</span>
+              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                <span className="text-[10px] font-mono focus-meta">廠務關鍵字：</span>
                 {currentScenario.fabKeywords.map((kw, ki) => {
                   const kwKK = getWordKKPhonetic(kw);
                   return (
@@ -884,79 +1543,14 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                       key={ki}
                       type="button"
                       onClick={() => speakEnglish(kw, 0.8)}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-950 text-slate-200 hover:text-indigo-200 font-mono text-[11px] font-bold border border-slate-700 hover:border-indigo-500/40 flex items-center gap-1 cursor-pointer transition-colors"
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-indigo-950 focus-en hover:text-indigo-200 font-en text-[11px] font-bold border border-slate-700 hover:border-indigo-500/40 flex items-center gap-1 cursor-pointer transition-colors"
                     >
                       <Volume2 className="w-3 h-3 text-indigo-400" />
                       <span>{kw}</span>
-                      <span className="text-[10px] text-cyan-300 font-mono">{kwKK}</span>
+                      <span className="text-[10px] text-cyan-300 font-phonetic">{kwKK}</span>
                     </button>
                   );
                 })}
-              </div>
-            </div>
-
-            {/* Audio & Shadowing Controls Bar */}
-            <div className="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-              
-              {/* Reference Audio Player Buttons */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handlePlayReference(0.85)}
-                  disabled={isPlayingReference}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 transition-all cursor-pointer ${
-                    isPlayingReference
-                      ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400'
-                      : 'bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 hover:border-cyan-500/40'
-                  }`}
-                >
-                  <Volume2 className={`w-4 h-4 ${isPlayingReference ? 'text-cyan-300' : ''}`} />
-                  <span>{isPlayingReference ? '朗讀中' : '示範音'}</span>
-                </button>
-
-                <button
-                  onClick={() => handlePlayReference(0.7)}
-                  className="px-2.5 py-2 rounded-xl text-xs font-bold font-mono bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-all cursor-pointer"
-                  title="0.7x 慢速精聽"
-                >
-                  0.7x 慢速
-                </button>
-              </div>
-
-              {/* Action Buttons: Mic Recording + Manual Input (Simulated evaluation runs automatically in background when needed) */}
-              <div className="flex flex-wrap items-center gap-2">
-                
-                {/* Keyboard Input Self-Test Toggle */}
-                <button
-                  onClick={() => setShowManualInput(!showManualInput)}
-                  className={`p-2.5 rounded-xl border text-xs font-mono transition-all cursor-pointer ${
-                    showManualInput
-                      ? 'bg-amber-400 text-slate-950 border-amber-400 font-bold'
-                      : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border-slate-700'
-                  }`}
-                  title="展開鍵盤輸入手動自檢"
-                >
-                  <Edit3 className="w-4 h-4" />
-                </button>
-
-                {/* Microphone Recording Button (Always usable with AI Acoustic fallback if speechSupported is false) */}
-                {!isRecording ? (
-                  <button
-                    onClick={startRecording}
-                    disabled={isSimulating}
-                    className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white font-mono font-black text-xs transition-all shadow-lg shadow-indigo-500/30 flex items-center gap-2 cursor-pointer active:scale-95 disabled:opacity-60"
-                  >
-                    <Mic className="w-4 h-4" />
-                    <span>{speechSupported ? '開始跟讀' : 'AI 聲學跟讀'}</span>
-                  </button>
-                ) : (
-                  <button
-                    onClick={stopRecording}
-                    className="px-4 sm:px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-mono font-black text-xs transition-all shadow-lg shadow-rose-600/40 flex items-center gap-2 cursor-pointer active:scale-95"
-                  >
-                    <MicOff className="w-4 h-4" />
-                    <span>停止評分</span>
-                  </button>
-                )}
               </div>
             </div>
 
@@ -982,7 +1576,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                     value={manualInputText}
                     onChange={(e) => setManualInputText(e.target.value)}
                     placeholder="在此輸入或貼上您想測試評分的英文句型..."
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 font-mono focus:outline-none focus:border-amber-400"
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs focus-en placeholder-slate-500 font-en focus:outline-none focus:border-amber-400"
                   />
                   <button
                     type="submit"
@@ -1014,10 +1608,10 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
             {/* Realtime User Transcript */}
             {transcript && (
               <div className="mt-3 p-3 rounded-xl bg-slate-950 border border-slate-800">
-                <span className="text-[10px] font-mono text-slate-400 block mb-1">
+                <span className="text-[10px] font-mono focus-aux block mb-1">
                   您的口語辨識結果：
                 </span>
-                <p className="text-sm font-mono text-indigo-200 font-semibold leading-relaxed">
+                <p className="text-sm font-en focus-en font-semibold leading-relaxed">
                   "{transcript}"
                 </p>
               </div>
@@ -1118,7 +1712,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                             playClickSound();
                             speakEnglish(wa.clean || wa.word, 0.7);
                           }}
-                          className={`px-2 py-0.5 rounded-md font-mono text-xs font-bold border transition-colors cursor-pointer ${
+                          className={`px-2 py-0.5 rounded-md font-en text-xs font-bold border transition-colors cursor-pointer ${
                             wa.matched
                               ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/40'
                               : 'bg-rose-950/90 text-rose-300 border-rose-500/60 hover:bg-rose-900'
@@ -1269,6 +1863,8 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         </div>
 
       </div>
+        </>
+      )}
 
     </div>
   );

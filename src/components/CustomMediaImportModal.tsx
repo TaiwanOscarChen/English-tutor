@@ -1616,7 +1616,7 @@ export const CustomMediaImportModal: React.FC<CustomMediaImportModalProps> = ({
                                 <button
                                   onClick={() => handleChainPlayWordSyllables(item, singleSounds)}
                                   className="px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer"
-                                  title="逐音拆讀：依序讀每個單音 ➔ 完整單字 ➔ 中文意思"
+                                  title="逐音拆讀：依序讀每個單音 → 完整單字 → 中文意思"
                                 >
                                   <Volume2 className="w-3 h-3 text-emerald-400" />
                                   <span>拆讀</span>

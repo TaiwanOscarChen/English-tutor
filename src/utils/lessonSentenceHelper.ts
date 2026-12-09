@@ -8,6 +8,7 @@ export interface LessonSentenceItem {
   chinese: string;
   phonetic: string;
   mandarinPhonetic?: string;
+  memoryTrick?: string;
   components?: {
     subject: string;
     action: string;
@@ -17,7 +18,8 @@ export interface LessonSentenceItem {
 }
 
 const WORD_TO_MANDARIN: Record<string, string> = {
-  i: "艾",
+  i: "愛",
+  b: "比",
   we: "微",
   you: "尤",
   he: "希",
@@ -29,12 +31,12 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   the: "得",
   a: "額",
   an: "安",
-  is: "伊斯",
+  is: "伊茲",
   are: "阿爾",
   am: "安姆",
-  was: "沃斯",
+  was: "瓦茲",
   were: "沃爾",
-  has: "哈斯",
+  has: "哈茲",
   have: "哈夫",
   had: "哈得",
   do: "度",
@@ -203,8 +205,8 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   laser: "雷澤",
   pad: "派德",
   plasma: "普拉茲瑪",
-  tune: "吞",
-  tunes: "吞斯",
+  tune: "圖恩",
+  tunes: "圖恩斯",
   clamp: "克藍普",
   clamps: "克藍普斯",
   count: "康特",
@@ -281,7 +283,7 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   dies: "代斯",
   jump: "醬普",
   jig: "吉格",
-  tuning: "吞寧",
+  tuning: "圖寧",
   light: "賴特",
   layout: "雷奧特",
   transfer: "川斯弗",
@@ -413,14 +415,13 @@ export function getMandarinPhoneticFromSentence(english: string, taiwanPhonetic?
   // Fallback conversion from Taiwanese phonetic: convert any dialect chars and strip all Zhuyin/dashes
   if (taiwanPhonetic) {
     let converted = taiwanPhonetic
-      .replace(/愛/g, '艾')
       .replace(/泰-絲-特|泰絲特/g, '泰斯特')
       .replace(/山-瑟|山瑟/g, '森瑟')
       .replace(/切-克|切克/g, '柴克')
       .replace(/德/g, '得')
       .replace(/伐-路|伐路/g, '伐琉')
       .replace(/希-格-諾|希格諾/g, '席格諾')
-      .replace(/依-斯|伊斯/g, '伊斯')
+      .replace(/依-斯|伊斯/g, '伊茲')
       .replace(/貝-克|貝克/g, '貝克')
       .replace(/威/g, '微')
       .replace(/柯-愛-利-伯-瑞-特|柯愛利伯瑞特/g, '凱利布瑞特')
@@ -1113,9 +1114,14 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
 export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
   // If the preset has custom 3 sentences, return them with guaranteed mandarinPhonetic!
   if (PRESET_EXTRA_SENTENCES[lesson.id]) {
-    return PRESET_EXTRA_SENTENCES[lesson.id].map((s) => ({
+    return PRESET_EXTRA_SENTENCES[lesson.id].map((s, idx) => ({
       ...s,
-      mandarinPhonetic: getMandarinPhoneticFromSentence(s.english, s.phonetic)
+      mandarinPhonetic: getMandarinPhoneticFromSentence(s.english, s.phonetic),
+      memoryTrick:
+        s.memoryTrick ||
+        (idx === 0
+          ? lesson.memory_trick
+          : `${s.tag.replace(/\s*\([^)]*\)/g, '')}：${s.english.replace(/\.$/, '')} → 「${s.chinese.replace(/。$/, '')}」`),
     }));
   }
 
@@ -1170,7 +1176,8 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
       english: s1English,
       chinese: lesson.chinese_translation || `我處理這個${objectChinese}。`,
       phonetic: s1Mandarin,
-      mandarinPhonetic: s1Mandarin
+      mandarinPhonetic: s1Mandarin,
+      memoryTrick: lesson.memory_trick
     },
     {
       id: `${lesson.id}-s2`,
@@ -1178,22 +1185,283 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
       english: s2English,
       chinese: `我檢查這個${objectChinese}。`,
       phonetic: s2Mandarin,
-      mandarinPhonetic: s2Mandarin
+      mandarinPhonetic: s2Mandarin,
+      memoryTrick: `5字實戰句：I(我/愛) → check(檢查) → the(這顆) → ${pureNoun}(${objectChinese})！`,
+      components: {
+        subject: 'I (我)',
+        action: 'check (檢查)',
+        bridge: 'the (這顆)',
+        object: `${pureNoun} (${objectChinese})`
+      }
     },
     {
       id: `${lesson.id}-s3`,
       tag: "句型 3 (交接口報)",
       english: s3English,
-      chinese: `這個${objectChinese}已準備就緒。`,
+      chinese: `這顆${objectChinese}已經就緒。`,
       phonetic: s3Mandarin,
-      mandarinPhonetic: s3Mandarin
+      mandarinPhonetic: s3Mandarin,
+      memoryTrick: `交接口報句：${capitalizedObjectWithThe}(這顆${objectChinese}) → is(已經) → ready(就緒)！`,
+      components: {
+        subject: `${capitalizedObjectWithThe} (這顆${objectChinese})`,
+        action: 'is (已經)',
+        bridge: '',
+        object: 'ready (就緒)'
+      }
     }
   ];
 }
 
 export function cleanComponentText(text: string): string {
   if (!text) return '';
-  return text.replace(/^[•\-\*👤🏃🌉📦\s]+/, '').replace(/[.,!?;:]+$/g, '').trim();
+  return text
+    .replace(/\s*[\(（\[【\{][^\)）\]\}]*[\)）\]\}]/g, '')
+    .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/gu, '')
+    .replace(/[\u4e00-\u9fa5]/g, '')
+    .replace(/^[•\-\*\s]+/, '')
+    .replace(/[.,!?;:]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const IMPERATIVE_BASE_VERBS = new Set([
+  'purge', 'check', 'test', 'clean', 'reset', 'align', 'replace', 'inspect',
+  'scan', 'place', 'run', 'open', 'close', 'stop', 'start', 'load', 'set',
+  'switch', 'press', 'export', 'trace', 'wait', 'lock', 'unlock', 'calibrate',
+  'adjust', 'fix', 'tune', 'verify', 'submit', 'teach', 'fill', 'wipe', 'vent',
+  'swap', 'clear', 'reboot', 'monitor', 'isolate', 'turn', 'keep', 'degas',
+  'bypass', 'enable', 'disable', 'unload', 'hold', 'change', 'execute', 'apply',
+  'send', 'call', 'log', 'save', 'read', 'pause', 'match', 'clamp', 'unclamp',
+  'top', 'measure', 'remove', 'confirm', 'report', 'record', 'release', 'shut',
+  'pull', 'push', 'lift', 'tighten', 'loosen', 'connect', 'disconnect', 'drain',
+  'flush', 'heat', 'cool', 'dry', 'rinse', 'move', 'transfer', 'pick', 'enter',
+  'exit', 'select', 'click', 'update', 'upload', 'download', 'review', 'wear',
+  'follow', 'watch', 'finish', 'complete', 'resume', 'repeat', 'retry', 'cancel',
+  'abort', 'recover', 'restore', 'repair', 'install', 'mount', 'seal', 'please'
+]);
+
+const NON_IMPERATIVE_STARTERS = new Set([
+  'i', 'we', 'you', 'he', 'she', 'they', 'it',
+  'the', 'a', 'an', 'this', 'that', 'these', 'those',
+  'my', 'your', 'our', 'his', 'her', 'their',
+  'there', 'here', 'what', 'which', 'who', 'where', 'when', 'why', 'how'
+]);
+
+const BRIDGE_WORDS_SET = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those',
+  'to', 'for', 'in', 'on', 'at', 'with', 'from', 'by', 'of', 'into', 'onto'
+]);
+
+const ARTICLE_WORDS_SET = new Set(['the', 'a', 'an', 'this', 'that']);
+
+const LINKING_VERBS_RE = /^(is|are|was|were|looks|look|seems|seem|sounds|sound|feels|feel|stays|stay|remains|remain|becomes|become)$/i;
+
+const normalizeWordTokens = (text: string): string[] =>
+  cleanComponentText(text)
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^a-z0-9-]+|[^a-z0-9-]+$/g, ''))
+    .filter(Boolean);
+
+export function isImperativeVerb(word: string): boolean {
+  const clean = (word || '').toLowerCase().replace(/[^a-z-]/g, '');
+  if (!clean || NON_IMPERATIVE_STARTERS.has(clean)) return false;
+  if (IMPERATIVE_BASE_VERBS.has(clean)) return true;
+  const def = lookupWordDefinition(clean);
+  if (def && /^v\b/i.test((def.partOfSpeech || '').trim())) {
+    // Exclude third-person singular verbs ending in -s unless base verb like press/pass/bypass/degas
+    if (!clean.endsWith('s') || clean.endsWith('ss') || clean === 'degas') return true;
+  }
+  return false;
+}
+
+export function isImperativeSentence(sentence: string): boolean {
+  const words = (sentence || '')
+    .replace(/[.,!?;:]+$/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length < 2) return false;
+  if (/\?$/.test((sentence || '').trim())) return false;
+
+  const firstLower = words[0].toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (NON_IMPERATIVE_STARTERS.has(firstLower)) return false;
+
+  // If sentence has a linking verb after index 0 (e.g. "Power supply is stable", "Motor calibration is done"), it is declarative
+  const hasLinkingVerb = words.some((w, idx) => idx > 0 && LINKING_VERBS_RE.test(w));
+  if (hasLinkingVerb) return false;
+
+  // Handle "Please <verb> ..."
+  if (firstLower === 'please' && words.length >= 2) {
+    return isImperativeVerb(words[1]);
+  }
+
+  return isImperativeVerb(words[0]);
+}
+
+function attachChineseGloss(englishChunk: string, roleFallback?: string): string {
+  const trimmed = (englishChunk || '').trim();
+  if (!trimmed) return '';
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  const glossParts = words
+    .map((w) => {
+      const clean = w.replace(/^[^a-zA-Z0-9-]+|[^a-zA-Z0-9-]+$/g, '');
+      if (!clean) return '';
+      if (/^the$/i.test(clean)) return '這個';
+      if (/^a$|^an$/i.test(clean)) return '一個';
+      if (/^to$/i.test(clean)) return '至';
+      if (/^for$/i.test(clean)) return '為了';
+      const def = lookupWordDefinition(clean);
+      if (!def?.translation) return '';
+      return def.translation
+        .replace(/\s*[\(（][^\)）]*[\)）]/g, '')
+        .split('/')[0]
+        .trim();
+    })
+    .filter(Boolean);
+  const gloss = glossParts.join('') || roleFallback || '';
+  return gloss ? `${trimmed} (${gloss})` : trimmed;
+}
+
+export function parseSentenceToSVO(sentence: string): {
+  subject: string;
+  action: string;
+  bridge: string;
+  object: string;
+} {
+  const cleanRaw = (sentence || '').trim().replace(/[.,!?;:]+$/g, '').trim();
+  const words = cleanRaw.split(/\s+/).filter(Boolean);
+
+  if (words.length === 0) {
+    return { subject: '', action: '', bridge: '', object: '' };
+  }
+  if (words.length === 1) {
+    return { subject: '', action: attachChineseGloss(words[0]), bridge: '', object: '' };
+  }
+
+  // 1. Strict Imperative Branch: V -> (optional B) -> O (NEVER puts verb into Subject S!)
+  if (isImperativeSentence(sentence)) {
+    let actionEndIdx = 1;
+    // "Please purge ..." -> action is "Please purge"
+    if (words[0].toLowerCase() === 'please' && words.length >= 3) {
+      actionEndIdx = 2;
+    } else if (
+      words.length >= 3 &&
+      /^(off|on|up|down|out|in)$/i.test(words[1])
+    ) {
+      // Phrasal imperative: "Turn off the power", "Top up the lube"
+      actionEndIdx = 2;
+    }
+
+    const actionText = words.slice(0, actionEndIdx).join(' ');
+    const afterAction = words.slice(actionEndIdx);
+
+    if (afterAction.length >= 2 && BRIDGE_WORDS_SET.has(afterAction[0].toLowerCase())) {
+      // Compound bridge like "Wait for the end process" -> bridge = "for the", object = "end process"
+      if (
+        afterAction.length >= 3 &&
+        !ARTICLE_WORDS_SET.has(afterAction[0].toLowerCase()) &&
+        ARTICLE_WORDS_SET.has(afterAction[1].toLowerCase())
+      ) {
+        return {
+          subject: '',
+          action: attachChineseGloss(actionText),
+          bridge: attachChineseGloss(`${afterAction[0]} ${afterAction[1]}`, '連接橋樑'),
+          object: attachChineseGloss(afterAction.slice(2).join(' ')),
+        };
+      }
+      return {
+        subject: '',
+        action: attachChineseGloss(actionText),
+        bridge: attachChineseGloss(afterAction[0], '指定橋樑'),
+        object: attachChineseGloss(afterAction.slice(1).join(' ')),
+      };
+    }
+
+    return {
+      subject: '',
+      action: attachChineseGloss(actionText),
+      bridge: '',
+      object: attachChineseGloss(afterAction.join(' ')),
+    };
+  }
+
+  // 2. Linking Verb Branch (e.g. "The sensor signal is back", "What is the PLC status?", "There is no wafer present.")
+  const linkingIdx = words.findIndex((w, i) => i > 0 && LINKING_VERBS_RE.test(w));
+  if (linkingIdx > 0 && linkingIdx < words.length - 1) {
+    const subjWords = words.slice(0, linkingIdx);
+    const linkVerb = words[linkingIdx];
+    const restWords = words.slice(linkingIdx + 1);
+    if (restWords.length >= 2 && ARTICLE_WORDS_SET.has(restWords[0].toLowerCase())) {
+      return {
+        subject: attachChineseGloss(subjWords.join(' ')),
+        action: attachChineseGloss(linkVerb),
+        bridge: attachChineseGloss(restWords[0], '指定橋樑'),
+        object: attachChineseGloss(restWords.slice(1).join(' ')),
+      };
+    }
+    return {
+      subject: attachChineseGloss(subjWords.join(' ')),
+      action: attachChineseGloss(linkVerb),
+      bridge: '',
+      object: attachChineseGloss(restWords.join(' ')),
+    };
+  }
+
+  // 3. Declarative with middle article ("I test the sensor", "The robot clamps the FOUP", "They top up the lube")
+  // Note: midArticleIdx MUST be >= 2 (if index 1 is an article, word 0 is an imperative verb handled above!)
+  const midArticleIdx = words.findIndex(
+    (w, i) => i >= 2 && i < words.length - 1 && ARTICLE_WORDS_SET.has(w.toLowerCase())
+  );
+  if (midArticleIdx >= 2) {
+    let subjWords: string[];
+    let actWords: string[];
+    if (ARTICLE_WORDS_SET.has(words[0].toLowerCase()) && midArticleIdx >= 3) {
+      subjWords = words.slice(0, midArticleIdx - 1);
+      actWords = [words[midArticleIdx - 1]];
+    } else {
+      subjWords = [words[0]];
+      actWords = words.slice(1, midArticleIdx);
+    }
+    return {
+      subject: attachChineseGloss(subjWords.join(' ')),
+      action: attachChineseGloss(actWords.join(' ')),
+      bridge: attachChineseGloss(words[midArticleIdx], '指定橋樑'),
+      object: attachChineseGloss(words.slice(midArticleIdx + 1).join(' ')),
+    };
+  }
+
+  // 4. Declarative without middle article (e.g., "The new pump runs well", "He checks pressure")
+  if (words.length >= 4 && /^(the|a|an|this|that|my|our)$/i.test(words[0])) {
+    const verbIdx = words.findIndex((w, i) => {
+      if (i < 2 || i >= words.length - 1) return false;
+      const def = lookupWordDefinition(w);
+      return Boolean(def && /^v\b/i.test(def.partOfSpeech || ''));
+    });
+    const splitAt = verbIdx >= 2 ? verbIdx : 2;
+    return {
+      subject: attachChineseGloss(words.slice(0, splitAt).join(' ')),
+      action: attachChineseGloss(words[splitAt]),
+      bridge: '',
+      object: attachChineseGloss(words.slice(splitAt + 1).join(' ')),
+    };
+  }
+
+  if (words.length >= 3) {
+    return {
+      subject: attachChineseGloss(words[0]),
+      action: attachChineseGloss(words[1]),
+      bridge: '',
+      object: attachChineseGloss(words.slice(2).join(' ')),
+    };
+  }
+
+  return {
+    subject: attachChineseGloss(words[0]),
+    action: attachChineseGloss(words[1] || ''),
+    bridge: '',
+    object: '',
+  };
 }
 
 export function getSentenceComponents(lesson: Lesson, sentenceItem: LessonSentenceItem): {
@@ -1207,116 +1475,80 @@ export function getSentenceComponents(lesson: Lesson, sentenceItem: LessonSenten
     return str.replace(/[.,!?;:]+$/g, '').trim();
   };
 
-  const stripLeadingTheFromObject = (objStr: string, bridgeStr: string) => {
-    const cleanB = bridgeStr.replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim().toLowerCase();
+  const stripLeadingArticleFromObject = (objStr: string, bridgeStr: string) => {
+    const cleanB = cleanComponentText(bridgeStr).toLowerCase();
     if (cleanB === 'the' || cleanB === 'a' || cleanB === 'an') {
       return objStr.replace(new RegExp(`^${cleanB}\\s+`, 'i'), '').trim() || objStr;
     }
     return objStr;
   };
 
+  const sentenceTokens = normalizeWordTokens(sentenceItem.english);
+  const sentenceIsImperative = isImperativeSentence(sentenceItem.english);
+
+  const validateCandidate = (rawComp: {
+    subject?: string;
+    action?: string;
+    bridge?: string;
+    object?: string;
+  }) => {
+    let s = sanitize(rawComp.subject);
+    const v = sanitize(rawComp.action);
+    const b = rawComp.bridge !== undefined ? sanitize(rawComp.bridge, '') : '';
+    const o = stripLeadingArticleFromObject(sanitize(rawComp.object), b);
+
+    const vTokens = normalizeWordTokens(v);
+    const bTokens = normalizeWordTokens(b);
+    const oTokens = normalizeWordTokens(o);
+
+    // Action can NEVER be empty or a bare article/preposition ("the", "a", "an", "to", "for")
+    if (vTokens.length === 0) return null;
+    if (vTokens.length === 1 && BRIDGE_WORDS_SET.has(vTokens[0])) return null;
+    // Duplicate action & bridge (e.g. V="the", B="the") is strictly invalid
+    if (bTokens.length > 0 && vTokens.join(' ') === bTokens.join(' ')) return null;
+    // Bridge, when non-empty, must consist of genuine bridge/function words (not a noun like "machine")
+    if (bTokens.length > 0 && !bTokens.every((t) => BRIDGE_WORDS_SET.has(t))) return null;
+
+    if (sentenceIsImperative) {
+      // Imperative sentences MUST NEVER have an explicit Subject block
+      const sTokens = normalizeWordTokens(s);
+      // If Subject actually stole the first verb word of the imperative sentence, reject and re-parse
+      if (sTokens.length > 0 && sentenceTokens[0] === sTokens[0]) {
+        return null;
+      }
+      // Drop phantom implied subjects (like "We (我們)" stored on AOI imperative lessons)
+      s = '';
+    }
+
+    const sTokens = normalizeWordTokens(s);
+    const combined = [...sTokens, ...vTokens, ...bTokens, ...oTokens];
+
+    // Strict word-for-word equality invariant: chunk tokens MUST match original sentence 100%
+    if (combined.length !== sentenceTokens.length) return null;
+    for (let i = 0; i < combined.length; i++) {
+      if (combined[i] !== sentenceTokens[i]) return null;
+    }
+
+    return { subject: s, action: v, bridge: b, object: o };
+  };
+
+  // 1. Prefer explicit sentenceItem.components ONLY if it passes strict exact-word validation
   if (sentenceItem.components) {
-    const b = sanitize(sentenceItem.components.bridge, 'the');
-    return {
-      subject: sanitize(sentenceItem.components.subject),
-      action: sanitize(sentenceItem.components.action),
-      bridge: b,
-      object: stripLeadingTheFromObject(sanitize(sentenceItem.components.object), b),
-    };
+    const validated = validateCandidate(sentenceItem.components);
+    if (validated) return validated;
   }
 
-  // If this sentence matches the main lesson sentence, prefer lesson.components directly!
+  // 2. Prefer lesson.components when sentence matches lesson's main sentence, ONLY if valid
   if (
     sentenceItem.english.trim().toLowerCase() === lesson.english_sentence.trim().toLowerCase() &&
     lesson.components
   ) {
-    const b = sanitize(lesson.components.bridge, 'the');
-    return {
-      subject: sanitize(lesson.components.subject),
-      action: sanitize(lesson.components.action),
-      bridge: b,
-      object: stripLeadingTheFromObject(sanitize(lesson.components.object), b),
-    };
+    const validated = validateCandidate(lesson.components);
+    if (validated) return validated;
   }
 
-  // Intelligent SVO parser for 3-6 word cleanroom sentences (handles "The robot clamps the FOUP", "The sensor signal is back", "They top up the lube", etc.)
-  const words = sentenceItem.english
-    .replace(/[.,!?;:]+$/g, '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-  // Pattern A: "... is/are/looks/seems/stays <adj/state>" (e.g. "The sensor signal is back", "The O-ring looks good", "Motor calibration is done")
-  const linkingIdx = words.findIndex(
-    (w, i) =>
-      i > 0 &&
-      /^(is|are|was|were|looks|look|seems|seem|sounds|sound|feels|feel|stays|stay|remains|remain|becomes|become)$/i.test(w)
-  );
-  if (linkingIdx > 0 && linkingIdx < words.length - 1) {
-    const subjWords = words.slice(0, linkingIdx);
-    const linkVerb = words[linkingIdx];
-    const restWords = words.slice(linkingIdx + 1);
-    return {
-      subject: subjWords.join(' '),
-      action: linkVerb,
-      bridge: subjWords[0]?.toLowerCase() === 'the' ? 'the' : linkVerb,
-      object: restWords.join(' ')
-    };
-  }
-
-  // Pattern B: Sentence has an explicit article ("the" / "a" / "an") in the middle (e.g. "He swaps the dry pump", "They top up the lube", "The robot clamps the FOUP")
-  const midArticleIdx = words.findIndex((w, i) => i >= 1 && i < words.length - 1 && /^(the|a|an|this|that)$/i.test(w));
-  if (midArticleIdx >= 1) {
-    let subjWords: string[] = [];
-    let actWords: string[] = [];
-    if (midArticleIdx === 1) {
-      subjWords = [words[0]];
-      actWords = [words[1]];
-    } else if (/^(the|a|an|this|that)$/i.test(words[0]) && midArticleIdx >= 2) {
-      subjWords = words.slice(0, midArticleIdx - 1);
-      actWords = [words[midArticleIdx - 1]];
-    } else {
-      subjWords = [words[0]];
-      actWords = words.slice(1, midArticleIdx);
-    }
-    return {
-      subject: subjWords.join(' '),
-      action: actWords.join(' '),
-      bridge: words[midArticleIdx],
-      object: words.slice(midArticleIdx + 1).join(' ')
-    };
-  }
-
-  // Pattern C: Standard 4+ words fallback (keep leading determiner + noun together as subject, e.g. "The O-ring seals well")
-  if (words.length >= 4 && /^(the|a|an|this|that|my|our)$/i.test(words[0])) {
-    return {
-      subject: sanitize(`${words[0]} ${words[1]}`),
-      action: sanitize(words[2]),
-      bridge: sanitize(words[0]),
-      object: sanitize(words.slice(3).join(' '))
-    };
-  } else if (words.length >= 4) {
-    return {
-      subject: sanitize(words[0]),
-      action: sanitize(words[1]),
-      bridge: sanitize(words[2]),
-      object: sanitize(words.slice(3).join(' '))
-    };
-  } else if (words.length === 3) {
-    return {
-      subject: sanitize(words[0]),
-      action: sanitize(words[1]),
-      bridge: 'the',
-      object: sanitize(words[2])
-    };
-  }
-
-  const b = sanitize(lesson.components.bridge, 'the');
-  return {
-    subject: sanitize(lesson.components.subject),
-    action: sanitize(lesson.components.action),
-    bridge: b,
-    object: stripLeadingTheFromObject(sanitize(lesson.components.object), b),
-  };
+  // 3. Universal self-healing parser (100% exact word count & imperative-safe)
+  return parseSentenceToSVO(sentenceItem.english);
 }
+
 

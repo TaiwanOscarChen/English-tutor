@@ -28,17 +28,27 @@ import { playClickSound, playLaserScanSound } from '../utils/audioEffects';
 interface OfflinePlaylistPlayerBarProps {
   onOpenOfflineModal: () => void;
   isOffline: boolean;
+  hidden?: boolean;
 }
 
 export const OfflinePlaylistPlayerBar: React.FC<OfflinePlaylistPlayerBarProps> = ({
   onOpenOfflineModal,
-  isOffline
+  isOffline,
+  hidden = false,
 }) => {
   const playlist = useOfflineSpeechPlaylist();
   const [isExpanded, setIsExpanded] = React.useState(false);
 
-  // Global Keyboard Shortcuts for Playlist
+  // Auto-pause offline mini player whenever hidden (e.g., entering Car Audio Mode)
   useEffect(() => {
+    if (hidden && playlist.isPlaying && !playlist.isPaused) {
+      playlist.pause();
+    }
+  }, [hidden, playlist.isPlaying, playlist.isPaused]);
+
+  // Global Keyboard Shortcuts for Playlist (disabled when hidden so Car Audio Mode owns Space/Arrows)
+  useEffect(() => {
+    if (hidden) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       // Don't intercept when typing in inputs/textareas
       const target = e.target as HTMLElement;
@@ -63,7 +73,12 @@ export const OfflinePlaylistPlayerBar: React.FC<OfflinePlaylistPlayerBarProps> =
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [playlist.isPlaying, playlist.isPaused]);
+  }, [hidden, playlist.isPlaying, playlist.isPaused]);
+
+  // Hide completely when Car Audio Mode or another exclusive player is active
+  if (hidden) {
+    return null;
+  }
 
   // Only render if playing, paused, or if offline with active session
   if (!playlist.isPlaying && !playlist.isPaused && !isOffline) {

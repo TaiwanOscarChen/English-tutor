@@ -10,12 +10,15 @@ import { getSentenceKKPhonetic, getWordKKPhonetic, lookupWordDefinition } from '
 import { getMandarinPhoneticFromSentence } from './lessonSentenceHelper';
 
 export type AudioPlaybackMode =
-  | 'story_mode'      // 情境拆解故事聽（預設）：自然情境導入 ➔ 慢速完整句 ➔ 逐塊字義與發音拆解 ➔ 禮貌實用句延伸 ➔ 3秒開口跟讀 + 原速定型
+  | 'story_mode'      // 情境拆解故事聽（預設）：自然情境導入 ➔ 慢速完整句 ➔ 逐塊字義與發音拆解 ➔ 禮貌實用句延伸 ➔ 開口跟讀 + 原速定型
+  | 'pimsleur_recall' // Pimsleur 車用主動回想：中文情境提示 ➔ 「叮」停頓自主回想 ➔ 標準英文正解 ➔ 「叮」停頓跟唸定型
+  | 'backchain_drive' // 隨車倒推連讀：從句尾一步步往前疊加帶讀（例：chamber ➔ the chamber ➔ Purge the chamber）➔ 原速整句
+  | 'dual_speed_shock'// 雙速聽力衝擊：1.2x 快速原音刺激 ➔ 停 0.8s ➔ 0.85x 清晰慢讀拆音 ➔ 「叮」3s 跟唸 ➔ 1.0x 原速定型
   | 'full_flow'       // 英學五步精聽：慢速拆解 ➔ 核心字彙重點 ➔ 簡潔中文理解 ➔ 節奏跟讀留白 ➔ 原速美語強化
-  | 'follow_repeat'   // 開口跟讀 3s 特訓：慢速示範 ➔ 中文輔助 ➔ 原速示範 ➔ 3秒跟讀 ➔ 原速確認
+  | 'follow_repeat'   // 開口跟讀特訓：慢速示範 ➔ 中文輔助 ➔ 原速示範 ➔ 靜音跟讀 ➔ 原速確認
   | 'bilingual'       // 英➔中➔英 三明治：清晰英文 ➔ 簡潔中文釋義 ➔ 母語原速強化（結尾留在英文）
   | 'svo_breakdown'   // SVO 句構精煉：主角 ➔ 動作 ➔ 受詞 ➔ 完整金句兩遍
-  | 'english_repeat'; // 純英沉浸磨耳朵：慢速清晰 ➔ 原速流暢（無中文干擾）
+  | 'english_repeat'; // 純英沉浸磨耳朵：慢速清晰 ➔ 原速流暢（零中文干擾）
 
 export interface PlaybackModeMeta {
   id: AudioPlaybackMode;
@@ -30,42 +33,63 @@ export const DRIVE_PLAYBACK_MODES: PlaybackModeMeta[] = [
     id: 'story_mode',
     label: '情境故事聽',
     shortLabel: '情境故事聽',
-    desc: '情境導入 ➔ 慢速原句 ➔ 逐塊語義拆解 ➔ 禮貌延伸 ➔ 回音跟讀與原速定型',
+    desc: '情境導入 → 慢速原句 → 逐塊語義拆解 → 禮貌延伸 → 回音跟讀與原速定型',
     steps: ['情境導入', '慢速原句', '逐塊拆解', '禮貌延伸', '回音定型'],
+  },
+  {
+    id: 'pimsleur_recall',
+    label: 'Pimsleur 主動回想',
+    shortLabel: 'Pimsleur 回想',
+    desc: '播中文情境提示 → 「叮」停頓憑記憶說英文 → 播標準英文正解 → 「叮」再跟唸定型',
+    steps: ['中文提示', '主動回想', '英文正解', '跟唸定型'],
+  },
+  {
+    id: 'backchain_drive',
+    label: '隨車倒推連讀',
+    shortLabel: '隨車倒推',
+    desc: '專治唸不順！從句尾往回一步步疊加帶讀（chamber → the chamber → 整句）再接原速',
+    steps: ['句意快覽', '尾端倒推', '跟讀停頓', '原速整句'],
+  },
+  {
+    id: 'dual_speed_shock',
+    label: '雙速聽力衝擊',
+    shortLabel: '雙速衝擊',
+    desc: '1.2x 快速原音刺激 → 停 0.8 秒 → 0.85x 清晰慢讀拆音 → 「叮」停頓 3 秒跟唸 → 1.0x 原速定型',
+    steps: ['1.2x 衝擊', '0.85x 慢拆', '跟唸 3s', '1.0x 定型'],
   },
   {
     id: 'full_flow',
     label: '英文精聽五步',
     shortLabel: '精聽 5步',
-    desc: '先聽慢速英文 ➔ 核心字詞焦點 ➔ 簡潔中文理解 ➔ 跟讀留白 ➔ 原速強化收尾',
+    desc: '先聽慢速英文 → 核心字詞焦點 → 簡潔中文理解 → 跟讀留白 → 原速強化收尾',
     steps: ['慢速清晰', '關鍵字音', '中文點撥', '跟讀記憶', '原速強化'],
   },
   {
     id: 'english_repeat',
     label: '純英磨耳朵',
     shortLabel: '純英磨耳',
-    desc: '零中文干擾！慢速抓準音節 ➔ 1秒腦中回音 ➔ 母語原速定型，最適合開車沉浸',
+    desc: '零中文干擾！自動關閉中文旁白，慢速抓準音節 → 腦中回音 → 母語原速定型',
     steps: ['慢速抓音', '腦中回音', '原速強化'],
   },
   {
     id: 'bilingual',
     label: '英中英三明治',
     shortLabel: '英-中-英',
-    desc: '英文先入耳 ➔ 簡短中文點出意思 ➔ 立刻補上原速英文定型',
+    desc: '英文先入耳 → 簡短中文點出意思 → 立刻補上原速英文定型',
     steps: ['清晰英文', '簡潔釋義', '原速定型'],
   },
   {
     id: 'follow_repeat',
-    label: '回音跟讀 3s',
+    label: '回音跟讀',
     shortLabel: '回音跟讀',
-    desc: '慢速示範 ➔ 原速聽音 ➔ 1秒腦中回音 ➔ 3秒大聲跟讀 ➔ 原速確認',
-    steps: ['慢速示範', '重點理解', '原速回音', '開口 3s', '原速確認'],
+    desc: '慢速示範 → 原速聽音 → 腦中回音 → 「叮」大聲跟讀 → 原速確認',
+    steps: ['慢速示範', '重點理解', '原速回音', '開口跟讀', '原速確認'],
   },
   {
     id: 'svo_breakdown',
-    label: '主動回想 × SVO',
-    shortLabel: '回想 × SVO',
-    desc: '先聽中文提示自主回想英文 ➔ 逐塊拆解「主角 S + 動作 V + 對象 O」 ➔ 原速校正定型',
+    label: 'SVO 句構拆解',
+    shortLabel: 'SVO 拆解',
+    desc: '先聽中文提示自主回想英文 → 逐塊拆解「主角 S + 動作 V + 對象 O」 → 原速校正定型',
     steps: ['中文回想', '語塊拆解', '結構對齊', '原速校正'],
   },
 ];
@@ -1322,7 +1346,7 @@ export function getCleanSpeechSegments(item: PlaylistItem) {
  */
 export function speakAsync(
   text: string,
-  lang: 'en-US' | 'zh-TW',
+  lang: 'en-US' | 'en-GB' | 'zh-TW',
   speed: number = 0.85,
   isCancelled?: () => boolean,
   bufferAfterMs: number = 400

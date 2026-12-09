@@ -988,7 +988,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
                   onClick={() => setSearchTerm('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500 hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
                 >
-                  ✕
+                  ×
                 </button>
               )}
             </div>

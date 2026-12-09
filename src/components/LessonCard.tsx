@@ -1,19 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Lesson } from '../types';
-import { Volume2, Bookmark, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, Edit3, StickyNote, Save, Trash2, SkipForward, Play, ShieldAlert, Headphones, Globe, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Menu } from 'lucide-react';
-import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, cancelSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, setPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache } from '../utils/speech';
-import { playClickSound, playSuccessChime, playLaserScanSound, playSvoAssembleChime, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
+import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers } from 'lucide-react';
+import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, stopAllSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
+import { playLaserScanSound, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
+import { playSnap, playSuccess, playError, getStoredAnnotationLevel, ANNOTATION_LEVEL_CHANGED_EVENT, recordTodayActivity } from '../utils/uiSound';
 import { getLessonPracticeQuestions } from '../utils/lessonQuizHelper';
-import { getLessonAllSentences, getSentenceComponents, getMandarinPhoneticFromSentence, LessonSentenceItem } from '../utils/lessonSentenceHelper';
-import { convertPhoneticToZhuyin, getSentenceZhuyinPhonetic } from '../utils/zhuyinHelper';
+import { getLessonAllSentences, getSentenceComponents, getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
+import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { lookupWordDefinition, getWordKKPhonetic, getSentenceKKPhonetic } from '../utils/wordDictionary';
-import { InteractiveSentenceViewer } from './InteractiveSentenceViewer';
+import { InteractiveSentenceViewer, AnnotationLevel, InteractiveSentenceViewerHandle } from './InteractiveSentenceViewer';
+import { SvoLegoFactory } from './SvoLegoFactory';
+import { GoldStarburst } from './GoldStarburst';
+import { VoiceOrb } from './VoiceOrb';
+import { RippleButton } from './RippleButton';
+import { TiltCard } from './TiltCard';
+import { LaserMatchGame } from './LaserMatchGame';
+import { SentenceMethodTrainer, TrainingMethodId } from './SentenceMethodTrainer';
+import { triggerFloatingFeedback } from './FloatingFeedback';
 import { useToast } from '../context/ToastContext';
 import { motion, AnimatePresence } from 'motion/react';
 import { SrsCardState, MemoryRating, formatNextReviewLabel } from '../utils/srsScheduler';
 import { queueAutoServerSync } from '../utils/serverSyncService';
-import { VoiceToneSelector } from './VoiceToneSelector';
-import { buildDrivePlaylist, buildDriveStoryScript, sleepWithCancel } from '../utils/drivingAudioPlayer';
+import { buildDrivePlaylist, buildDriveStoryScript, sleepWithCancel, speakAsync } from '../utils/drivingAudioPlayer';
 
 interface LessonCardProps {
   lesson: Lesson;
@@ -30,6 +39,7 @@ interface LessonCardProps {
   visitedLessonIds?: string[];
   onSelectLessonIndex?: (index: number) => void;
   onOpenVoiceSettings?: () => void;
+  onOpenBeginnerGuide?: () => void;
   cycleNumber?: number;
   daysLeft?: number;
   hoursLeft?: number;
@@ -38,9 +48,22 @@ interface LessonCardProps {
   disableGlobalShortcuts?: boolean;
   srsState?: SrsCardState;
   onRateMemory?: (lessonId: string, rating: MemoryRating) => void;
+  viewportFitMode?: boolean;
 }
 
 const LESSON_NOTES_STORAGE_KEY = 'fab_fse_lesson_notes';
+
+function formatConciseUnitTitle(rawScenario: string, unitNumber: number): string {
+  const cleaned = (rawScenario || '')
+    .replace(/^🎬\s*/g, '')
+    .replace(/【[^】]*】/g, '')
+    .replace(/^(?:實戰情境|情境|公開光學檢測|光學檢測|無塵室實戰|每日特訓)\s*[·:：\-—]*\s*/g, '')
+    .replace(/^(?:公開光學檢測|光學檢測|無塵室)\s*[·:：\-—]*\s*/g, '')
+    .replace(/\s*[\(（][^\)）]*[\)）]/g, '')
+    .trim();
+  const shortTopic = cleaned.length > 14 ? cleaned.slice(0, 14) : cleaned || '核心句型';
+  return `單元 ${unitNumber} · ${shortTopic}`;
+}
 
 const LessonCardComponent: React.FC<LessonCardProps> = ({
   lesson,
@@ -56,49 +79,66 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   allLessons = [],
   visitedLessonIds = [],
   onSelectLessonIndex,
-  onOpenVoiceSettings,
+  onOpenBeginnerGuide,
   cycleNumber = 18,
-  daysLeft = 2,
-  hoursLeft = 14,
-  minutesLeft = 30,
   onRefreshQuestions,
   disableGlobalShortcuts = false,
   srsState,
-  onRateMemory
+  onRateMemory,
+  viewportFitMode = true
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isEnhancedPlaying, setIsEnhancedPlaying] = useState(false);
   const [isThreeSpeedPlaying, setIsThreeSpeedPlaying] = useState(false);
   const [threeSpeedStage, setThreeSpeedStage] = useState<number>(0);
+  const [threeSpeedCountdown, setThreeSpeedCountdown] = useState<number | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [userTranscript, setUserTranscript] = useState<string | null>(null);
   const [speechMatch, setSpeechMatch] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   const [highlightSvo, setHighlightSvo] = useState<'subject' | 'action' | 'bridge' | 'object' | null>(null);
   const [lockedSvo, setLockedSvo] = useState<'subject' | 'action' | 'bridge' | 'object' | null>(null);
-  const [svoPulseCounter, setSvoPulseCounter] = useState<number>(0);
   const [isSvoAssembled, setIsSvoAssembled] = useState<boolean>(false);
-  const [svoReplayEpoch, setSvoReplayEpoch] = useState<number>(0);
   const [readingWordIndex, setReadingWordIndex] = useState<number | null>(null);
-  const [showSyntaxBlocks, setShowSyntaxBlocks] = useState<boolean>(false);
   const [isLevelPickerOpen, setIsLevelPickerOpen] = useState<boolean>(false);
-  const [recallMode, setRecallMode] = useState<'off' | 'mask-zh' | 'mask-en'>('off');
-  const isMaskingHelper = recallMode === 'mask-zh';
-  const isMaskingEnglish = recallMode === 'mask-en';
   const [echoStage, setEchoStage] = useState<'idle' | 'listen' | 'echo' | 'speak' | 'confirm'>('idle');
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState<boolean>(false);
-  const [isAudioMenuOpen, setIsAudioMenuOpen] = useState<boolean>(false);
   const [showMemoryTrick, setShowMemoryTrick] = useState<boolean>(false);
   const [currentSpeed, setCurrentSpeed] = useState<number>(speechSpeed);
+  const [annotationLevel, setAnnotationLevel] = useState<AnnotationLevel>(() => getStoredAnnotationLevel());
+  const [isSlowStepReading, setIsSlowStepReading] = useState<boolean>(false);
+  const [wrongQuizShakeKey, setWrongQuizShakeKey] = useState<string | null>(null);
+  const [builderBurstKey, setBuilderBurstKey] = useState<number>(0);
+  const [quizSubMode, setQuizSubMode] = useState<'quiz' | 'laser'>('quiz');
+  const [fusionSubMode, setFusionSubMode] = useState<TrainingMethodId | 'echo'>('backchaining');
+  const [draggedTileId, setDraggedTileId] = useState<string | null>(null);
+  const [dragOverSlotIdx, setDragOverSlotIdx] = useState<number | null>(null);
+  const audioActionBarRef = useRef<HTMLDivElement | null>(null);
+  const [quizBurstKey, setQuizBurstKey] = useState<number>(0);
+  const [lastSnappedSlotId, setLastSnappedSlotId] = useState<string | null>(null);
+  const [unitSwitchFlashKey, setUnitSwitchFlashKey] = useState<number>(0);
 
+  // Sync annotation level controlled by top-right Preferences Drawer
+  useEffect(() => {
+    const syncAnnotation = () => setAnnotationLevel(getStoredAnnotationLevel());
+    window.addEventListener(ANNOTATION_LEVEL_CHANGED_EVENT, syncAnnotation);
+    window.addEventListener('storage', syncAnnotation);
+    return () => {
+      window.removeEventListener(ANNOTATION_LEVEL_CHANGED_EVENT, syncAnnotation);
+      window.removeEventListener('storage', syncAnnotation);
+    };
+  }, []);
+
+  const cardContainerRef = useRef<HTMLDivElement | null>(null);
   const drillSessionRef = useRef<number>(0);
   const drillTimerRef = useRef<any>(null);
   const isStartingSpeechRef = useRef<boolean>(false);
   const lastSpeechClickTimeRef = useRef<number>(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quizShakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moreActionsRef = useRef<HTMLDivElement | null>(null);
-  const audioMenuRef = useRef<HTMLDivElement | null>(null);
+  const sentenceViewerRef = useRef<InteractiveSentenceViewerHandle | null>(null);
 
   const [activeSentenceIndex, setActiveSentenceIndex] = useState<number>(0);
   const { showCopyToast, showBookmarkToast } = useToast();
@@ -148,7 +188,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   const currentLessonNote = lessonNotes[lesson.id] || '';
 
   const handleSaveLessonNote = () => {
-    playSuccessChime();
+    playSuccess();
     const updated = { ...lessonNotes };
     if (tempNoteText.trim()) {
       updated[lesson.id] = tempNoteText.trim();
@@ -166,7 +206,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   };
 
   const handleClearLessonNote = () => {
-    playClickSound();
+    playSnap();
     const updated = { ...lessonNotes };
     delete updated[lesson.id];
     setLessonNotes(updated);
@@ -194,6 +234,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     setIsEnhancedPlaying(false);
     setIsThreeSpeedPlaying(false);
     setThreeSpeedStage(0);
+    setThreeSpeedCountdown(null);
     setReadingWordIndex(null);
   };
 
@@ -209,6 +250,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       setIsEnhancedPlaying(false);
       setIsThreeSpeedPlaying(false);
       setThreeSpeedStage(0);
+      setThreeSpeedCountdown(null);
       setReadingWordIndex(null);
     };
     window.addEventListener('fse-speech-interrupted', handleSpeechInterrupted);
@@ -219,13 +261,13 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
   useEffect(() => {
     cancelActiveDrills();
-    cancelSpeech();
+    stopAllSpeech();
     setActiveSentenceIndex(0);
     setSelectedAnswers({});
     setUserTranscript(null);
     setSpeechMatch(null);
     setIsMoreActionsOpen(false);
-    setIsAudioMenuOpen(false);
+    setUnitSwitchFlashKey((k) => k + 1);
     return () => {
       drillSessionRef.current += 1;
       if (drillTimerRef.current) {
@@ -240,19 +282,17 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         clearTimeout(errorTimerRef.current);
         errorTimerRef.current = null;
       }
-      cancelSpeech();
+      stopAllSpeech();
     };
   }, [lesson.id]);
 
   // Escape & outside-click handling for internal popovers & note modal
   useEffect(() => {
-    if (!isNoteModalOpen && !isLevelPickerOpen && !isMoreActionsOpen && !isAudioMenuOpen) return;
+    if (!isNoteModalOpen && !isLevelPickerOpen && !isMoreActionsOpen) return;
     const handleOverlayKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (isNoteModalOpen) {
           setIsNoteModalOpen(false);
-        } else if (isAudioMenuOpen) {
-          setIsAudioMenuOpen(false);
         } else if (isMoreActionsOpen) {
           setIsMoreActionsOpen(false);
         } else if (isLevelPickerOpen) {
@@ -264,9 +304,6 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       if (isMoreActionsOpen && moreActionsRef.current && !moreActionsRef.current.contains(e.target as Node)) {
         setIsMoreActionsOpen(false);
       }
-      if (isAudioMenuOpen && audioMenuRef.current && !audioMenuRef.current.contains(e.target as Node)) {
-        setIsAudioMenuOpen(false);
-      }
     };
     window.addEventListener('keydown', handleOverlayKey);
     document.addEventListener('mousedown', handleOutsideClick);
@@ -274,7 +311,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       window.removeEventListener('keydown', handleOverlayKey);
       document.removeEventListener('mousedown', handleOutsideClick);
     };
-  }, [isNoteModalOpen, isLevelPickerOpen, isMoreActionsOpen, isAudioMenuOpen]);
+  }, [isNoteModalOpen, isLevelPickerOpen, isMoreActionsOpen]);
 
   useEffect(() => {
     setCurrentSpeed(speechSpeed);
@@ -300,41 +337,53 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     });
   }, [lesson.id, activeSentenceIndex, currentSpeed, allLessons, currentIndex]);
 
-  // Mark card as visited on load or interaction
-  useEffect(() => {
-    if (onMarkVisited && lesson.id && !isVisited) {
+  const markLessonCompleted = () => {
+    if (onMarkVisited && lesson.id) {
       onMarkVisited(lesson.id);
     }
-  }, [lesson.id, isVisited]);
+    recordTodayActivity(1);
+  };
 
-  const handleSentenceProgress = (payload: SpeechProgressPayload, sessionEpoch: number) => {
+  const handleSelectSentencePattern = (targetIdx: number) => {
+    if (targetIdx < 0 || targetIdx >= allSentences.length) return;
+    playSnap();
+    cancelActiveDrills();
+    stopAllSpeech();
+    setActiveSentenceIndex(targetIdx);
+    setReadingWordIndex(null);
+    setUserTranscript(null);
+    setSpeechScore(null);
+  };
+
+  const handleSentenceProgress = (payload: SpeechProgressPayload, sessionEpoch: number, audioSessionId?: number) => {
     if (drillSessionRef.current !== sessionEpoch) return;
+    if (typeof audioSessionId === 'number' && !isSpeechSessionActive(audioSessionId)) return;
     setReadingWordIndex(payload.wordIndex >= 0 ? payload.wordIndex : null);
   };
 
-  // Uses Cloud HD + Native Fallback Speech Engine (Click to Play / Rapid-click restarts cleanly)
+  // Uses Cloud HD + Native Fallback Speech Engine (Unified stopAllSpeech + Single Global Session Token)
   const handleListenSpeech = (customSpeed?: number, targetText?: string, forceRestart: boolean = false) => {
     const now = Date.now();
-    const isRapidBurst = now - lastSpeechClickTimeRef.current < 320;
+    const isRapidBurst = now - lastSpeechClickTimeRef.current < 260;
     lastSpeechClickTimeRef.current = now;
 
     if (!forceRestart && !isRapidBurst && (isPlaying || isThreeSpeedPlaying)) {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
       return;
     }
 
     isStartingSpeechRef.current = true;
     try {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
+      const audioSessionId = beginSpeechSession();
       if (!isRapidBurst) {
         triggerHapticClick();
       }
       const mySession = ++drillSessionRef.current;
       setIsPlaying(true);
       setIsEnhancedPlaying(false);
-      if (onMarkVisited && lesson.id) onMarkVisited(lesson.id);
       const effectiveSpeed = customSpeed || currentSpeed;
 
       // 若使用者於語音中心開啟「🇹🇼 台英雙語對照教學」，點擊主發音鈕自動執行中英雙語導讀
@@ -344,13 +393,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
           currentSentence.chinese,
           effectiveSpeed,
           () => {
-            if (drillSessionRef.current === mySession) {
+            if (drillSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
               setIsPlaying(false);
               setIsEnhancedPlaying(false);
               setReadingWordIndex(null);
+              markLessonCompleted();
             }
           },
-          (payload) => handleSentenceProgress(payload, mySession)
+          (payload) => handleSentenceProgress(payload, mySession, audioSessionId)
         );
         return;
       }
@@ -359,59 +409,68 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         targetText || currentSentence.english,
         effectiveSpeed,
         () => {
-          if (drillSessionRef.current === mySession) {
+          if (drillSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
             setIsPlaying(false);
             setIsEnhancedPlaying(false);
             setReadingWordIndex(null);
             triggerHapticPhraseComplete();
+            markLessonCompleted();
+            if (!targetText) {
+              triggerFloatingFeedback({
+                text: '+1 朗讀完成',
+                targetEl: audioActionBarRef.current,
+                variant: 'cyan',
+              });
+            }
           }
         },
         undefined,
         100,
         false,
-        (payload) => handleSentenceProgress(payload, mySession)
+        (payload) => handleSentenceProgress(payload, mySession, audioSessionId)
       );
     } finally {
       isStartingSpeechRef.current = false;
     }
   };
 
-  // ⚡ 強化發音：以 0.78x 慢速重音音節清晰咬字朗讀 (Click again to stop, rapid-click restarts cleanly)
+  // ⚡ 強化發音：以 0.78x 慢速重音音節清晰咬字朗讀 (Unified stopAllSpeech guarded)
   const handleListenEnhancedPronunciation = () => {
     const now = Date.now();
-    const isRapidBurst = now - lastSpeechClickTimeRef.current < 320;
+    const isRapidBurst = now - lastSpeechClickTimeRef.current < 260;
     lastSpeechClickTimeRef.current = now;
 
     if (!isRapidBurst && isPlaying && isEnhancedPlaying) {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
       return;
     }
 
     isStartingSpeechRef.current = true;
     try {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
+      const audioSessionId = beginSpeechSession();
       if (!isRapidBurst) {
         triggerHapticClick();
       }
       const mySession = ++drillSessionRef.current;
       setIsPlaying(true);
       setIsEnhancedPlaying(true);
-      if (onMarkVisited && lesson.id) onMarkVisited(lesson.id);
       speakEnhancedPronunciation(
         currentSentence.english,
         0.78,
         () => {
-          if (drillSessionRef.current === mySession) {
+          if (drillSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
             setIsPlaying(false);
             setIsEnhancedPlaying(false);
             setReadingWordIndex(null);
             triggerHapticPhraseComplete();
+            markLessonCompleted();
           }
         },
         1.05,
-        (payload) => handleSentenceProgress(payload, mySession)
+        (payload) => handleSentenceProgress(payload, mySession, audioSessionId)
       );
     } finally {
       isStartingSpeechRef.current = false;
@@ -421,118 +480,125 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   // 雙語對照朗讀（中文情境釋義 + 晶圓廠英文句子）
   const handleListenBilingual = () => {
     const now = Date.now();
-    const isRapidBurst = now - lastSpeechClickTimeRef.current < 320;
+    const isRapidBurst = now - lastSpeechClickTimeRef.current < 260;
     lastSpeechClickTimeRef.current = now;
 
     if (!isRapidBurst && (isPlaying || isThreeSpeedPlaying)) {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
       return;
     }
 
     isStartingSpeechRef.current = true;
     try {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
+      const audioSessionId = beginSpeechSession();
       if (!isRapidBurst) {
         triggerHapticClick();
       }
       const mySession = ++drillSessionRef.current;
       setIsPlaying(true);
       setIsEnhancedPlaying(false);
-      if (onMarkVisited && lesson.id) onMarkVisited(lesson.id);
       speakBilingualLesson(
         currentSentence.english,
         currentSentence.chinese,
         currentSpeed,
         () => {
-          if (drillSessionRef.current === mySession) {
+          if (drillSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
             setIsPlaying(false);
             setIsEnhancedPlaying(false);
             setReadingWordIndex(null);
+            markLessonCompleted();
           }
         },
-        (payload) => handleSentenceProgress(payload, mySession)
+        (payload) => handleSentenceProgress(payload, mySession, audioSessionId)
       );
     } finally {
       isStartingSpeechRef.current = false;
     }
   };
 
-  // 🔁 零基礎三速漸進帶讀特訓：第1遍 0.7x 慢速聽音 ➔ 第2遍 0.85x 跟讀記憶 ➔ 第3遍 1.0x 現場實戰 (透過單一 Session Epoch 原子化排程，零計時器衝突)
-  const handleListenThreeSpeedDrill = () => {
+  // 🔁 三段加速跟讀特訓：0.7x 慢讀 (停2s跟唸) → 0.85x 順口 (停2s) → 1.0x 原速 (停2s)，附即時進度條
+  const handleListenThreeSpeedDrill = async () => {
     const now = Date.now();
-    const isRapidBurst = now - lastSpeechClickTimeRef.current < 320;
+    const isRapidBurst = now - lastSpeechClickTimeRef.current < 260;
     lastSpeechClickTimeRef.current = now;
 
-    if (!isRapidBurst && (isThreeSpeedPlaying || isPlaying)) {
+    if (!isRapidBurst && isThreeSpeedPlaying) {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
       return;
     }
 
     isStartingSpeechRef.current = true;
+    let mySession = 0;
+    let audioSessionId = 0;
     try {
       cancelActiveDrills();
-      cancelSpeech();
+      stopAllSpeech();
+      audioSessionId = beginSpeechSession();
       if (!isRapidBurst) {
         triggerHapticClick();
       }
-      const mySession = ++drillSessionRef.current;
+      mySession = ++drillSessionRef.current;
       setIsThreeSpeedPlaying(true);
       setIsPlaying(true);
       setThreeSpeedStage(1);
-      if (onMarkVisited && lesson.id) onMarkVisited(lesson.id);
-
-      const target = currentSentence.english;
-      globalAudioScheduler.scheduleSequence(
-        [
-          {
-            text: target,
-            lang: 'en-US',
-            rate: 0.7,
-            bufferAfterMs: 320,
-            onStepStart: () => {
-              if (drillSessionRef.current === mySession) setThreeSpeedStage(1);
-            },
-            onStepProgress: (payload) => handleSentenceProgress(payload, mySession)
-          },
-          {
-            text: target,
-            lang: 'en-US',
-            rate: 0.85,
-            bufferAfterMs: 320,
-            onStepStart: () => {
-              if (drillSessionRef.current === mySession) setThreeSpeedStage(2);
-            },
-            onStepProgress: (payload) => handleSentenceProgress(payload, mySession)
-          },
-          {
-            text: target,
-            lang: 'en-US',
-            rate: 1.0,
-            bufferAfterMs: 180,
-            onStepStart: () => {
-              if (drillSessionRef.current === mySession) setThreeSpeedStage(3);
-            },
-            onStepProgress: (payload) => handleSentenceProgress(payload, mySession)
-          }
-        ],
-        {
-          interrupt: false,
-          isCancelled: () => drillSessionRef.current !== mySession,
-          onSequenceEnd: () => {
-            if (drillSessionRef.current === mySession) {
-              setIsThreeSpeedPlaying(false);
-              setIsPlaying(false);
-              setThreeSpeedStage(0);
-              setReadingWordIndex(null);
-            }
-          }
-        }
-      );
+      setThreeSpeedCountdown(null);
     } finally {
       isStartingSpeechRef.current = false;
+    }
+
+    const isAborted = () =>
+      drillSessionRef.current !== mySession || !isSpeechSessionActive(audioSessionId);
+    const target = currentSentence.english;
+    const stages: Array<{ stage: 1 | 2 | 3; rate: number }> = [
+      { stage: 1, rate: 0.7 },
+      { stage: 2, rate: 0.85 },
+      { stage: 3, rate: 1.0 },
+    ];
+
+    try {
+      for (const s of stages) {
+        if (isAborted()) return;
+        setThreeSpeedStage(s.stage);
+        setThreeSpeedCountdown(null);
+        await speakAsync(target, 'en-US', s.rate, isAborted, 180);
+        if (isAborted()) return;
+
+        for (let sec = 2; sec >= 1; sec--) {
+          if (isAborted()) return;
+          setThreeSpeedCountdown(sec);
+          await sleepWithCancel(1000, isAborted);
+        }
+        if (isAborted()) return;
+        setThreeSpeedCountdown(null);
+      }
+
+      if (!isAborted()) {
+        setIsThreeSpeedPlaying(false);
+        setIsPlaying(false);
+        setThreeSpeedStage(0);
+        setThreeSpeedCountdown(null);
+        setReadingWordIndex(null);
+        playSuccess();
+        triggerHapticPhraseComplete();
+        markLessonCompleted();
+        triggerFloatingFeedback({
+          text: '✨ 三段加速完成 +1 熟練',
+          targetEl: audioActionBarRef.current,
+          variant: 'gold',
+          starburst: true,
+        });
+      }
+    } catch {
+      if (drillSessionRef.current === mySession) {
+        setIsThreeSpeedPlaying(false);
+        setIsPlaying(false);
+        setThreeSpeedStage(0);
+        setThreeSpeedCountdown(null);
+      }
     }
   };
 
@@ -569,11 +635,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
         if (score >= 60) {
           setSpeechMatch(true);
-          playSuccessChime();
+          playSuccess();
           triggerHapticPhraseComplete();
+          markLessonCompleted();
         } else {
           setSpeechMatch(false);
-          playClickSound();
+          playError();
           triggerHapticWarning();
         }
       },
@@ -585,7 +652,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   };
 
   const handleCopy = async () => {
-    playClickSound();
+    playSnap();
     const mandarinPhoneticStr = currentSentence.mandarinPhonetic || getMandarinPhoneticFromSentence(currentSentence.english, currentSentence.phonetic);
     const kkStr = getSentenceKKPhonetic(currentSentence.english);
     const textToCopy = `${lesson.scenario}\n句型：${currentSentence.english}\n中文：${currentSentence.chinese}\nKK音標：${kkStr}\n台味諧音：${currentSentence.phonetic}\n中文諧音：${mandarinPhoneticStr}\n記憶技巧：${lesson.memory_trick}`;
@@ -695,16 +762,15 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     setSwipeOffsetX(dampedOffset);
 
     const readyDir: 'prev' | 'next' | null =
-      deltaX <= -46 && onNextLesson
+      deltaX <= -60 && onNextLesson
         ? 'next'
-        : deltaX >= 46 && onPrevLesson
+        : deltaX >= 60 && onPrevLesson
         ? 'prev'
         : null;
 
     if (readyDir && !hasTriggeredThresholdVibrateRef.current) {
       hasTriggeredThresholdVibrateRef.current = true;
       triggerHapticPulse(10);
-      // 當手勢滑動達臨界點時，立即以最高優先權預熱目標關卡首句音訊，確保放開手指瞬間 0ms 就緒
       if (allLessons.length > 1 && typeof currentIndex === 'number') {
         const targetIdx =
           readyDir === 'next'
@@ -757,21 +823,19 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
     resetSwipeState();
 
-    // Support both deliberate gloved drag (>= 46px) and quick gloved thumb flick (>= 30px within 250ms)
-    const isValidDrag = Math.abs(deltaX) >= 46 && Math.abs(deltaY) < 68;
-    const isValidQuickFlick = Math.abs(deltaX) >= 30 && elapsedMs <= 250 && Math.abs(deltaX) > Math.abs(deltaY) * 1.4;
+    // Responsive > 60px horizontal drag (or brisk flick) to switch prev/next lesson
+    const isValidDrag = Math.abs(deltaX) >= 60 && Math.abs(deltaY) < 72;
+    const isValidQuickFlick = Math.abs(deltaX) >= 48 && elapsedMs <= 240 && Math.abs(deltaX) > Math.abs(deltaY) * 1.5;
 
     if (isValidDrag || isValidQuickFlick) {
       if (deltaX < 0 && onNextLesson) {
-        // 向左滑動 -> 下一關
         triggerHapticPulse(16);
-        playClickSound();
+        playSnap();
         triggerSwipeFlash('next');
         onNextLesson();
       } else if (deltaX > 0 && onPrevLesson) {
-        // 向右滑動 -> 上一關
         triggerHapticPulse(16);
-        playClickSound();
+        playSnap();
         triggerSwipeFlash('prev');
         onPrevLesson();
       }
@@ -788,7 +852,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   }, [lesson.id, quizStorageKey]);
 
   const handleResetCurrentQuiz = () => {
-    playClickSound();
+    playSnap();
     setSelectedAnswers({});
     try {
       localStorage.removeItem(quizStorageKey);
@@ -798,55 +862,124 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     }
   };
 
-  // Keyboard navigation for ultra-fast learning (scoped only to primary card when no modals are open)
+  // Escape closes Level Picker modal
   useEffect(() => {
-    if (disableGlobalShortcuts || isNoteModalOpen) return;
+    if (!isLevelPickerOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsLevelPickerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isLevelPickerOpen]);
+
+  // Always-fresh refs for global keyboard shortcuts (Space / ArrowLeft / ArrowRight / 1-2-3 synced with tab state)
+  const shortcutHandlersRef = useRef({
+    handleListenSpeech,
+    handleSelectSentencePattern,
+    onPrevLesson,
+    onNextLesson,
+    onToggleBookmark,
+    lesson,
+    isBookmarked,
+    showBookmarkToast,
+    allSentencesLength: allSentences.length,
+  });
+  shortcutHandlersRef.current = {
+    handleListenSpeech,
+    handleSelectSentencePattern,
+    onPrevLesson,
+    onNextLesson,
+    onToggleBookmark,
+    lesson,
+    isBookmarked,
+    showBookmarkToast,
+    allSentencesLength: allSentences.length,
+  };
+
+  // Desktop keyboard shortcuts (Space, S, 1/2/3, ArrowLeft/ArrowRight, F) when no input/modal is active
+  useEffect(() => {
+    if (disableGlobalShortcuts || isNoteModalOpen || isLevelPickerOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
       const activeElement = document.activeElement as HTMLElement | null;
-      if (
-        activeElement &&
-        (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeElement.tagName) ||
-          activeElement.isContentEditable)
-      ) {
+      const isEditable = (el: HTMLElement | null) =>
+        Boolean(
+          el &&
+            (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+              el.isContentEditable ||
+              el.getAttribute('role') === 'textbox')
+        );
+      if (isEditable(target) || isEditable(activeElement)) {
         return;
       }
-      if (e.key === ' ' || e.key === 'r' || e.key === 'R' || e.key === 'e' || e.key === 'E') {
+
+      const h = shortcutHandlersRef.current;
+      if (e.code === 'Space' || e.key === ' ') {
         e.preventDefault();
-        handleListenSpeech();
-      } else if (e.key === 's' || e.key === 'S') {
-        setActiveDetailTab('svo');
-        playClickSound();
-      } else if (e.key === 'q' || e.key === 'Q') {
-        setActiveDetailTab('quiz');
-        playClickSound();
-      } else if (e.key === 'n' || e.key === 'N') {
-        if (onNextLesson) {
-          e.preventDefault();
-          playClickSound();
-          onNextLesson();
+        if (activeElement && activeElement.tagName === 'BUTTON') {
+          activeElement.blur();
         }
+        h.handleListenSpeech();
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        sentenceViewerRef.current?.toggleStepReading();
+      } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+        const targetIdx = Number(e.key) - 1;
+        if (targetIdx >= 0 && targetIdx < h.allSentencesLength) {
+          e.preventDefault();
+          h.handleSelectSentencePattern(targetIdx);
+        }
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        playSnap();
+        h.onToggleBookmark(h.lesson);
+        h.showBookmarkToast(!h.isBookmarked, h.lesson.scenario);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [disableGlobalShortcuts, isNoteModalOpen, currentSentence, currentSpeed, onNextLesson]);
+  }, [disableGlobalShortcuts, isNoteModalOpen, isLevelPickerOpen]);
 
-  const handleSelectAnswer = (qIdx: number, optIdx: number) => {
-    setSelectedAnswers((prev) => {
-      const next = { ...prev, [qIdx]: optIdx };
-      try {
-        localStorage.setItem(quizStorageKey, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+  const handleSelectAnswer = (qIdx: number, optIdx: number, targetEl?: HTMLElement | null) => {
+    const nextAnswers = { ...selectedAnswers, [qIdx]: optIdx };
+    setSelectedAnswers(nextAnswers);
+    try {
+      localStorage.setItem(quizStorageKey, JSON.stringify(nextAnswers));
+    } catch {}
+
     const q = practiceQuestions[qIdx];
     if (q && optIdx === q.correctIndex) {
-      playSuccessChime();
+      playSuccess();
       triggerHapticPhraseComplete();
+      const allAnswered = Object.keys(nextAnswers).length === practiceQuestions.length;
+      const allCorrect =
+        allAnswered &&
+        practiceQuestions.every((pq, idx) => nextAnswers[idx] === pq.correctIndex);
+      triggerFloatingFeedback({
+        text: allCorrect ? '✨ 滿分通關! +1 熟練' : '+1 熟練',
+        targetEl: targetEl ?? null,
+        variant: allCorrect ? 'gold' : 'emerald',
+        starburst: allCorrect,
+      });
+      if (allCorrect) {
+        setQuizBurstKey((k) => k + 1);
+        markLessonCompleted();
+      }
     } else {
-      playClickSound();
+      playError();
       triggerHapticWarning();
+      setWrongQuizShakeKey(`${qIdx}-${optIdx}`);
+      setHighlightSvo('action');
+      if (quizShakeTimerRef.current) clearTimeout(quizShakeTimerRef.current);
+      quizShakeTimerRef.current = setTimeout(() => {
+        quizShakeTimerRef.current = null;
+        setWrongQuizShakeKey(null);
+        setHighlightSvo(null);
+      }, 650);
     }
   };
 
@@ -921,8 +1054,22 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
   const subjectDetails = getComponentDetails(activeComponents.subject, '維修工程師 / 主體');
   const actionDetails = getComponentDetails(activeComponents.action, '處理 / 執行動作');
-  const bridgeDetails = getComponentDetails(activeComponents.bridge || 'the', '指定那台 / 連接橋樑');
-  const objectDetails = getComponentDetails(activeComponents.object, '機台 / 被處理對象');
+  const hasExplicitBridge = Boolean(activeComponents.bridge && activeComponents.bridge.trim());
+  const isLinkingAction = /^(is|are|was|were|looks|look|seems|seem|stays|stay|becomes|become)$/i.test(
+    (actionDetails.english || '').trim()
+  );
+  const bridgeDetails = hasExplicitBridge
+    ? getComponentDetails(activeComponents.bridge, '指定那台 / 連接橋樑')
+    : { english: '', chinese: '', kk: '', zhuyin: '', homophone: '' };
+  const objectDetails = getComponentDetails(
+    activeComponents.object,
+    isLinkingAction ? '機台當前狀態' : '機台 / 被處理對象'
+  );
+  const rawMemoryTrick = currentSentence.memoryTrick || lesson.memory_trick || '';
+  const isCorruptedLegacyTrick = /接著做動作「(the|a|an|to|for)」/i.test(rawMemoryTrick);
+  const activeMemoryTrick = isCorruptedLegacyTrick
+    ? `祈使句口訣：直接做動作「${actionDetails.english}」${bridgeDetails.english ? ` → 橋樑「${bridgeDetails.english}」` : ''} → 目標「${objectDetails.english}」，諧音連讀 ${[actionDetails.homophone, bridgeDetails.homophone, objectDetails.homophone].filter(Boolean).join(' → ')}！`
+    : rawMemoryTrick;
 
   // 檢查「主角」是否真的出現在目前這句英文裡（避免 Check the jump sensor. 祈使句跑出不存在的 We 卡片造成混淆）
   const hasExplicitSubject = (() => {
@@ -958,10 +1105,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   // SVO 積木盲測組裝挑戰狀態
   const [builderSelectedOrder, setBuilderSelectedOrder] = useState<string[]>([]);
   const [builderErrorTile, setBuilderErrorTile] = useState<string | null>(null);
+  const [builderExpectedHintId, setBuilderExpectedHintId] = useState<string | null>(null);
 
   useEffect(() => {
     setBuilderSelectedOrder([]);
     setBuilderErrorTile(null);
+    setBuilderExpectedHintId(null);
     setLockedSvo(null);
     setHighlightSvo(null);
     setIsSvoAssembled(false);
@@ -977,6 +1126,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     label: string;
     role: string;
     color: string;
+    svoRole: 'subject' | 'action' | 'bridge' | 'object';
   };
   const rawSvoTiles: SvoTileItem[] = [
     ...(hasExplicitSubject
@@ -987,9 +1137,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             chinese: subjectDetails.chinese,
             zhuyin: subjectDetails.zhuyin,
             homophone: subjectDetails.homophone,
-            label: '👤 主角',
+            label: '主角',
             role: '誰在做動作',
-            color: 'border-blue-500 bg-blue-950/90 text-blue-200'
+            color: 'border-slate-800 border-l-2 border-l-sky-400/60 bg-slate-900/90 text-slate-100',
+            svoRole: 'subject' as const
           }
         ]
       : []),
@@ -999,29 +1150,36 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       chinese: actionDetails.chinese,
       zhuyin: actionDetails.zhuyin,
       homophone: actionDetails.homophone,
-      label: '🏃 動作',
+      label: '動作',
       role: '做什麼維修動作',
-      color: 'border-rose-500 bg-rose-950/90 text-rose-200'
+      color: 'border-slate-800 border-l-2 border-l-rose-400/60 bg-slate-900/90 text-slate-100',
+      svoRole: 'action'
     },
-    {
-      id: 'b',
-      text: bridgeDetails.english,
-      chinese: bridgeDetails.chinese,
-      zhuyin: bridgeDetails.zhuyin,
-      homophone: bridgeDetails.homophone,
-      label: '🌉 橋樑',
-      role: '連接詞 / 指定那台',
-      color: 'border-amber-500 bg-amber-950/90 text-amber-200'
-    },
+    ...(hasExplicitBridge
+      ? [
+          {
+            id: 'b' as const,
+            text: bridgeDetails.english,
+            chinese: bridgeDetails.chinese,
+            zhuyin: bridgeDetails.zhuyin,
+            homophone: bridgeDetails.homophone,
+            label: '橋樑',
+            role: '連接詞 / 指定那台',
+            color: 'border-slate-800 border-l-2 border-l-indigo-400/60 bg-slate-900/90 text-slate-100',
+            svoRole: 'bridge' as const
+          }
+        ]
+      : []),
     {
       id: 'o',
       text: objectDetails.english,
       chinese: objectDetails.chinese,
       zhuyin: objectDetails.zhuyin,
       homophone: objectDetails.homophone,
-      label: '📦 東西',
-      role: '被處理的機台零件',
-      color: 'border-emerald-500 bg-emerald-950/90 text-emerald-200'
+      label: isLinkingAction ? '狀態' : '東西',
+      role: isLinkingAction ? '機台或元件的目前狀態' : '被處理的機台零件',
+      color: 'border-slate-800 border-l-2 border-l-emerald-400/60 bg-slate-900/90 text-slate-100',
+      svoRole: 'object'
     }
   ];
   const targetSvoTiles: SvoTileItem[] = rawSvoTiles.filter((t): t is SvoTileItem => t.text.trim().length > 0);
@@ -1035,7 +1193,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     });
   }, [lesson.id, activeSentenceIndex, activeComponents]);
 
-  const handleTileClick = (tileId: string) => {
+  const handleTileClick = (tileId: string, targetEl?: HTMLElement | null) => {
     const clickedTile = targetSvoTiles.find((t) => t.id === tileId);
     if (clickedTile) {
       speakEnglish(clickedTile.text, 0.82);
@@ -1045,33 +1203,83 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     const expected = targetSvoTiles[currentStep];
 
     if (expected && expected.id === tileId) {
-      playSvoAssembleChime();
+      playSnap();
+      setBuilderErrorTile(null);
+      setBuilderExpectedHintId(null);
+      setLastSnappedSlotId(tileId);
       const next = [...builderSelectedOrder, tileId];
       setBuilderSelectedOrder(next);
-      if (next.length === targetSvoTiles.length) {
-        playSuccessChime();
+      const completed = next.length === targetSvoTiles.length;
+      triggerFloatingFeedback({
+        text: completed ? '✨ 完美拆解!' : '+1 熟練',
+        targetEl: targetEl ?? null,
+        variant: 'gold',
+        starburst: completed,
+      });
+      if (completed) {
+        playSuccess();
         triggerHapticPhraseComplete();
+        setBuilderBurstKey((k) => k + 1);
+        markLessonCompleted();
       }
     } else {
-      playClickSound();
+      playError();
       triggerHapticWarning();
       setBuilderErrorTile(tileId);
+      if (expected) {
+        setBuilderExpectedHintId(expected.id);
+        setHighlightSvo(expected.svoRole);
+      }
       if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
       errorTimerRef.current = setTimeout(() => {
         errorTimerRef.current = null;
         setBuilderErrorTile(null);
-      }, 600);
+        setBuilderExpectedHintId(null);
+        setHighlightSvo(null);
+      }, 750);
+    }
+  };
+
+  const handleBuilderSlotDrop = (slotIdx: number, tileId: string, targetEl?: HTMLElement | null) => {
+    setDragOverSlotIdx(null);
+    setDraggedTileId(null);
+    if (!tileId || builderSelectedOrder.includes(tileId)) return;
+    const expectedAtNext = targetSvoTiles[builderSelectedOrder.length];
+    const expectedAtSlot = targetSvoTiles[slotIdx];
+    // Allow dropping onto the next open slot OR the tile's exact matching slot when it is next in order
+    if (expectedAtNext && expectedAtNext.id === tileId && (slotIdx === builderSelectedOrder.length || expectedAtSlot?.id === tileId)) {
+      handleTileClick(tileId, targetEl);
+    } else {
+      // Wrong slot or wrong order -> 240ms shake & bounce back
+      handleTileClick(tileId, targetEl);
     }
   };
 
   const handleResetBuilder = () => {
-    playClickSound();
+    playSnap();
     setBuilderSelectedOrder([]);
     setBuilderErrorTile(null);
+    setBuilderExpectedHintId(null);
+    setLastSnappedSlotId(null);
   };
+
+  const handleSpotlightMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = cardContainerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty('--mouse-x', `${Math.round(e.clientX - rect.left)}px`);
+    el.style.setProperty('--mouse-y', `${Math.round(e.clientY - rect.top)}px`);
+  };
+
+  const conciseUnitTitle = formatConciseUnitTitle(
+    lesson.scenario,
+    typeof currentIndex === 'number' ? currentIndex + 1 : 1
+  );
 
   return (
     <div
+      ref={cardContainerRef}
+      onMouseMove={handleSpotlightMove}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -1087,8 +1295,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
             }
       }
-      className="bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl flex flex-col text-slate-100 relative overflow-hidden backdrop-blur-sm w-full shrink-strict litho-border-scan touch-pan-y"
+      className={`spotlight-card bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl flex flex-col text-slate-100 relative overflow-hidden backdrop-blur-sm w-full shrink-strict touch-pan-y ${
+        viewportFitMode ? 'lg:flex-1 lg:min-h-0 lg:overflow-hidden' : ''
+      }`}
     >
+      {/* 200ms Optical Top Scan Flash on Unit Switch */}
+      {unitSwitchFlashKey > 0 && (
+        <div key={unitSwitchFlashKey} className="unit-scan-flash" aria-hidden="true" />
+      )}
       {/* Mobile Cleanroom Glove Swipe Edge HUD Indicators (即時滑動邊緣視覺回饋) */}
       <AnimatePresence>
         {(swipeOffsetX > 10 || lastSwipeFlash === 'prev') && onPrevLesson && (
@@ -1131,176 +1345,228 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Header Section: Cleanroom Scenario Card Flush to Top Frame */}
-      <div className="px-3 sm:px-4 py-2.5 bg-slate-950/95 border-b border-slate-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-start sm:items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-          <span className="text-[11px] font-mono font-bold text-amber-400 shrink-0 tracking-wide mt-0.5 sm:mt-0">
-            實戰情境 ·
-          </span>
-          <h3 className="text-xs sm:text-sm font-black text-slate-100 leading-snug break-words flex-1 min-w-0">
-            {lesson.scenario
-              .replace(/^🎬\s*情境：/, '')
-              .replace(/^🎬\s*/, '')
-              .replace(/\s*[\(（][^\)）]*[\)）]/g, '')}
-          </h3>
-          {isVisited && (
-            <span className="text-[10px] font-mono font-bold text-emerald-400 flex items-center gap-0.5 shrink-0 mt-0.5 sm:mt-0">
-              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-              <span>已讀</span>
-            </span>
-          )}
-        </div>
-
-        {/* Simplified Header Actions: Level Picker + Bookmark + More Menu */}
-        <div ref={moreActionsRef} className="grid grid-cols-3 sm:flex items-center gap-1.5 w-full sm:w-auto shrink-0 relative">
-          {typeof currentIndex === 'number' && typeof totalLessons === 'number' && (
+      {/* Compact Single-Row Header (~40px): Concise Unit Title + ✓ + ★ + Level Picker + More */}
+      <div className="px-3 py-1.5 bg-slate-950 border-b border-slate-800/90 shrink-0 relative z-50">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <h3
+              className="text-xs sm:text-[13px] font-black focus-en leading-snug truncate min-w-0"
+              title={lesson.scenario}
+            >
+              {formatConciseUnitTitle(lesson.scenario, (currentIndex ?? 0) + 1)}
+            </h3>
+            {isVisited && (
+              <span
+                className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 shrink-0"
+                title="已完成本單元練習"
+                aria-label="已完成本單元"
+              >
+                <Check className="w-2.5 h-2.5 stroke-[3]" />
+              </span>
+            )}
             <button
               type="button"
-              aria-expanded={isLevelPickerOpen}
+              aria-pressed={isBookmarked}
               onClick={() => {
-                playClickSound();
-                setIsLevelPickerOpen((prev) => !prev);
+                playSnap();
+                onToggleBookmark(lesson);
+                showBookmarkToast(!isBookmarked, lesson.scenario);
               }}
-              className={`min-h-[34px] px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-mono font-bold tabular-nums transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-                isLevelPickerOpen
-                  ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
-                  : 'bg-slate-900 hover:bg-slate-800 text-cyan-300 border-cyan-500/40'
+              className={`p-1 rounded-md transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                isBookmarked
+                  ? 'text-amber-400 hover:bg-amber-400/15'
+                  : 'text-slate-500 hover:text-amber-300 hover:bg-slate-800/80'
               }`}
-              title="展開關卡快速跳轉"
+              title={isBookmarked ? '取消收藏 (F)' : '加入收藏 (F)'}
+              aria-label={isBookmarked ? '取消收藏' : '加入收藏'}
             >
-              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span>選關 {currentIndex + 1}/{totalLessons}</span>
-              <span className="text-[11px]">{isLevelPickerOpen ? '▴' : '▾'}</span>
+              <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`} />
             </button>
-          )}
-
-          <button
-            type="button"
-            aria-pressed={isBookmarked}
-            onClick={() => {
-              playClickSound();
-              onToggleBookmark(lesson);
-              showBookmarkToast(!isBookmarked, lesson.scenario);
-            }}
-            className={`min-h-[34px] px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-              isBookmarked
-                ? 'bg-amber-400/20 text-amber-300 border-amber-400/50'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700'
-            }`}
-            title={isBookmarked ? '取消收藏' : '加入收藏'}
-          >
-            <Bookmark className={`w-3.5 h-3.5 shrink-0 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`} />
-            <span>{isBookmarked ? '已藏' : '收藏'}</span>
-          </button>
-
-          <button
-            type="button"
-            aria-expanded={isMoreActionsOpen}
-            onClick={() => {
-              playClickSound();
-              setIsMoreActionsOpen((prev) => !prev);
-            }}
-            className={`min-h-[34px] px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-              isMoreActionsOpen
-                ? 'bg-amber-400 text-slate-950 border-amber-300'
-                : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700'
-            }`}
-            title="更多操作（雙語朗讀、筆記、複製）"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-            <span>更多</span>
-          </button>
-
-          <AnimatePresence>
-            {isMoreActionsOpen && (
-              <motion.div
-                initial={{ opacity: 0, y: -6, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -4, scale: 0.96 }}
-                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute right-0 top-10 z-40 w-44 bg-slate-950/98 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl p-1.5 space-y-1 origin-top-right"
+            {onOpenBeginnerGuide && (
+              <button
+                type="button"
+                onClick={() => {
+                  playSnap();
+                  onOpenBeginnerGuide();
+                }}
+                className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-800 text-[10px] font-bold items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="30 秒學習指南與 KK 速查"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMoreActionsOpen(false);
-                    handleListenBilingual();
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-cyan-300 text-xs font-bold flex items-center gap-2 cursor-pointer text-left"
-                >
-                  <Headphones className="w-3.5 h-3.5" />
-                  <span>雙語朗讀（中+英）</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMoreActionsOpen(false);
-                    playClickSound();
-                    setTempNoteText(currentLessonNote);
-                    setIsNoteModalOpen(true);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-amber-300 text-xs font-bold flex items-center gap-2 cursor-pointer text-left"
-                >
-                  <StickyNote className="w-3.5 h-3.5" />
-                  <span>{currentLessonNote ? '編輯交接筆記' : '新增交接筆記'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMoreActionsOpen(false);
-                    handleCopy();
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-xs font-bold flex items-center gap-2 cursor-pointer text-left"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? '已複製內容' : '複製句型筆記'}</span>
-                </button>
-              </motion.div>
+                <HelpCircle className="w-3 h-3 shrink-0" />
+                <span>指南</span>
+              </button>
             )}
-          </AnimatePresence>
+          </div>
+
+          {/* Minimalist Header Actions: Level Picker + More Menu */}
+          <div ref={moreActionsRef} className="flex items-center gap-1.5 shrink-0 relative z-50">
+            {typeof currentIndex === 'number' && typeof totalLessons === 'number' && (
+              <button
+                type="button"
+                aria-expanded={isLevelPickerOpen}
+                onClick={() => {
+                  playSnap();
+                  setIsLevelPickerOpen((prev) => !prev);
+                }}
+                className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold tabular-nums transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap shrink-0 select-none ${
+                  isLevelPickerOpen
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                    : 'bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-amber-300 border-slate-700'
+                }`}
+                title="展開關卡快速跳轉"
+              >
+                <LayoutGrid className={`w-3 h-3 shrink-0 pointer-events-none ${isLevelPickerOpen ? 'text-slate-950' : 'text-amber-400'}`} />
+                <span className="pointer-events-none">選關 {currentIndex + 1}/{totalLessons}</span>
+                <span className="text-[10px] pointer-events-none">{isLevelPickerOpen ? '▴' : '▾'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-expanded={isMoreActionsOpen}
+              onClick={() => {
+                playSnap();
+                setIsMoreActionsOpen((prev) => !prev);
+              }}
+              className={`min-h-[30px] px-2.5 py-0.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap shrink-0 ${
+                isMoreActionsOpen
+                  ? 'bg-amber-400 text-slate-950 border-amber-300'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700'
+              }`}
+              title="更多操作與快捷鍵"
+            >
+              <SlidersHorizontal className="w-3 h-3 shrink-0" />
+              <span>更多</span>
+            </button>
+
+            {isMoreActionsOpen && (
+              <div
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                className="absolute right-0 top-10 z-50 w-56 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-1.5 space-y-1 isolate"
+              >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMoreActionsOpen(false);
+                      handleListenBilingual();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-800 text-slate-200 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left whitespace-nowrap"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Headphones className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>雙語朗讀</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">中+英</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMoreActionsOpen(false);
+                      handleListenEnhancedPronunciation();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-800 text-emerald-300 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left whitespace-nowrap"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Zap className="w-3.5 h-3.5 shrink-0" />
+                      <span>強化咬字</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">0.78x</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMoreActionsOpen(false);
+                      playSnap();
+                      setTempNoteText(currentLessonNote);
+                      setIsNoteModalOpen(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-800 text-amber-300 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left whitespace-nowrap"
+                  >
+                    <span className="flex items-center gap-2">
+                      <StickyNote className="w-3.5 h-3.5 shrink-0" />
+                      <span>{currentLessonNote ? '編輯筆記' : '新增筆記'}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMoreActionsOpen(false);
+                      handleCopy();
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg hover:bg-slate-800 text-slate-200 text-xs font-bold flex items-center justify-between gap-2 cursor-pointer text-left whitespace-nowrap"
+                  >
+                    <span className="flex items-center gap-2">
+                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+                      <span>{copied ? '已複製' : '複製句型'}</span>
+                    </span>
+                  </button>
+
+                  {/* 桌面鍵盤快捷鍵精簡提示 */}
+                  <div className="mt-1 pt-2 px-2 pb-1 border-t border-slate-800 space-y-1 text-[10px] font-mono text-slate-400">
+                    <div className="flex items-center gap-1 text-amber-300/90 font-bold mb-1">
+                      <Keyboard className="w-3 h-3 shrink-0" />
+                      <span>快捷鍵</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>朗讀 / 停止</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">Space</kbd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>逐字慢讀</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">S</kbd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>句型 1~3</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">1 / 2 / 3</kbd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>上下關卡</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">← / →</kbd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span>收藏</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">F</kbd>
+                    </div>
+                  </div>
+                </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Main 2-Column Integrated Balanced Grid */}
-      <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-4 items-stretch">
+      {/* Main 2-Column Integrated Balanced Grid (Viewport-Fit Internal Scroll on lg+) */}
+      <div
+        className={`p-2.5 sm:p-3 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch ${
+          viewportFitMode ? 'lg:flex-1 lg:min-h-0 lg:overflow-hidden' : ''
+        }`}
+      >
         
         {/* Left Column: Active Sentence Hero Display & Speech Player */}
-        <div className="md:col-span-6 flex flex-col gap-2 min-w-0 h-full">
-          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 flex-1 justify-between overflow-hidden">
-            <div className="p-3 sm:p-3.5 flex flex-col gap-2.5 flex-1 min-h-0">
-            {/* Sentence Switcher & Tag Badges (Twin geometry with Right column tablist) */}
-            <div className="w-full pb-2.5 border-b border-slate-800/80">
-              <div className="flex items-center justify-between bg-slate-900/75 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full">
+        <div className="lg:col-span-6 flex flex-col gap-2 min-w-0 h-full min-h-0">
+          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 flex-1 min-h-0 justify-between overflow-hidden">
+            {/* Pinned Sentence Switcher with 180ms Spring Sliding Pill */}
+            <div className="px-3 pt-2 pb-1.5 border-b border-slate-800/80 shrink-0">
+              <div className="flex items-center justify-between bg-slate-900/80 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full">
                 {allSentences.map((s, idx) => {
                   const isCurSentence = activeSentenceIndex === idx;
-                  const pillGradient =
-                    idx === 0
-                      ? 'bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 ring-amber-300 shadow-amber-500/20'
-                      : idx === 1
-                      ? 'bg-gradient-to-r from-cyan-400 via-sky-400 to-cyan-400 ring-cyan-300 shadow-cyan-500/20'
-                      : 'bg-gradient-to-r from-emerald-400 via-teal-400 to-emerald-400 ring-emerald-300 shadow-emerald-500/20';
                   return (
                     <button
                       key={s.id || idx}
                       type="button"
-                      onClick={() => {
-                        playClickSound();
-                        setActiveSentenceIndex(idx);
-                        setReadingWordIndex(null);
-                        setUserTranscript(null);
-                        setSpeechScore(null);
-                      }}
-                      className={`relative flex-1 py-1.5 px-2 rounded-md text-xs font-black transition-all cursor-pointer text-center overflow-hidden whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      onClick={() => handleSelectSentencePattern(idx)}
+                      className={`relative flex-1 py-1.5 px-2 rounded-md text-xs font-black transition-colors duration-150 cursor-pointer text-center whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                         isCurSentence
-                          ? 'text-slate-950 font-extrabold shadow-md'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                          ? 'text-slate-950 font-black'
+                          : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
                       }`}
                     >
                       {isCurSentence && (
-                        <motion.div
-                          layoutId="activeSentencePatternPill"
-                          className={`absolute inset-0 rounded-md ring-1 shadow-md z-0 ${pillGradient}`}
+                        <motion.span
+                          layoutId="lessonSentencePill"
                           transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                          className="absolute inset-0 rounded-md bg-amber-400 shadow-xs"
                         />
                       )}
                       <span className="relative z-10">{s.tag.replace(/\s*\([^)]*\)/g, '')}</span>
@@ -1310,118 +1576,43 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               </div>
             </div>
 
-            {/* Active English Sentence Display with Smooth Kinetic Switch Transition */}
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`${lesson.id}-${activeSentenceIndex}-${isMaskingEnglish ? 'mask' : 'show'}`}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className="w-full"
-              >
-                {isMaskingEnglish ? (
-                  <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-br from-indigo-950/70 via-slate-900/95 to-slate-950 border border-dashed border-cyan-400/55 flex flex-col items-center justify-center text-center gap-2.5 min-h-[112px]">
-                    <div className="text-[11px] font-mono font-bold text-cyan-300 tracking-wide">
-                      主動回想測驗 · 看下方中文，試著開口說出英文
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playClickSound();
-                        setRecallMode('off');
-                        handleListenSpeech();
-                      }}
-                      className="min-h-[38px] px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-md shadow-cyan-500/20"
-                    >
-                      <Volume2 className="w-4 h-4 shrink-0" />
-                      <span>揭曉英文並發音對答案</span>
-                    </button>
-                  </div>
-                ) : (
-                  <InteractiveSentenceViewer
-                    sentence={currentSentence.english}
-                    chinese={currentSentence.chinese}
-                    phonetic={currentSentence.phonetic}
-                    mandarinPhonetic={currentSentence.mandarinPhonetic || getMandarinPhoneticFromSentence(currentSentence.english, currentSentence.phonetic)}
-                    components={activeComponents}
-                    highlightSvo={highlightSvo || lockedSvo}
-                    onSelectSvoRole={(role) => setHighlightSvo(role)}
-                    activeReadingWordIndex={readingWordIndex}
-                    speechSpeed={currentSpeed}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
+            {/* Scrollable Middle Learning Content (Left Column — always overflow-y-auto so enlarged study font never clips) */}
+            <div className="px-3 py-2 flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+            {/* Active English Sentence Display (3D Flip Self-Test built directly into Hero Card) */}
+            <motion.div
+              key={`${lesson.id}-${activeSentenceIndex}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14 }}
+              className="w-full"
+            >
+              <InteractiveSentenceViewer
+                ref={sentenceViewerRef}
+                sentence={currentSentence.english}
+                chinese={currentSentence.chinese}
+                phonetic={currentSentence.phonetic}
+                mandarinPhonetic={currentSentence.mandarinPhonetic || getMandarinPhoneticFromSentence(currentSentence.english, currentSentence.phonetic)}
+                components={activeComponents}
+                highlightSvo={highlightSvo || lockedSvo}
+                onSelectSvoRole={(role) => setHighlightSvo(role)}
+                activeReadingWordIndex={readingWordIndex}
+                speechSpeed={currentSpeed}
+                annotationLevel={annotationLevel}
+                onStepReadingChange={setIsSlowStepReading}
+                onFlipRevealSpeak={() => handleListenSpeech(undefined, undefined, true)}
+                showInlineChinese
+              />
+            </motion.div>
 
-            {/* Unified Trilingual Pronunciation & Translation Panel - 雙向主動回想（遮中文／遮英文） */}
+            {/* Unified Pronunciation Phonetics Panel (Chinese translation is now pinned directly below the English Hero sentence above) */}
             <div className="w-full bg-slate-900/75 border border-slate-800/90 rounded-xl overflow-hidden divide-y divide-slate-800/70">
-              {/* Chinese Meaning Row + 3-Way Active Recall Toggle */}
-              <div className="px-3 py-2.5 flex items-center justify-between gap-2">
-                <div
-                  role="button"
-                  tabIndex={0}
-                  aria-label={isMaskingHelper ? '揭曉中文與諧音提示' : '點擊朗讀中文句意'}
-                  onClick={() => {
-                    if (isMaskingHelper) {
-                      playClickSound();
-                      setRecallMode('off');
-                    } else {
-                      playClickSound();
-                      speakChinese(currentSentence.chinese, 1.0);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      playClickSound();
-                      if (isMaskingHelper) {
-                        setRecallMode('off');
-                      } else {
-                        speakChinese(currentSentence.chinese, 1.0);
-                      }
-                    }
-                  }}
-                  className="flex items-center gap-2 text-slate-100 font-extrabold text-xs sm:text-sm leading-snug min-w-0 flex-1 rounded cursor-pointer hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                  title={isMaskingHelper ? '點擊揭曉中文與諧音' : '點擊聆聽中文句意朗讀'}
-                >
-                  <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-mono font-black shrink-0 border border-amber-400/35 leading-none flex items-center gap-1">
-                    <Volume2 className="w-2.5 h-2.5 text-amber-300" />
-                    <span>中文</span>
-                  </span>
-                  {isMaskingHelper ? (
-                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-dashed border-amber-400/40 text-amber-300/90 text-xs font-mono">
-                      已遮蔽（點擊揭曉）
-                    </span>
-                  ) : (
-                    <span className="break-words font-sans text-amber-300 font-bold">{currentSentence.chinese}</span>
-                  )}
+              {/* Phonetic Pronunciation Rows */}
+              {annotationLevel === 'raw' && (
+                <div className="px-3 py-2 text-[11px] font-mono text-slate-400 bg-slate-950/60">
+                  實戰裸讀 · 點擊上方單字查看 KK、注音與詞義
                 </div>
-
-                <button
-                  type="button"
-                  aria-pressed={recallMode !== 'off'}
-                  onClick={() => {
-                    playClickSound();
-                    setRecallMode((prev) =>
-                      prev === 'off' ? 'mask-en' : prev === 'mask-en' ? 'mask-zh' : 'off'
-                    );
-                  }}
-                  className={`min-h-[28px] px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold cursor-pointer transition-colors shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                    recallMode === 'mask-en'
-                      ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
-                      : recallMode === 'mask-zh'
-                      ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                      : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-700'
-                  }`}
-                  title="點擊切換雙向主動回想：遮英文（看中文說英文）➔ 遮中文（聽英文想中文）➔ 全部顯示"
-                >
-                  {recallMode === 'mask-en' ? '回想中' : recallMode === 'mask-zh' ? '遮中文' : '回想自測'}
-                </button>
-              </div>
-
-              {/* Phonetic Pronunciation Rows - 遮中文或遮英文主動回想時同步隱藏音標，避免洩漏讀音 */}
-              {recallMode === 'off' && (() => {
+              )}
+              {annotationLevel !== 'raw' && (() => {
                 const cleanKK = getSentenceKKPhonetic(currentSentence.english);
                 const kkGroups = cleanKK.split(/\s*[｜|]\s*/).filter(Boolean);
                 const cleanHomophone = getMandarinPhoneticFromSentence(currentSentence.english)
@@ -1434,7 +1625,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 const homophoneGroups = cleanHomophone.split(/\s*[｜|]\s*/).filter(Boolean);
                 return (
                   <div className="divide-y divide-slate-800/60 text-xs">
-                    {/* KK音標 - 點擊觸發 0.78x 強化重音清晰發音 */}
+                    {/* KK音標 - full 與 kk 模式顯示 (.font-phonetic) */}
                     {kkGroups.length > 0 && (
                       <div
                         role="button"
@@ -1447,19 +1638,19 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           }
                         }}
                         title="點擊以 0.78x 強化咬字模式朗讀 KK 音標"
-                        className="flex items-start sm:items-center gap-2 px-2.5 sm:px-3 py-2 bg-cyan-950/20 hover:bg-cyan-950/35 transition-colors cursor-pointer min-w-0"
+                        className="flex items-start sm:items-center gap-2 px-2.5 py-1.5 bg-slate-950/40 hover:bg-slate-900/70 transition-colors cursor-pointer min-w-0"
                       >
-                        <span className="w-11 sm:w-12 text-center py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[10px] font-bold shrink-0 border border-cyan-500/30 leading-none mt-0.5 sm:mt-0">
-                          KK音標
+                        <span className="w-10 text-center py-0.5 rounded bg-slate-800 text-amber-300 text-[10px] font-bold shrink-0 border border-slate-700 leading-none mt-0.5 sm:mt-0">
+                          KK
                         </span>
-                        <div className="text-cyan-200 font-mono font-bold tracking-wide text-xs sm:text-[13px] leading-snug flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 flex-1 select-text">
+                        <div className="focus-zh font-phonetic study-phonetic font-medium flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 flex-1 select-text">
                           {kkGroups.map((grp, gIdx) => (
                             <React.Fragment key={gIdx}>
                               <span className="inline-block break-words">
                                 {grp}
                               </span>
                               {gIdx < kkGroups.length - 1 && (
-                                <span className="text-cyan-500/60 font-normal">｜</span>
+                                <span className="text-slate-600 font-normal">｜</span>
                               )}
                             </React.Fragment>
                           ))}
@@ -1467,8 +1658,8 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       </div>
                     )}
 
-                    {/* 注音諧音 - 點擊觸發 0.7x 慢速清晰導讀 */}
-                    {zhuyinGroups.length > 0 && (
+                    {/* 注音諧音 - 僅新手全開 (full) 顯示 (第三焦點 #94A3B8) */}
+                    {annotationLevel === 'full' && zhuyinGroups.length > 0 && (
                       <div
                         role="button"
                         tabIndex={0}
@@ -1480,12 +1671,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           }
                         }}
                         title="點擊對照注音以 0.7x 慢速清晰發音"
-                        className="flex items-start sm:items-center gap-2 px-2.5 sm:px-3 py-2 bg-indigo-950/20 hover:bg-indigo-950/35 transition-colors cursor-pointer min-w-0"
+                        className="flex items-start sm:items-center gap-2 px-2.5 py-1.5 bg-slate-950/30 hover:bg-slate-900/70 transition-colors cursor-pointer min-w-0"
                       >
-                        <span className="w-11 sm:w-12 text-center py-0.5 rounded bg-indigo-500/15 text-indigo-200 text-[10px] font-bold shrink-0 border border-indigo-400/30 leading-none mt-0.5 sm:mt-0">
+                        <span className="w-10 text-center py-0.5 rounded bg-slate-800 focus-aux text-[10px] font-bold shrink-0 border border-slate-700 leading-none mt-0.5 sm:mt-0">
                           注音
                         </span>
-                        <div className="text-yellow-300 font-mono font-bold tracking-wide text-xs sm:text-[13px] leading-snug flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 flex-1 select-text">
+                        <div className="focus-aux font-sans study-aux font-medium tracking-wide flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 flex-1 select-text">
                           {zhuyinGroups.map((grp, gIdx) => (
                             <React.Fragment key={gIdx}>
                               <span className="inline-block break-words">
@@ -1493,7 +1684,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                 {gIdx === zhuyinGroups.length - 1 ? ' 】' : ''}
                               </span>
                               {gIdx < zhuyinGroups.length - 1 && (
-                                <span className="text-indigo-400/60 font-normal">｜</span>
+                                <span className="text-slate-600 font-normal">｜</span>
                               )}
                             </React.Fragment>
                           ))}
@@ -1501,8 +1692,8 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       </div>
                     )}
 
-                    {/* 中文標音 - 點擊觸發 0.7x 慢速清晰導讀 */}
-                    {homophoneGroups.length > 0 && (
+                    {/* 中文諧音 - 僅新手全開 (full) 顯示 (第三焦點 #94A3B8) */}
+                    {annotationLevel === 'full' && homophoneGroups.length > 0 && (
                       <div
                         role="button"
                         tabIndex={0}
@@ -1514,12 +1705,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           }
                         }}
                         title="點擊對照台味諧音以 0.7x 慢速清晰發音"
-                        className="flex items-start sm:items-center gap-2 px-2.5 sm:px-3 py-2 bg-emerald-950/20 hover:bg-emerald-950/35 transition-colors cursor-pointer min-w-0"
+                        className="flex items-start sm:items-center gap-2 px-2.5 py-1.5 bg-slate-950/20 hover:bg-slate-900/70 transition-colors cursor-pointer min-w-0"
                       >
-                        <span className="w-11 sm:w-12 text-center py-0.5 rounded bg-emerald-500/15 text-emerald-200 text-[10px] font-bold shrink-0 border border-emerald-400/30 leading-none mt-0.5 sm:mt-0">
+                        <span className="w-10 text-center py-0.5 rounded bg-slate-800 focus-aux text-[10px] font-bold shrink-0 border border-slate-700 leading-none mt-0.5 sm:mt-0">
                           諧音
                         </span>
-                        <div className="text-emerald-300 font-mono font-bold text-xs sm:text-[13px] leading-snug flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 flex-1 select-text">
+                        <div className="focus-aux font-sans study-aux font-normal flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0 flex-1 select-text">
                           {homophoneGroups.map((grp, gIdx) => (
                             <React.Fragment key={gIdx}>
                               <span className="inline-block break-words">
@@ -1527,7 +1718,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                 {gIdx === homophoneGroups.length - 1 ? ' 】' : ''}
                               </span>
                               {gIdx < homophoneGroups.length - 1 && (
-                                <span className="text-emerald-500/60 font-normal">｜</span>
+                                <span className="text-slate-600 font-normal">｜</span>
                               )}
                             </React.Fragment>
                           ))}
@@ -1606,177 +1797,149 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             )}
 
             </div>
-            {/* Audio Action Bar - Clean Single-Row Controls (Tone & Speed neatly inside Popover) */}
-            <div className="w-full mt-auto px-3 py-2.5 bg-slate-900/95 border-t border-slate-800/90">
-              <div className="w-full flex items-center justify-between gap-2">
-                {/* Left: Speed, Tone & Advanced Pronunciation Popover */}
-                <div className="relative" ref={audioMenuRef}>
-                  <button
-                    type="button"
-                    aria-expanded={isAudioMenuOpen}
-                    aria-haspopup="menu"
-                    onClick={() => {
-                      playClickSound();
-                      setIsAudioMenuOpen((prev) => !prev);
-                    }}
-                    className={`min-h-[36px] px-3 rounded-lg border text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 tabular-nums ${
-                      isAudioMenuOpen || isEnhancedPlaying || isThreeSpeedPlaying
-                        ? 'bg-amber-400/15 text-amber-200 border-amber-400/60'
-                        : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700/85 hover:border-amber-400/50'
-                    }`}
-                    title="展開語速、語氣與進階帶讀設定"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>
-                      {isThreeSpeedPlaying
-                        ? `三速 ${threeSpeedStage}/3`
-                        : isEnhancedPlaying
-                        ? '強化 0.78x'
-                        : `語速 ${currentSpeed}x`}
-                    </span>
-                  </button>
-
-                  <AnimatePresence>
-                  {isAudioMenuOpen && (
-                    <motion.div
-                      role="menu"
-                      initial={{ opacity: 0, y: 8, scale: 0.96 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 6, scale: 0.96 }}
-                      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute left-0 bottom-11 w-72 max-w-[calc(100vw-32px)] bg-slate-950/98 backdrop-blur-xl border border-slate-700/90 rounded-xl shadow-2xl shadow-black/80 p-2.5 z-40 space-y-2.5 origin-bottom-left"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="px-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
-                          播放語速
-                        </div>
-                        <div className="grid grid-cols-4 gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-800 tabular-nums">
-                          {[0.7, 0.85, 1.0, 1.2].map((spd) => (
-                            <button
-                              key={spd}
-                              role="menuitem"
-                              type="button"
-                              aria-pressed={currentSpeed === spd}
-                              onClick={() => {
-                                setCurrentSpeed(spd);
-                                setIsAudioMenuOpen(false);
-                                handleListenSpeech(spd, undefined, true);
-                              }}
-                              className={`h-8 flex items-center justify-center rounded-md text-[11px] font-mono font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                                currentSpeed === spd
-                                  ? 'bg-amber-400 text-slate-950 font-black'
-                                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                              }`}
-                            >
-                              {spd}x
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-1 pt-1 border-t border-slate-800/80">
-                        <div className="px-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
-                          進階帶讀模式
-                        </div>
-                        <button
-                          role="menuitem"
-                          type="button"
-                          onClick={() => {
-                            setIsAudioMenuOpen(false);
-                            handleListenEnhancedPronunciation();
-                          }}
-                          className={`w-full px-2.5 py-2 rounded-lg border text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                            isEnhancedPlaying
-                              ? 'bg-emerald-400 text-slate-950 border-emerald-300 font-black'
-                              : 'bg-slate-900/85 hover:bg-slate-800 text-emerald-300 border-slate-800 hover:border-emerald-500/45'
-                          }`}
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <Zap className="w-3.5 h-3.5 shrink-0" />
-                            <span>強化咬字 (0.78x)</span>
-                          </span>
-                          <kbd className="text-[10px] font-mono opacity-75">E</kbd>
-                        </button>
-
-                        <button
-                          role="menuitem"
-                          type="button"
-                          onClick={() => {
-                            setIsAudioMenuOpen(false);
-                            handleListenThreeSpeedDrill();
-                          }}
-                          className={`w-full px-2.5 py-2 rounded-lg border text-left text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                            isThreeSpeedPlaying
-                              ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                              : 'bg-slate-900/85 hover:bg-slate-800 text-amber-300 border-slate-800 hover:border-amber-500/45'
-                          }`}
-                        >
-                          <span className="flex items-center gap-1.5">
-                            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isThreeSpeedPlaying ? 'motion-safe:animate-spin' : ''}`} />
-                            <span>三速漸進帶讀</span>
-                          </span>
-                          <span className="text-[10px] font-mono opacity-75">0.7→1.0x</span>
-                        </button>
-                      </div>
-
-                      <div className="space-y-1 pt-1.5 border-t border-slate-800/80">
-                        <div className="px-1 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
-                          語氣與音色
-                        </div>
-                        <VoiceToneSelector
-                          variant="compact"
-                          speechSpeed={currentSpeed}
-                          previewText={currentSentence.english}
-                          className="w-full justify-between"
-                        />
-                      </div>
-                    </motion.div>
-                  )}
-                  </AnimatePresence>
-                </div>
-
-                {/* Right: Spacious Primary Follow-Read & Speak Buttons */}
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleStartMicTest}
-                    disabled={isListening}
-                    className={`min-h-[36px] px-3 sm:px-3.5 rounded-lg border text-xs font-mono font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0 active:scale-95 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+            {/* Audio Action Bar - VoiceOrb + Minimalist 3-Capsule Ripple Playback + Mic */}
+            <div ref={audioActionBarRef} className="w-full mt-auto px-3 py-2 bg-slate-900/95 border-t border-slate-800/90 shrink-0">
+              <div className="w-full flex items-center justify-between gap-1.5 sm:gap-2">
+                {/* Interactive Voice Orb + 3 Crisp Ripple Playback Capsules */}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <VoiceOrb
+                    size="sm"
+                    state={
                       isListening
-                        ? 'bg-rose-500 text-white border-rose-400 font-black'
-                        : 'bg-slate-950 hover:bg-slate-800 text-cyan-300 border-cyan-500/45'
-                    }`}
-                    title="點擊開口跟讀，即時比對發音準確度 (快捷鍵 M)"
-                  >
-                    {isListening ? <MicOff className="w-3.5 h-3.5 shrink-0" /> : <Mic className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{isListening ? '聆聽中' : '跟讀'}</span>
-                  </button>
-
-                  <button
+                        ? 'listening'
+                        : threeSpeedCountdown !== null || echoStage === 'echo'
+                        ? 'echo-pause'
+                        : isPlaying || isQueuePlaying || isSlowStepReading
+                        ? 'speaking'
+                        : 'idle'
+                    }
+                    echoSecondsLeft={threeSpeedCountdown}
+                    echoProgress={threeSpeedCountdown !== null ? threeSpeedCountdown / 2 : 0.65}
+                    audioLevel={isListening ? 0.58 : 0}
+                  />
+                  <RippleButton
                     type="button"
                     aria-pressed={isPlaying}
                     onClick={() => handleListenSpeech()}
-                    className={`min-h-[36px] shrink-0 px-3.5 sm:px-4 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-[0.98] touch-manipulation whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    rippleColor="rgba(15, 23, 42, 0.28)"
+                    className={`min-h-[34px] shrink-0 px-3 sm:px-3.5 rounded-lg font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98] cursor-pointer touch-manipulation whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                       isPlaying
-                        ? 'bg-amber-400 text-slate-950 ring-1 ring-amber-300'
-                        : 'bg-gradient-to-r from-cyan-400 to-teal-400 hover:brightness-110 text-slate-950'
+                        ? 'bg-amber-300 text-slate-950 ring-1 ring-amber-200'
+                        : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
                     }`}
-                    title={isPlaying ? '點擊停止 (快捷鍵 Space)' : '點擊發音 (快捷鍵 Space)'}
+                    title={isPlaying ? '點擊停止 (Space)' : '整句朗讀 (Space)'}
                   >
                     {isPlaying ? (
                       <>
-                        <Square className="w-3 h-3 fill-slate-950 text-slate-950 shrink-0" />
-                        <span className="font-black tracking-wide text-xs">停止</span>
+                        <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                          <span className="mini-eq-bar w-[2px] h-full bg-slate-950 rounded-full" />
+                          <span className="mini-eq-bar w-[2px] h-full bg-slate-950 rounded-full" />
+                          <span className="mini-eq-bar w-[2px] h-full bg-slate-950 rounded-full" />
+                          <span className="mini-eq-bar w-[2px] h-full bg-slate-950 rounded-full" />
+                        </span>
+                        <span>停止</span>
                       </>
                     ) : (
                       <>
-                        <Volume2 className="w-3.5 h-3.5 text-slate-950 stroke-[2.2] shrink-0" />
-                        <span className="tracking-wide font-black text-xs">發音</span>
+                        <Play className="w-3 h-3 fill-slate-950 text-slate-950 shrink-0" />
+                        <span>朗讀</span>
                       </>
                     )}
-                  </button>
+                  </RippleButton>
+
+                  <RippleButton
+                    type="button"
+                    aria-pressed={isSlowStepReading}
+                    onClick={() => {
+                      playSnap();
+                      sentenceViewerRef.current?.toggleStepReading();
+                    }}
+                    className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-all shrink-0 active:scale-[0.98] whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      isSlowStepReading
+                        ? 'bg-amber-400/20 text-amber-200 border-amber-400 font-black'
+                        : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700'
+                    }`}
+                    title="逐字慢讀 (S)"
+                  >
+                    <span aria-hidden="true">{isSlowStepReading ? '■' : '🐢'}</span>
+                    <span>{isSlowStepReading ? '停止' : '慢讀'}</span>
+                  </RippleButton>
+
+                  <RippleButton
+                    type="button"
+                    onClick={() => {
+                      void handleListenThreeSpeedDrill();
+                    }}
+                    rippleColor="rgba(251, 191, 36, 0.35)"
+                    className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-xs font-mono font-bold flex items-center justify-center gap-1 cursor-pointer transition-all shrink-0 active:scale-[0.98] whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 tabular-nums ${
+                      isThreeSpeedPlaying
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                        : 'bg-[#0B1120] hover:bg-slate-800 text-amber-300 border-amber-400/45'
+                    }`}
+                    title="三段加速跟讀：0.7x → 0.85x → 1.0x"
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isThreeSpeedPlaying ? `第 ${threeSpeedStage}/3 段` : '三段加速'}</span>
+                  </RippleButton>
                 </div>
+
+                {/* Right: Compact Mic Follow-Read */}
+                <RippleButton
+                  type="button"
+                  onClick={handleStartMicTest}
+                  disabled={isListening}
+                  rippleColor="rgba(56, 189, 248, 0.35)"
+                  className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-all shrink-0 active:scale-[0.98] whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                    isListening
+                      ? 'bg-rose-500 text-white border-rose-400 font-black'
+                      : 'bg-slate-950 hover:bg-slate-800 text-cyan-300 border-cyan-500/45'
+                  }`}
+                  title="開口跟讀評分 (M)"
+                >
+                  {isListening ? <MicOff className="w-3.5 h-3.5 shrink-0" /> : <Mic className="w-3.5 h-3.5 shrink-0" />}
+                  <span>{isListening ? '聆聽中' : '跟讀'}</span>
+                </RippleButton>
               </div>
+
+              {/* 三段加速跟讀即時進度條（0.7x → 停2s → 0.85x → 停2s → 1.0x → 停2s） */}
+              {isThreeSpeedPlaying && threeSpeedStage > 0 && (
+                <div className="px-3 py-2 bg-[#0B1120] border-t border-amber-400/35 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="font-black text-amber-300">
+                      三段加速跟讀 · 第 {threeSpeedStage}/3 段
+                    </span>
+                    <span className="text-cyan-300 font-bold tabular-nums">
+                      {threeSpeedCountdown !== null
+                        ? `請開口跟唸 (${threeSpeedCountdown}s)`
+                        : threeSpeedStage === 1
+                        ? '0.7x 慢讀示範'
+                        : threeSpeedStage === 2
+                        ? '0.85x 順口連讀'
+                        : '1.0x 原速實戰'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { idx: 1, label: '1/3 · 0.7x' },
+                      { idx: 2, label: '2/3 · 0.85x' },
+                      { idx: 3, label: '3/3 · 1.0x' },
+                    ].map((st) => (
+                      <div
+                        key={st.idx}
+                        className={`py-1 rounded-lg text-[10px] font-mono text-center border transition-colors ${
+                          threeSpeedStage === st.idx
+                            ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                            : threeSpeedStage > st.idx
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-bold'
+                            : 'bg-slate-900 text-slate-500 border-slate-800'
+                        }`}
+                      >
+                        {st.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1830,7 +1993,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         key={wIdx}
                         type="button"
                         onClick={() => {
-                          playClickSound();
+                          playSnap();
                           speakSingleEnglishWord(rawWord, 0.78);
                         }}
                         className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold cursor-pointer transition-transform active:scale-95 ${
@@ -1851,13 +2014,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
           )}
         </div>
 
-        {/* Right Column: Integrated SVO Breakdown & Context (Symmetric Twin Shell) */}
-        <div className="md:col-span-6 flex flex-col gap-2 min-w-0 h-full">
-          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 flex-1 justify-between overflow-hidden">
-            <div className="p-3 sm:p-3.5 flex flex-col gap-2.5 flex-1 min-h-0">
-              {/* Segmented Detail Tabs Control (Clean 4-column grid, zero mobile clipping) */}
-              <div className="w-full pb-2.5 border-b border-slate-800/80">
-                <div role="tablist" aria-label="句型學習模式" className="grid grid-cols-4 bg-slate-900/75 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full max-w-full">
+        {/* Right Column: Integrated SVO Breakdown & Context (Symmetric Twin Shell with Internal Scroll) */}
+        <div className="lg:col-span-6 flex flex-col gap-2 min-w-0 h-full min-h-0">
+          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 flex-1 min-h-0 justify-between overflow-hidden">
+            {/* Pinned Segmented Detail Tabs with 180ms Spring Sliding Pill */}
+            <div className="px-3 pt-2 pb-1.5 border-b border-slate-800/80 shrink-0">
+              <div role="tablist" aria-label="句型學習模式" className="grid grid-cols-4 bg-slate-900/75 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full max-w-full">
                   {[
                     { id: 'svo', label: '1. 拆解', icon: LayoutGrid, done: false },
                     { id: 'builder', label: '2. 盲測', icon: Layers, done: builderSelectedOrder.length === targetSvoTiles.length && targetSvoTiles.length > 0 },
@@ -1873,22 +2035,22 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         role="tab"
                         aria-selected={isCur}
                         onClick={() => {
-                          playClickSound();
+                          playSnap();
                           setActiveDetailTab(tab.id as any);
                         }}
-                        className={`relative py-1.5 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                        className={`relative py-1.5 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-black transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                           isCur
-                            ? 'text-slate-950 shadow-md'
+                            ? 'text-slate-950'
                             : tab.done
-                            ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-900/60'
-                            : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                            ? 'bg-emerald-950/50 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-900/50'
+                            : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
                         }`}
                       >
                         {isCur && (
-                          <motion.div
-                            layoutId="activeLessonDetailTabPill"
-                            className="absolute inset-0 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-400 rounded-md ring-1 ring-amber-300 shadow-md z-0"
+                          <motion.span
+                            layoutId="lessonDetailTabPill"
                             transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                            className="absolute inset-0 rounded-md bg-amber-400 shadow-xs"
                           />
                         )}
                         <span className="relative z-10 flex items-center justify-center gap-1 min-w-0">
@@ -1903,12 +2065,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       </button>
                     );
                   })}
-                </div>
               </div>
+            </div>
 
-              <div className="flex-1 flex flex-col min-h-0">
-                <AnimatePresence mode="wait">
-                  {/* Tab 1: Kinetic SVO Breakdown & Assembly Stage */}
+            {/* Scrollable Middle Learning Content (Right Column) */}
+            <div className="px-3 py-2 flex-1 flex flex-col min-h-0 overflow-y-auto scrollbar-thin">
+                  {/* Tab 1: Calm SVO Breakdown (Role + English + Concise Chinese ONLY, zero redundant phonetics) */}
                   {activeDetailTab === 'svo' && (() => {
                     const effectiveSvo = highlightSvo || lockedSvo;
                     type SvoRoleKey = 'subject' | 'action' | 'bridge' | 'object';
@@ -1920,7 +2082,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       hint: string;
                       details: { english: string; chinese: string; kk: string; zhuyin: string; homophone: string };
                       theme: {
-                        beam: string;
+                        stripe: string;
                         activeCard: string;
                         idleCard: string;
                         activeBadge: string;
@@ -1928,11 +2090,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         activeChip: string;
                         idleChip: string;
                         textAccent: string;
-                        divider: string;
-                        rippleBorder: string;
-                        barBg: string;
                         focusRing: string;
-                        insightBox: string;
                       };
                     }> = [
                       ...(hasExplicitSubject
@@ -1942,24 +2100,18 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                               code: 'S',
                               stepLabel: '1. 主角',
                               shortRole: '主角',
-                              hint: '句子發動者（誰在做），永遠先講主角建立動作對象。',
+                              hint: '句子發動者（誰在做），先建立動作主體。',
                               details: subjectDetails,
                               theme: {
-                                beam: 'from-cyan-400 via-sky-300 to-cyan-400',
-                                activeCard:
-                                  'bg-gradient-to-b from-cyan-500/25 via-cyan-950/95 to-slate-950 border-cyan-300 shadow-[0_14px_34px_-10px_rgba(34,211,238,0.6)] ring-2 ring-cyan-400/70',
-                                idleCard:
-                                  'bg-gradient-to-b from-cyan-950/45 to-slate-950/95 border-cyan-500/35 hover:border-cyan-400/80 hover:from-cyan-950/70',
-                                activeBadge: 'bg-cyan-400 text-slate-950 border-cyan-200 font-black',
-                                idleBadge: 'bg-cyan-950/90 text-cyan-300 border-cyan-500/40',
-                                activeChip: 'bg-cyan-400 text-slate-950 border-cyan-200 shadow-sm shadow-cyan-400/40',
-                                idleChip: 'bg-slate-900/90 text-cyan-300 border-cyan-500/35 hover:border-cyan-400',
-                                textAccent: 'text-cyan-300',
-                                divider: 'border-cyan-500/25',
-                                rippleBorder: 'border-cyan-300',
-                                barBg: 'bg-cyan-300',
-                                focusRing: 'focus-visible:ring-cyan-400',
-                                insightBox: 'bg-cyan-950/60 border-cyan-400/50 text-cyan-100',
+                                stripe: 'border-l-2 border-l-sky-400/60',
+                                activeCard: 'bg-slate-900 border-sky-400/70 ring-1 ring-sky-400/40',
+                                idleCard: 'bg-slate-900/75 border-slate-800 hover:border-slate-700 hover:bg-slate-900',
+                                activeBadge: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                                idleBadge: 'bg-sky-500/12 text-sky-300/90 border-sky-400/25',
+                                activeChip: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                                idleChip: 'bg-slate-900 text-slate-300 border-slate-700 hover:border-sky-400/50',
+                                textAccent: 'text-sky-300/90',
+                                focusRing: 'focus-visible:ring-amber-400',
                               },
                             },
                           ]
@@ -1969,82 +2121,71 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         code: 'V',
                         stepLabel: hasExplicitSubject ? '2. 動作' : '1. 動作',
                         shortRole: '動作',
-                        hint: '核心工程動作，直接說出要檢查、調整、切換或執行的指令。',
+                        hint: isLinkingAction
+                          ? '連綴動詞（已經／是），用來接上後面的機台狀態。'
+                          : '核心工程動作，直接說出檢查、調整或執行指令。',
                         details: actionDetails,
                         theme: {
-                          beam: 'from-rose-400 via-pink-300 to-rose-400',
-                          activeCard:
-                            'bg-gradient-to-b from-rose-500/25 via-rose-950/95 to-slate-950 border-rose-300 shadow-[0_14px_34px_-10px_rgba(251,113,133,0.6)] ring-2 ring-rose-400/70',
-                          idleCard:
-                            'bg-gradient-to-b from-rose-950/45 to-slate-950/95 border-rose-500/35 hover:border-rose-400/80 hover:from-rose-950/70',
-                          activeBadge: 'bg-rose-400 text-slate-950 border-rose-200 font-black',
-                          idleBadge: 'bg-rose-950/90 text-rose-300 border-rose-500/40',
-                          activeChip: 'bg-rose-400 text-slate-950 border-rose-200 shadow-sm shadow-rose-400/40',
-                          idleChip: 'bg-slate-900/90 text-rose-300 border-rose-500/35 hover:border-rose-400',
-                          textAccent: 'text-rose-300',
-                          divider: 'border-rose-500/25',
-                          rippleBorder: 'border-rose-300',
-                          barBg: 'bg-rose-300',
-                          focusRing: 'focus-visible:ring-rose-400',
-                          insightBox: 'bg-rose-950/60 border-rose-400/50 text-rose-100',
+                          stripe: 'border-l-2 border-l-rose-400/60',
+                          activeCard: 'bg-slate-900 border-rose-400/70 ring-1 ring-rose-400/40',
+                          idleCard: 'bg-slate-900/75 border-slate-800 hover:border-slate-700 hover:bg-slate-900',
+                          activeBadge: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                          idleBadge: 'bg-rose-500/12 text-rose-300/90 border-rose-400/25',
+                          activeChip: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                          idleChip: 'bg-slate-900 text-slate-300 border-slate-700 hover:border-rose-400/50',
+                          textAccent: 'text-rose-300/90',
+                          focusRing: 'focus-visible:ring-amber-400',
                         },
                       },
-                      {
-                        role: 'bridge',
-                        code: 'B',
-                        stepLabel: hasExplicitSubject ? '3. 橋樑' : '2. 橋樑',
-                        shortRole: '橋樑',
-                        hint: '指定特定元件或語意連接詞，讓動作與目標順暢銜接。',
-                        details: bridgeDetails,
-                        theme: {
-                          beam: 'from-indigo-400 via-violet-300 to-indigo-400',
-                          activeCard:
-                            'bg-gradient-to-b from-indigo-500/25 via-indigo-950/95 to-slate-950 border-indigo-300 shadow-[0_14px_34px_-10px_rgba(129,140,248,0.6)] ring-2 ring-indigo-400/70',
-                          idleCard:
-                            'bg-gradient-to-b from-indigo-950/45 to-slate-950/95 border-indigo-500/35 hover:border-indigo-400/80 hover:from-indigo-950/70',
-                          activeBadge: 'bg-indigo-400 text-slate-950 border-indigo-200 font-black',
-                          idleBadge: 'bg-indigo-950/90 text-indigo-300 border-indigo-500/40',
-                          activeChip: 'bg-indigo-400 text-slate-950 border-indigo-200 shadow-sm shadow-indigo-400/40',
-                          idleChip: 'bg-slate-900/90 text-indigo-300 border-indigo-500/35 hover:border-indigo-400',
-                          textAccent: 'text-indigo-300',
-                          divider: 'border-indigo-500/25',
-                          rippleBorder: 'border-indigo-300',
-                          barBg: 'bg-indigo-300',
-                          focusRing: 'focus-visible:ring-indigo-400',
-                          insightBox: 'bg-indigo-950/60 border-indigo-400/50 text-indigo-100',
-                        },
-                      },
+                      ...(hasExplicitBridge
+                        ? [
+                            {
+                              role: 'bridge' as const,
+                              code: 'B',
+                              stepLabel: hasExplicitSubject ? '3. 橋樑' : '2. 橋樑',
+                              shortRole: '橋樑',
+                              hint: '指定特定元件或語意連接詞，順暢銜接動作與目標。',
+                              details: bridgeDetails,
+                              theme: {
+                                stripe: 'border-l-2 border-l-indigo-400/60',
+                                activeCard: 'bg-slate-900 border-indigo-400/70 ring-1 ring-indigo-400/40',
+                                idleCard: 'bg-slate-900/75 border-slate-800 hover:border-slate-700 hover:bg-slate-900',
+                                activeBadge: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                                idleBadge: 'bg-indigo-500/12 text-indigo-300/90 border-indigo-400/25',
+                                activeChip: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                                idleChip: 'bg-slate-900 text-slate-300 border-slate-700 hover:border-indigo-400/50',
+                                textAccent: 'text-indigo-300/90',
+                                focusRing: 'focus-visible:ring-amber-400',
+                              },
+                            },
+                          ]
+                        : []),
                       {
                         role: 'object',
-                        code: 'O',
-                        stepLabel: hasExplicitSubject ? '4. 東西' : '3. 東西',
-                        shortRole: '東西',
-                        hint: '動作作用的設備零件、感測器或系統目標，落在句子結尾。',
+                        code: isLinkingAction ? 'C' : 'O',
+                        stepLabel: `${(hasExplicitSubject ? 1 : 0) + 1 + (hasExplicitBridge ? 1 : 0) + 1}. ${isLinkingAction ? '狀態' : '東西'}`,
+                        shortRole: isLinkingAction ? '狀態' : '東西',
+                        hint: isLinkingAction
+                          ? '說明主角目前的狀態（如就緒、正常、完成），落在句尾。'
+                          : '動作作用的設備零件、感測器或系統目標，落在句尾。',
                         details: objectDetails,
                         theme: {
-                          beam: 'from-emerald-400 via-teal-300 to-emerald-400',
-                          activeCard:
-                            'bg-gradient-to-b from-emerald-500/25 via-emerald-950/95 to-slate-950 border-emerald-300 shadow-[0_14px_34px_-10px_rgba(52,211,153,0.6)] ring-2 ring-emerald-400/70',
-                          idleCard:
-                            'bg-gradient-to-b from-emerald-950/45 to-slate-950/95 border-emerald-500/35 hover:border-emerald-400/80 hover:from-emerald-950/70',
-                          activeBadge: 'bg-emerald-400 text-slate-950 border-emerald-200 font-black',
-                          idleBadge: 'bg-emerald-950/90 text-emerald-300 border-emerald-500/40',
-                          activeChip: 'bg-emerald-400 text-slate-950 border-emerald-200 shadow-sm shadow-emerald-400/40',
-                          idleChip: 'bg-slate-900/90 text-emerald-300 border-emerald-500/35 hover:border-emerald-400',
-                          textAccent: 'text-emerald-300',
-                          divider: 'border-emerald-500/25',
-                          rippleBorder: 'border-emerald-300',
-                          barBg: 'bg-emerald-300',
-                          focusRing: 'focus-visible:ring-emerald-400',
-                          insightBox: 'bg-emerald-950/60 border-emerald-400/50 text-emerald-100',
+                          stripe: 'border-l-2 border-l-emerald-400/60',
+                          activeCard: 'bg-slate-900 border-emerald-400/70 ring-1 ring-emerald-400/40',
+                          idleCard: 'bg-slate-900/75 border-slate-800 hover:border-slate-700 hover:bg-slate-900',
+                          activeBadge: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                          idleBadge: 'bg-emerald-500/12 text-emerald-300/90 border-emerald-400/25',
+                          activeChip: 'bg-amber-400 text-slate-950 border-amber-300 font-black',
+                          idleChip: 'bg-slate-900 text-slate-300 border-slate-700 hover:border-emerald-400/50',
+                          textAccent: 'text-emerald-300/90',
+                          focusRing: 'focus-visible:ring-amber-400',
                         },
                       },
                     ];
 
                     const handleTriggerSvoPart = (part: (typeof svoParts)[number]) => {
-                      playClickSound();
+                      playSnap();
                       triggerHapticClick();
-                      setSvoPulseCounter((c) => c + 1);
                       const nextLocked = lockedSvo === part.role ? null : part.role;
                       setLockedSvo(nextLocked);
                       setHighlightSvo(nextLocked);
@@ -2052,35 +2193,39 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     };
 
                     const activePartObj = svoParts.find((p) => p.role === effectiveSvo) || null;
+                    const formulaCode = [
+                      ...(hasExplicitSubject ? ['S'] : []),
+                      'V',
+                      ...(hasExplicitBridge ? ['B'] : []),
+                      isLinkingAction ? 'C' : 'O',
+                    ].join(' → ');
 
                     return (
                       <motion.div
-                        key={`svo-tab-${activeSentenceIndex}-${svoReplayEpoch}`}
-                        initial={{ opacity: 0, y: 6 }}
+                        key={`svo-tab-${activeSentenceIndex}`}
+                        initial={{ opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.16 }}
+                        transition={{ duration: 0.14 }}
                         className="gap-2.5 flex flex-col flex-1 min-h-0"
                       >
-                        {/* 互動式 SVO 語序脈絡條 + 拆解/合體動態切換 */}
+                        {/* 互動式 SVO 語序脈絡條 + 點擊公式直接切換拆解 / 合體檢視 */}
                         <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-900/85 border border-slate-800/90">
                           <div className="flex items-center flex-wrap gap-1 min-w-0">
                             {svoParts.map((part, idx) => {
                               const isAct = effectiveSvo === part.role;
                               return (
                                 <React.Fragment key={part.role}>
-                                  <motion.button
+                                  <button
                                     type="button"
-                                    whileTap={{ scale: 0.94 }}
                                     onClick={() => handleTriggerSvoPart(part)}
-                                    className={`px-2 py-1 rounded-md border text-[10px] font-mono font-black transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 focus:outline-none focus-visible:ring-2 ${part.theme.focusRing} ${
+                                    className={`px-2 py-1 rounded-md border text-[10px] font-mono font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap flex items-center gap-1 focus:outline-none focus-visible:ring-2 ${part.theme.focusRing} ${
                                       isAct ? part.theme.activeChip : part.theme.idleChip
                                     }`}
                                     title={`點擊聚焦「${part.shortRole}」並發音`}
                                   >
                                     <span>{part.code}</span>
                                     <span className="font-sans">{part.shortRole}</span>
-                                  </motion.button>
+                                  </button>
                                   {idx < svoParts.length - 1 && (
                                     <ArrowRight className="w-3 h-3 text-slate-600 shrink-0" aria-hidden="true" />
                                   )}
@@ -2089,27 +2234,25 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                             })}
                           </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                playClickSound();
-                                setIsSvoAssembled((prev) => !prev);
-                                if (isSvoAssembled) {
-                                  setSvoReplayEpoch((e) => e + 1);
-                                }
-                              }}
-                              className={`min-h-[28px] px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                                isSvoAssembled
-                                  ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                                  : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700'
-                              }`}
-                              title="切換卡片「拆解卡片 / 合體串聯」動態視圖"
-                            >
-                              <Layers className="w-3 h-3 shrink-0" />
-                              <span>{isSvoAssembled ? '展開拆解' : '合體檢視'}</span>
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            aria-pressed={isSvoAssembled}
+                            onClick={() => {
+                              playSnap();
+                              setIsSvoAssembled((prev) => !prev);
+                            }}
+                            className={`min-h-[28px] px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                              isSvoAssembled
+                                ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                                : 'bg-slate-950 hover:bg-slate-800 text-amber-300 border-amber-400/40'
+                            }`}
+                            title="點擊公式直接切換「拆解 / 合體」排列"
+                          >
+                            <span>{formulaCode}</span>
+                            <span className={`text-[10px] font-sans ${isSvoAssembled ? 'text-slate-900' : 'text-slate-400'}`}>
+                              {isSvoAssembled ? '· 合體' : '· 拆解'}
+                            </span>
+                          </button>
                         </div>
 
                         {!hasExplicitSubject && (
@@ -2117,252 +2260,166 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                             <span className="font-semibold truncate">
                               祈使句 · 省略主詞，直接從「動作 V」開始說
                             </span>
-                            <span className="text-[10px] font-mono text-cyan-300 shrink-0 whitespace-nowrap">
-                              V ➔ B ➔ O
+                            <span className="text-[10px] font-mono text-amber-300 shrink-0 whitespace-nowrap">
+                              {formulaCode}
                             </span>
                           </div>
                         )}
 
-                        {/* 核心動能卡片區：支援「合體串聯軌道」↔「2×2 拆解卡片」流暢 Spring 形變 */}
+                        {/* 核心語塊區：純 CSS Grid/Flex（分軌 .font-en + 左右聯動同步微光浮起） */}
                         <div
                           className={
                             isSvoAssembled
-                              ? 'flex flex-col gap-2 flex-1 justify-center'
-                              : 'grid grid-cols-2 gap-2.5 items-stretch flex-1'
+                              ? 'flex flex-col gap-1.5 flex-1 justify-center'
+                              : 'grid grid-cols-2 gap-2 items-stretch flex-1'
                           }
                         >
-                          {svoParts.map((part, idx) => {
+                          {svoParts.map((part) => {
                             const isAct = effectiveSvo === part.role;
                             const isDimmed = effectiveSvo !== null && !isAct;
-                            const spanTwo = !isSvoAssembled && !hasExplicitSubject && part.role === 'object';
+                            const spanTwo = !isSvoAssembled && svoParts.length === 3 && part.role === 'object';
+                            const isSyncGlow = isSlowStepReading && isAct;
 
                             return (
-                              <motion.button
+                              <TiltCard
                                 key={part.role}
-                                layout
-                                type="button"
-                                aria-pressed={isAct}
-                                initial={{
-                                  opacity: 0,
-                                  y: 16,
-                                  scale: 0.92,
-                                }}
-                                animate={{
-                                  opacity: isDimmed ? 0.56 : 1,
-                                  y: isAct ? -4 : 0,
-                                  scale: isAct ? 1.025 : isDimmed ? 0.975 : 1,
-                                }}
-                                whileHover={{
-                                  y: isAct ? -5 : -3,
-                                  scale: isAct ? 1.03 : 1.015,
-                                }}
-                                whileTap={{ scale: 0.97 }}
-                                transition={{
-                                  layout: { type: 'spring', stiffness: 420, damping: 32 },
-                                  type: 'spring',
-                                  stiffness: 460,
-                                  damping: 26,
-                                  delay: svoReplayEpoch > 0 ? idx * 0.055 : idx * 0.04,
-                                }}
-                                onMouseEnter={() => setHighlightSvo(part.role)}
-                                onMouseLeave={() => setHighlightSvo(null)}
-                                onClick={() => handleTriggerSvoPart(part)}
-                                className={`relative overflow-hidden rounded-xl border transition-colors duration-150 cursor-pointer min-w-0 focus:outline-none focus-visible:ring-2 ${
-                                  part.theme.focusRing
-                                } ${
-                                  isSvoAssembled
-                                    ? 'px-3.5 py-2.5 flex items-center justify-between gap-3 text-left'
-                                    : `p-3 flex flex-col justify-between text-center h-full min-h-[156px] ${spanTwo ? 'col-span-2' : ''}`
-                                } ${isAct ? part.theme.activeCard : part.theme.idleCard}`}
+                                maxTilt={5}
+                                className={spanTwo ? 'col-span-2 h-full' : 'h-full'}
                               >
-                                {/* 頂部能量條（點擊或聚焦時從中央展開亮起） */}
-                                <motion.span
-                                  aria-hidden="true"
-                                  initial={false}
-                                  animate={{
-                                    scaleX: isAct ? 1 : 0.28,
-                                    opacity: isAct ? 1 : 0.45,
-                                  }}
-                                  transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                                  className={`pointer-events-none absolute top-0 left-0 right-0 h-[3px] origin-center bg-gradient-to-r ${part.theme.beam}`}
-                                />
-
-                                {/* 點擊瞬間擴散的聲波衝擊環 (Compositor-only transform + opacity) */}
-                                <AnimatePresence>
-                                  {isAct && lockedSvo === part.role && (
-                                    <motion.span
-                                      key={`pulse-${part.role}-${svoPulseCounter}`}
-                                      aria-hidden="true"
-                                      initial={{ opacity: 0.75, scale: 0.92 }}
-                                      animate={{ opacity: 0, scale: 1.07 }}
-                                      exit={{ opacity: 0 }}
-                                      transition={{ duration: 0.42, ease: 'easeOut' }}
-                                      className={`pointer-events-none absolute inset-0 rounded-xl border-2 ${part.theme.rippleBorder}`}
-                                    />
-                                  )}
-                                </AnimatePresence>
-
-                                {isSvoAssembled ? (
-                                  /* 合體串聯模式：水平緊湊語塊軌道 */
-                                  <>
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                      <span
-                                        className={`px-2 py-0.5 rounded-md border text-[10px] font-mono whitespace-nowrap shrink-0 transition-colors ${
-                                          isAct ? part.theme.activeBadge : part.theme.idleBadge
-                                        }`}
-                                      >
-                                        {part.code} · {part.shortRole}
-                                      </span>
-                                      <div className="min-w-0">
-                                        <div className="font-black text-slate-100 font-mono text-base sm:text-lg leading-tight truncate">
-                                          {part.details.english}
-                                        </div>
-                                        <div className={`text-xs font-bold truncate ${part.theme.textAccent}`}>
-                                          {part.details.chinese}
-                                          {part.details.homophone ? ` · ${part.details.homophone}` : ''}
+                                <button
+                                  type="button"
+                                  aria-pressed={isAct}
+                                  onMouseEnter={() => setHighlightSvo(part.role)}
+                                  onMouseLeave={() => setHighlightSvo(null)}
+                                  onClick={() => handleTriggerSvoPart(part)}
+                                  className={`relative overflow-hidden rounded-xl border transition-all duration-150 cursor-pointer w-full min-w-0 focus:outline-none focus-visible:ring-2 ${
+                                    part.theme.focusRing
+                                  } ${part.theme.stripe} ${
+                                    isSvoAssembled
+                                      ? 'px-3 py-2 flex items-center justify-between gap-2.5 text-left'
+                                      : 'p-2.5 flex flex-col justify-between text-left h-full min-h-[86px]'
+                                  } ${
+                                    isSyncGlow
+                                      ? 'bg-amber-400/12 border-amber-400/80 slow-read-halo'
+                                      : isAct
+                                      ? `${part.theme.activeCard} fse-glow-pulse`
+                                      : part.theme.idleCard
+                                  } ${isDimmed ? 'opacity-60' : 'opacity-100'}`}
+                                >
+                                  {isSvoAssembled ? (
+                                    /* 合體檢視：水平語塊（角色 + 英文 + 精準中文，無重複音標） */
+                                    <>
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-sans font-bold whitespace-nowrap shrink-0 transition-colors ${
+                                            isAct ? part.theme.activeBadge : part.theme.idleBadge
+                                          }`}
+                                        >
+                                          {part.code} · {part.shortRole}
+                                        </span>
+                                        <div className="min-w-0">
+                                          <div className="font-en focus-en study-en-word font-extrabold leading-tight truncate">
+                                            {part.details.english}
+                                          </div>
+                                          <div className="study-zh focus-zh font-medium truncate">
+                                            {part.details.chinese}
+                                          </div>
                                         </div>
                                       </div>
-                                    </div>
-                                    <div className="flex items-center gap-2 shrink-0">
-                                      {part.details.kk && (
-                                        <span className="hidden sm:inline text-[11px] font-mono text-cyan-300/90">
-                                          {part.details.kk}
+                                      <Volume2 className={`w-4 h-4 shrink-0 ${isAct ? 'text-amber-300' : 'text-slate-500'}`} />
+                                    </>
+                                  ) : (
+                                    /* 拆解卡片：乾淨三要素（語塊角色 / 英文 .font-en / 精準中文譯義） */
+                                    <>
+                                      <div className="flex items-center justify-between w-full font-bold text-[10px] tracking-wider gap-1">
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded-md border whitespace-nowrap transition-colors ${
+                                            isAct ? part.theme.activeBadge : part.theme.idleBadge
+                                          }`}
+                                        >
+                                          {part.stepLabel}
                                         </span>
-                                      )}
-                                      <Volume2 className={`w-4 h-4 shrink-0 ${part.theme.textAccent}`} />
-                                    </div>
-                                  </>
-                                ) : (
-                                  /* 拆解卡片模式：完整四層資訊 + 音律跳動指示 */
-                                  <>
-                                    <div className="flex items-center justify-between w-full font-bold text-[10px] tracking-wider gap-1">
-                                      <span
-                                        className={`px-2 py-0.5 rounded-md border whitespace-nowrap transition-colors ${
-                                          isAct ? part.theme.activeBadge : part.theme.idleBadge
-                                        }`}
-                                      >
-                                        {part.stepLabel}
-                                      </span>
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        {isAct && (
-                                          <span className="flex items-end gap-0.5 h-3 mr-0.5" aria-hidden="true">
-                                            {[0, 1, 2].map((bar) => (
-                                              <motion.span
-                                                key={bar}
-                                                animate={{ scaleY: [0.35, 1, 0.45] }}
-                                                transition={{
-                                                  repeat: Infinity,
-                                                  duration: 0.6,
-                                                  delay: bar * 0.14,
-                                                  ease: 'easeInOut',
-                                                }}
-                                                className={`w-[2.5px] h-full rounded-full origin-bottom ${part.theme.barBg}`}
-                                              />
-                                            ))}
-                                          </span>
-                                        )}
                                         <Volume2
-                                          className={`w-3.5 h-3.5 shrink-0 transition-transform ${
-                                            isAct ? `${part.theme.textAccent} scale-110` : `${part.theme.textAccent} opacity-80`
+                                          className={`w-3.5 h-3.5 shrink-0 ${
+                                            isAct ? 'text-amber-300' : 'text-slate-500'
                                           }`}
                                         />
                                       </div>
-                                    </div>
 
-                                    <div className="py-2 space-y-0.5 w-full min-w-0 my-auto">
-                                      <div
-                                        className={`text-center font-black font-mono text-lg sm:text-xl break-words tracking-tight leading-snug transition-colors ${
-                                          isAct ? 'text-white' : 'text-slate-100'
-                                        }`}
-                                      >
-                                        {part.details.english}
-                                      </div>
-                                      <div className={`text-center font-bold text-xs sm:text-sm break-words ${part.theme.textAccent}`}>
-                                        {part.details.chinese}
-                                      </div>
-                                    </div>
-
-                                    <div className={`w-full space-y-0.5 pt-2 border-t text-[11px] min-w-0 ${part.theme.divider}`}>
-                                      {part.details.kk && (
-                                        <div className="text-cyan-300 font-mono font-bold flex flex-wrap items-center justify-center gap-x-1 break-words">
-                                          <span>KK：{part.details.kk}</span>
+                                      <div className="py-1 space-y-0.5 w-full min-w-0 my-auto">
+                                        <div className="font-en focus-en study-en-word font-extrabold break-words">
+                                          {part.details.english}
                                         </div>
-                                      )}
-                                      <div className="text-yellow-300 font-mono font-bold flex flex-wrap items-center justify-center gap-x-1">
-                                        {renderBracketedPhonetic('注音：', part.details.zhuyin)}
+                                        <div className="study-zh focus-zh font-semibold break-words leading-relaxed">
+                                          {part.details.chinese}
+                                        </div>
                                       </div>
-                                      <div className="text-emerald-300 font-mono font-bold flex flex-wrap items-center justify-center gap-x-1">
-                                        {renderBracketedPhonetic('諧音：', part.details.homophone)}
-                                      </div>
-                                    </div>
-                                  </>
-                                )}
-                              </motion.button>
+                                    </>
+                                  )}
+                                </button>
+                              </TiltCard>
                             );
                           })}
                         </div>
 
-                        {/* 點擊零件後的即時語法角色回饋條（帶慢讀重播與解除聚焦） */}
-                        <AnimatePresence mode="wait">
-                          {activePartObj && (
-                            <motion.div
-                              key={`insight-${activePartObj.role}`}
-                              initial={{ opacity: 0, y: 6, scale: 0.98 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                              className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${activePartObj.theme.insightBox}`}
-                            >
-                              <div className="min-w-0 leading-snug">
-                                <span className="font-mono font-black mr-1.5">
-                                  [{activePartObj.code} · {activePartObj.shortRole}]
-                                </span>
-                                <span className="font-mono font-bold text-white mr-1.5">
-                                  {activePartObj.details.english}
-                                </span>
-                                <span className="font-sans opacity-90">{activePartObj.hint}</span>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
+                        {/* 點擊零件後的即時語法角色回饋條 */}
+                        {activePartObj && (
+                          <motion.div
+                            key={`insight-${activePartObj.role}`}
+                            initial={{ opacity: 0, y: 4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.14 }}
+                            className="px-3 py-2 rounded-xl border border-slate-700/90 bg-slate-900/95 text-slate-200 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="min-w-0 leading-snug">
+                              <span className="font-mono font-black text-amber-300 mr-1.5">
+                                [{activePartObj.code} · {activePartObj.shortRole}]
+                              </span>
+                              <span className="font-mono font-bold text-white mr-1.5">
+                                {activePartObj.details.english}
+                              </span>
+                              <span className="font-sans text-slate-300">{activePartObj.hint}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSnap();
+                                  speakEnglish(activePartObj.details.english, 0.72);
+                                }}
+                                className="px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono font-bold text-amber-300 cursor-pointer whitespace-nowrap"
+                                title="0.72x 慢速重聽此語塊"
+                              >
+                                0.7x 慢讀
+                              </button>
+                              {lockedSvo && (
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    playClickSound();
-                                    speakEnglish(activePartObj.details.english, 0.72);
+                                    playSnap();
+                                    setLockedSvo(null);
+                                    setHighlightSvo(null);
                                   }}
-                                  className="px-2 py-1 rounded-lg bg-slate-950/80 hover:bg-slate-900 border border-white/15 text-[10px] font-mono font-bold text-white cursor-pointer whitespace-nowrap"
-                                  title="0.72x 慢速重聽此零件"
+                                  className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                                  aria-label="解除語塊鎖定"
+                                  title="解除語塊鎖定"
                                 >
-                                  0.7x 慢讀
+                                  <X className="w-3.5 h-3.5" />
                                 </button>
-                                {lockedSvo && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      playClickSound();
-                                      setLockedSvo(null);
-                                      setHighlightSvo(null);
-                                    }}
-                                    className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-slate-950/60 cursor-pointer"
-                                    aria-label="解除零件鎖定"
-                                    title="解除零件鎖定"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
+                              )}
+                            </div>
+                          </motion.div>
+                        )}
 
-                      {/* Collapsible Memory Trick Accordion (Balanced inside Right Column SVO tab) */}
-                      {lesson.memory_trick && (
+                      {/* Collapsible Memory Trick Accordion (Per-sentence memoryTrick) */}
+                      {activeMemoryTrick && (
                         <div className="w-full bg-slate-900/80 border border-amber-500/35 rounded-xl px-3 py-2.5 shadow-sm">
                           <div className="flex items-center justify-between gap-2">
                             <button
                               type="button"
                               aria-expanded={showMemoryTrick}
                               onClick={() => {
-                                playClickSound();
+                                playSnap();
                                 setShowMemoryTrick((prev) => !prev);
                               }}
                               className="flex-1 flex items-center justify-between gap-2 cursor-pointer text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
@@ -2379,8 +2436,8 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  playClickSound();
-                                  speakChinese(lesson.memory_trick.replace(/➔/g, '，'), 1.0);
+                                  playSnap();
+                                  speakChinese(activeMemoryTrick.replace(/[➔→]/g, '，'), 1.0);
                                 }}
                                 className="px-2 py-0.5 rounded bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                                 title="語音朗讀記憶口訣"
@@ -2393,22 +2450,22 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
                           {showMemoryTrick && (
                             <div className="pt-2 mt-1.5 border-t border-slate-800/80">
-                              {lesson.memory_trick.includes('➔') ? (
+                              {/[➔→]/.test(activeMemoryTrick) ? (
                                 <div className="flex flex-wrap items-center gap-1 text-[11px]">
-                                  {lesson.memory_trick.replace(/簽簿/g, '錢伯/簽簿').split('➔').map((step, sIdx, arr) => (
+                                  {activeMemoryTrick.replace(/簽簿/g, '錢伯/簽簿').split(/[➔→]/).map((step, sIdx, arr) => (
                                     <React.Fragment key={sIdx}>
                                       <div className="px-1.5 py-0.5 rounded-md bg-slate-950/80 border border-amber-500/20 text-slate-200 font-sans leading-tight">
                                         {step.trim()}
                                       </div>
                                       {sIdx < arr.length - 1 && (
-                                        <span className="text-amber-400 font-black text-[10px]">➔</span>
+                                        <span className="text-amber-400 font-black text-[10px]">→</span>
                                       )}
                                     </React.Fragment>
                                   ))}
                                 </div>
                               ) : (
                                 <p className="text-slate-200 font-sans leading-relaxed break-words text-[11px]">
-                                  {lesson.memory_trick.replace(/簽簿/g, '錢伯/簽簿')}
+                                  {activeMemoryTrick.replace(/簽簿/g, '錢伯/簽簿')}
                                 </p>
                               )}
                             </div>
@@ -2419,34 +2476,34 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     );
                   })()}
 
-                  {/* Tab 2: SVO Sentence Builder Reassembly Challenge */}
+                  {/* Tab 2: SVO Sentence Builder Reassembly Challenge (Magnetic Fly-In + Gold Starburst) */}
                   {activeDetailTab === 'builder' && (
                     <motion.div
                       key={`builder-tab-${activeSentenceIndex}`}
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.15 }}
-                      className="gap-2.5 flex-1 flex flex-col justify-between min-h-0"
+                      transition={{ duration: 0.14 }}
+                      className="relative gap-2.5 flex-1 flex flex-col justify-between min-h-0"
                     >
+                      <GoldStarburst triggerKey={builderBurstKey} />
                       <div className="bg-slate-900/75 rounded-xl p-2.5 sm:p-3 border border-slate-800/90 space-y-2">
                         <div className="flex items-center justify-between gap-1.5 text-[11px] flex-wrap">
-                          <div className="flex items-center gap-1.5 text-cyan-300 font-black">
+                          <div className="flex items-center gap-1.5 text-amber-300 font-black">
                             <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                            <span>依序點擊積木組裝</span>
+                            <span>拖曳或點擊積木磁吸組裝</span>
                           </div>
                           <div className="flex items-center gap-1.5 ml-auto">
                             {builderSelectedOrder.length < targetSvoTiles.length && (
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(e) => {
                                   const nextExpected = targetSvoTiles[builderSelectedOrder.length];
                                   if (nextExpected) {
-                                    handleTileClick(nextExpected.id);
+                                    handleTileClick(nextExpected.id, e.currentTarget);
                                   }
                                 }}
-                                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold cursor-pointer whitespace-nowrap"
-                                title="零基礎輔助：自動幫您填入下一塊正確語序積木"
+                                className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[10px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+                                title="自動填入下一塊積木"
                               >
                                 提示
                               </button>
@@ -2454,234 +2511,334 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                             <button
                               type="button"
                               onClick={handleResetBuilder}
-                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer whitespace-nowrap shrink-0"
                             >
                               重置
                             </button>
                           </div>
                         </div>
 
+                        {/* Smooth Progress Bar */}
+                        <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                          <div
+                            className="h-full bg-amber-400 rounded-full transition-all duration-200 ease-out"
+                            style={{
+                              width: `${targetSvoTiles.length > 0 ? Math.round((builderSelectedOrder.length / targetSvoTiles.length) * 100) : 0}%`,
+                            }}
+                          />
+                        </div>
+
                         {/* Target Chinese Hint + Listen Button */}
-                        <div className="flex items-center justify-between gap-2 text-xs text-amber-300 font-bold bg-amber-950/30 p-2 rounded-lg border border-amber-500/30">
-                          <span>目標：{currentSentence.chinese}</span>
+                        <div className="flex items-center justify-between gap-2 text-xs text-amber-300 font-bold bg-slate-950/70 p-2 rounded-lg border border-slate-800">
+                          <span className="min-w-0 break-words">目標：{currentSentence.chinese}</span>
                           <button
                             type="button"
                             onClick={() => speakEnglish(currentSentence.english, 0.78)}
-                            className="px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 border border-amber-400/40 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                            className="px-2 py-0.5 rounded bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border border-amber-400/35 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                           >
                             <Volume2 className="w-3 h-3" />
                             <span>聽提示</span>
                           </button>
                         </div>
 
-                        {/* Guided Blueprint Grid */}
+                        {/* Guided Blueprint Grid with Drag-Over Magnetic Preview + Spring Snap-In */}
                         <div className={`grid gap-1.5 ${targetSvoTiles.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
                           {targetSvoTiles.map((slotTile, idx) => {
                             const selectedTileId = builderSelectedOrder[idx];
                             const filledTile = selectedTileId ? targetSvoTiles.find((t) => t.id === selectedTileId) : null;
                             const isNextSlot = idx === builderSelectedOrder.length;
+                            const isJustSnapped = filledTile && lastSnappedSlotId === filledTile.id;
+                            const isDragHover = !filledTile && dragOverSlotIdx === idx;
                             return (
-                              <div
+                              <motion.div
                                 key={slotTile.id}
-                                className={`p-2 rounded-lg border text-xs font-mono flex flex-col justify-between min-h-[60px] transition-all ${
+                                layout
+                                transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+                                onDragOver={(e) => {
+                                  if (filledTile) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dragOverSlotIdx !== idx) setDragOverSlotIdx(idx);
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverSlotIdx === idx) setDragOverSlotIdx(null);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  const droppedId = e.dataTransfer.getData('text/plain') || draggedTileId || '';
+                                  handleBuilderSlotDrop(idx, droppedId, e.currentTarget as HTMLElement);
+                                }}
+                                className={`p-2 rounded-lg border text-xs font-mono flex flex-col justify-between min-h-[60px] transition-all duration-150 ${
                                   filledTile
-                                    ? `${filledTile.color} shadow-sm`
+                                    ? `${filledTile.color} border-emerald-500/40 ${isJustSnapped ? 'magnetic-snap-in' : ''}`
+                                    : isDragHover
+                                    ? 'border-amber-400 scale-[1.03] bg-amber-400/10 text-amber-200 shadow-md shadow-amber-400/20'
                                     : isNextSlot
-                                    ? 'bg-amber-500/10 border-dashed border-amber-400/80 text-amber-300'
+                                    ? 'bg-amber-500/10 border-dashed border-amber-400/75 text-amber-300'
                                     : 'bg-slate-950/60 border-dashed border-slate-800 text-slate-500'
                                 }`}
                               >
-                                <span className="text-[10px] font-black opacity-85 whitespace-nowrap">
+                                <span className="text-[10px] font-bold opacity-85 whitespace-nowrap">
                                   {idx + 1}. {slotTile.label}
                                 </span>
                                 {filledTile ? (
-                                  <>
-                                    <span className="font-black text-white break-words leading-snug">{filledTile.text}</span>
+                                  <div className="flex flex-col">
+                                    <span className="font-en font-black text-white break-words leading-snug">{filledTile.text}</span>
                                     <span className="text-[10px] text-amber-300 font-sans break-words">{filledTile.chinese}</span>
-                                  </>
+                                  </div>
                                 ) : (
                                   <span className="text-[10px] font-sans opacity-75">
-                                    {isNextSlot ? '請點選此角色' : slotTile.role}
+                                    {isDragHover ? '放開磁吸扣入' : isNextSlot ? '拖入或點選' : slotTile.role}
                                   </span>
                                 )}
-                              </div>
+                              </motion.div>
                             );
                           })}
                         </div>
 
                         {/* Success or Progress Notification */}
                         {builderSelectedOrder.length === targetSvoTiles.length ? (
-                          <div className="p-2 rounded-xl bg-emerald-950/80 border border-emerald-500 text-emerald-300 text-xs font-black flex items-center justify-between gap-2 flex-wrap animate-fade-in">
+                          <div className="p-2 rounded-xl bg-emerald-950/70 border border-emerald-500/70 text-emerald-300 text-xs font-black flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-1.5">
                               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                              <span>SVO 語序拼裝成功！</span>
+                              <span>組裝成功！</span>
                             </div>
                             <div className="flex items-center gap-1.5 ml-auto">
-                              <button
+                              <RippleButton
                                 type="button"
                                 onClick={() => handleListenSpeech(0.7)}
-                                className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-200 border border-amber-400/40 text-[11px] font-mono font-black cursor-pointer hover:bg-amber-500/30 whitespace-nowrap tabular-nums"
-                                title="以 0.7x 慢速複習整句"
+                                className="px-2 py-1 rounded-lg bg-slate-900 text-amber-200 border border-slate-700 text-[11px] font-mono font-bold cursor-pointer hover:bg-slate-800 whitespace-nowrap shrink-0 tabular-nums"
+                                title="0.7x 慢讀"
                               >
                                 0.7x
-                              </button>
-                              <button
+                              </RippleButton>
+                              <RippleButton
                                 type="button"
                                 onClick={() => handleListenSpeech()}
-                                className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-400/50 text-[11px] font-black flex items-center gap-1 cursor-pointer hover:bg-emerald-500/30 whitespace-nowrap"
+                                className="px-2 py-1 rounded-lg bg-slate-900 text-emerald-200 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:bg-slate-800 whitespace-nowrap shrink-0"
                               >
                                 <Volume2 className="w-3 h-3" />
                                 <span>朗讀</span>
-                              </button>
-                              <button
+                              </RippleButton>
+                              <RippleButton
                                 type="button"
                                 onClick={() => {
-                                  playClickSound();
+                                  playSnap();
                                   setActiveDetailTab('quiz');
                                 }}
-                                className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1 cursor-pointer hover:bg-amber-300 whitespace-nowrap shadow-xs"
+                                rippleColor="rgba(15, 23, 42, 0.28)"
+                                className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1 cursor-pointer hover:bg-amber-300 whitespace-nowrap shrink-0"
                               >
-                                <span>下一步：測驗 →</span>
-                              </button>
+                                <span>測驗 →</span>
+                              </RippleButton>
                             </div>
                           </div>
                         ) : (
-                          <div className="text-[10px] text-slate-400 font-mono text-center">
-                            組裝進度：{builderSelectedOrder.length} / {targetSvoTiles.length} 積木
+                          <div className="text-[10px] text-slate-400 font-mono text-center tabular-nums">
+                            進度：{builderSelectedOrder.length} / {targetSvoTiles.length}
                           </div>
                         )}
                       </div>
 
-                      {/* Available Shuffled Tiles */}
+                      {/* Available Shuffled Tiles (Dual-mode Drag & Click + 240ms @keyframes shake) */}
                       <div className="grid grid-cols-2 gap-2.5 items-stretch flex-1">
                         {shuffledAvailableTiles.map((tile, tIdx) => {
                           const isSelected = builderSelectedOrder.includes(tile.id);
                           const isError = builderErrorTile === tile.id;
+                          const isExpectedHint = builderExpectedHintId === tile.id;
+                          const isDragging = draggedTileId === tile.id;
                           const spanFullLast = shuffledAvailableTiles.length === 3 && tIdx === 2;
                           return (
-                            <motion.button
+                            <button
                               key={tile.id}
                               type="button"
-                              whileTap={{ scale: isSelected ? 1 : 0.98 }}
                               disabled={isSelected}
-                              onClick={() => handleTileClick(tile.id)}
-                              className={`p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                              draggable={!isSelected}
+                              onDragStart={(e) => {
+                                if (isSelected) return;
+                                e.dataTransfer.setData('text/plain', tile.id);
+                                e.dataTransfer.effectAllowed = 'move';
+                                setDraggedTileId(tile.id);
+                                playSnap();
+                              }}
+                              onDragEnd={() => {
+                                setDraggedTileId(null);
+                                setDragOverSlotIdx(null);
+                              }}
+                              onClick={(e) => handleTileClick(tile.id, e.currentTarget)}
+                              className={`p-3 rounded-xl border text-left transition-all duration-150 flex flex-col justify-between h-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                                 spanFullLast ? 'col-span-2' : ''
                               } ${
                                 isSelected
                                   ? 'opacity-30 grayscale cursor-not-allowed bg-slate-950 border-slate-800'
+                                  : isDragging
+                                  ? `${tile.color} scale-[1.06] shadow-2xl shadow-amber-500/25 border-amber-400 ring-2 ring-amber-400/70 cursor-grabbing z-20`
                                   : isError
-                                  ? 'bg-rose-900/90 border-rose-400 shadow-lg'
-                                  : `${tile.color} hover:brightness-110 shadow-md`
+                                  ? 'bg-rose-950/90 border-rose-400 ring-1 ring-rose-400 animate-shake cursor-pointer'
+                                  : isExpectedHint
+                                  ? 'bg-amber-400/15 border-amber-400 ring-2 ring-amber-400/70 cursor-grab'
+                                  : `${tile.color} hover:bg-slate-800/90 hover:border-slate-700 cursor-grab active:cursor-grabbing`
                               }`}
                             >
-                              <div className="flex items-center justify-between text-[10px] font-black tracking-wider mb-0.5 opacity-90">
-                                <span className="whitespace-nowrap">{tile.label}</span>
-                                <Volume2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                              <div className="flex items-center justify-between text-[10px] font-bold tracking-wider mb-0.5 focus-aux">
+                                <span className="whitespace-nowrap">
+                                  {tile.label}
+                                  {isExpectedHint ? ' · 點這裡或拖入' : ''}
+                                </span>
+                                <Volume2 className="w-3.5 h-3.5 shrink-0" />
                               </div>
-                              <div className="font-black text-base sm:text-lg font-mono break-words my-auto py-1 text-white">
+                              <div className="font-en focus-en study-en-word font-extrabold break-words my-auto py-0.5">
                                 {tile.text}
                               </div>
-                              <div className="text-xs font-bold text-amber-300 break-words">
+                              <div className="study-zh focus-zh font-semibold break-words">
                                 {tile.chinese}
                               </div>
-                              <div className="text-[10px] font-mono text-emerald-300/90 mt-1 bg-black/35 px-1.5 py-1 rounded border border-white/10 space-y-0.5">
-                                <div className="flex flex-wrap items-center gap-x-1">
-                                  {renderBracketedPhonetic('注音：', tile.zhuyin)}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-x-1">
-                                  {renderBracketedPhonetic('諧音：', tile.homophone)}
-                                </div>
-                              </div>
-                            </motion.button>
+                            </button>
                           );
                         })}
                       </div>
                     </motion.div>
                   )}
 
-                  {/* Tab 3: Quiz (2 Practice Questions per Level) */}
-                  {activeDetailTab === 'quiz' && (
+                  {/* Tab 3: Quiz (with Gold Starburst + 180ms wrong-answer shake) */}
+                  {activeDetailTab === 'quiz' && (() => {
+                    const correctCount = practiceQuestions.reduce((acc, q, idx) => {
+                      return acc + (selectedAnswers[idx] === q.correctIndex ? 1 : 0);
+                    }, 0);
+                    const quizPct = practiceQuestions.length > 0 ? Math.round((correctCount / practiceQuestions.length) * 100) : 0;
+                    return (
                     <motion.div
                       key="quiz-tab"
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      transition={{ duration: 0.15 }}
-                      className="space-y-2.5 flex-1 flex flex-col min-h-0"
+                      transition={{ duration: 0.14 }}
+                      className="relative space-y-2.5 flex-1 flex flex-col min-h-0"
                     >
-                      {/* 3-Day Auto-Update Notice Banner */}
-                      <div className="bg-gradient-to-r from-amber-950/50 via-slate-900 to-amber-950/40 border border-amber-500/40 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shadow-sm">
-                        <div className="flex items-center gap-2 flex-wrap min-w-0">
-                          <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span className="font-black text-amber-300 text-xs sm:text-sm tabular-nums">
-                            第 {cycleNumber} 輪題庫
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-amber-400/15 text-amber-300 font-mono text-[10px] font-bold border border-amber-500/35 tabular-nums whitespace-nowrap">
-                            {daysLeft}天 {hoursLeft}時 更新
-                          </span>
-                        </div>
+                      <GoldStarburst triggerKey={quizBurstKey} />
+
+                      {/* Mode Switcher: 隨堂測驗 | ⚡ 閃電連線 */}
+                      <div className="flex items-center gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-slate-800">
                         <button
                           type="button"
-                          onClick={handleResetCurrentQuiz}
-                          title="立即手動更新或重新測試題目"
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-amber-300 text-[11px] font-bold cursor-pointer flex items-center gap-1.5 border border-slate-700 hover:border-amber-500/50 transition-all self-start sm:self-auto shrink-0 active:scale-95 whitespace-nowrap"
+                          onClick={() => {
+                            playSnap();
+                            setQuizSubMode('quiz');
+                          }}
+                          className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                            quizSubMode === 'quiz'
+                              ? 'bg-amber-400 text-slate-950 shadow-sm'
+                              : 'text-slate-400 hover:text-slate-100'
+                          }`}
                         >
-                          <RefreshCw className="w-3 h-3 text-amber-400" />
-                          <span>換題</span>
+                          隨堂測驗
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            setQuizSubMode('laser');
+                          }}
+                          className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+                            quizSubMode === 'laser'
+                              ? 'bg-amber-400 text-slate-950 shadow-sm'
+                              : 'text-amber-300/90 hover:text-amber-200 hover:bg-amber-400/10 border border-amber-400/25'
+                          }`}
+                        >
+                          <span>⚡ 閃電連線（Laser Match）</span>
+                        </button>
+                      </div>
+
+                      {quizSubMode === 'laser' ? (
+                        <LaserMatchGame
+                          currentLesson={lesson}
+                          allLessons={allLessons}
+                          speechSpeed={currentSpeed}
+                          onAllMatched={() => markLessonCompleted()}
+                        />
+                      ) : (
+                        <>
+                      {/* 3-Day Auto-Update Notice Banner + Smooth Progress Bar */}
+                      <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 space-y-1.5 text-xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap min-w-0">
+                            <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            <span className="font-black text-amber-300 text-xs sm:text-sm tabular-nums">
+                              第 {cycleNumber} 輪題庫
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 font-mono text-[10px] font-bold border border-slate-700 tabular-nums whitespace-nowrap">
+                              答對 {correctCount}/{practiceQuestions.length}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleResetCurrentQuiz}
+                            title="立即更新或重測題目"
+                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-amber-300 text-[11px] font-bold cursor-pointer flex items-center gap-1.5 border border-slate-700 transition-colors self-start sm:self-auto shrink-0 whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3 h-3 text-amber-400" />
+                            <span>換題</span>
+                          </button>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                          <div
+                            className="h-full bg-amber-400 rounded-full transition-all duration-200 ease-out"
+                            style={{ width: `${quizPct}%` }}
+                          />
+                        </div>
                       </div>
 
                       <div className="flex items-center justify-between border-b border-slate-800/80 pb-1.5 flex-wrap gap-1.5">
                         <div className="flex items-center gap-1.5">
-                          <HelpCircle className="w-4 h-4 text-yellow-400" />
-                          <h4 className="font-black text-sm text-yellow-300">
+                          <HelpCircle className="w-4 h-4 text-amber-400" />
+                          <h4 className="font-black text-sm text-amber-300">
                             隨堂測驗
                           </h4>
                         </div>
-                        {Object.keys(selectedAnswers).length === 2 && (
+                        {Object.keys(selectedAnswers).length === practiceQuestions.length && (
                           <div className="flex items-center gap-1.5">
                             <span className="px-2 py-0.5 rounded-lg bg-emerald-950 text-emerald-300 border border-emerald-700 text-xs font-black flex items-center gap-1 whitespace-nowrap">
                               <Award className="w-3.5 h-3.5 text-emerald-400" />
-                              <span>本輪已完成</span>
+                              <span>已完成</span>
                             </span>
                             {onNextLesson && (
-                              <button
+                              <RippleButton
                                 type="button"
                                 onClick={() => {
-                                  playClickSound();
+                                  playSnap();
                                   onNextLesson();
                                   setActiveDetailTab('svo');
                                 }}
-                                className="px-2.5 py-0.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer shadow-xs whitespace-nowrap"
+                                rippleColor="rgba(15, 23, 42, 0.28)"
+                                className="px-2.5 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
                               >
-                                <span>前往下一關 →</span>
-                              </button>
+                                <span>下一關 →</span>
+                              </RippleButton>
                             )}
                           </div>
                         )}
                       </div>
 
-                      <div className="space-y-2 max-h-[500px] sm:max-h-[540px] overflow-y-auto pr-0.5 flex-1">
+                      <div className={`space-y-2 pr-0.5 flex-1 ${viewportFitMode ? '' : 'max-h-[520px] overflow-y-auto scrollbar-thin'}`}>
                         {practiceQuestions.map((q, qIdx) => {
                           const userSel = selectedAnswers[qIdx];
                           const hasAnswered = userSel !== undefined;
                           const isCorrect = userSel === q.correctIndex;
 
                           return (
-                            <div key={q.id || qIdx} className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2 shadow-sm">
+                            <div key={q.id || qIdx} className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
                               <div className="text-xs sm:text-sm font-black text-slate-100 leading-snug">
                                 {q.question}
                               </div>
 
                               <div className="grid grid-cols-1 gap-1.5">
                                 {q.options.map((opt, optIdx) => {
+                                  const isShaking = wrongQuizShakeKey === `${qIdx}-${optIdx}`;
                                   let btnStyle = 'bg-slate-950 hover:bg-slate-800/90 border-slate-800 text-slate-200 hover:border-slate-700';
                                   if (hasAnswered) {
                                     if (optIdx === q.correctIndex) {
-                                      btnStyle = 'bg-emerald-950/90 border-emerald-500 text-emerald-100 font-bold ring-1 ring-emerald-400/80 shadow-md shadow-emerald-950/40';
+                                      btnStyle = 'bg-emerald-950/90 border-emerald-400 text-emerald-100 font-bold ring-2 ring-emerald-400/70';
                                     } else if (optIdx === userSel && !isCorrect) {
-                                      btnStyle = 'bg-rose-950/90 border-rose-500 text-rose-100 font-bold ring-1 ring-rose-400/80 shadow-md shadow-rose-950/40';
+                                      btnStyle = `bg-rose-950/90 border-rose-500 text-rose-100 font-bold ring-1 ring-rose-400/80 ${isShaking ? 'animate-shake' : ''}`;
                                     } else {
                                       btnStyle = 'bg-slate-950/50 border-slate-900 text-slate-500 opacity-60';
                                     }
@@ -2713,13 +2870,13 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                       role="button"
                                       tabIndex={hasAnswered ? -1 : 0}
                                       aria-disabled={hasAnswered}
-                                      onClick={() => {
-                                        if (!hasAnswered) handleSelectAnswer(qIdx, optIdx);
+                                      onClick={(e) => {
+                                        if (!hasAnswered) handleSelectAnswer(qIdx, optIdx, e.currentTarget);
                                       }}
                                       onKeyDown={(e) => {
                                         if (!hasAnswered && (e.key === 'Enter' || e.key === ' ')) {
                                           e.preventDefault();
-                                          handleSelectAnswer(qIdx, optIdx);
+                                          handleSelectAnswer(qIdx, optIdx, e.currentTarget);
                                         }
                                       }}
                                       className={`px-2.5 py-2 rounded-xl border text-xs sm:text-[13px] text-left transition-all flex items-center justify-between gap-2 min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${hasAnswered ? 'cursor-default' : 'cursor-pointer'} ${btnStyle}`}
@@ -2732,19 +2889,15 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                           <div className="font-semibold text-slate-100 break-words leading-snug whitespace-normal">
                                             {opt}
                                           </div>
-                                          {hasEnglishWords && (
-                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono">
+                                          {hasEnglishWords && annotationLevel === 'full' && (
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono text-slate-400">
                                               {optWordMeanings && (
-                                                <span className="text-cyan-300 font-bold">
+                                                <span className="text-amber-300/90 font-semibold">
                                                   詞義：{optWordMeanings}
                                                 </span>
                                               )}
-                                              <span className="text-emerald-300/90">
-                                                注音：{optZhuyin}
-                                              </span>
-                                              <span className="text-amber-300/90">
-                                                諧音：{optHomophone}
-                                              </span>
+                                              <span>注音：{optZhuyin}</span>
+                                              <span>諧音：{optHomophone}</span>
                                             </div>
                                           )}
                                         </div>
@@ -2777,13 +2930,13 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                               </div>
 
                               {hasAnswered && (
-                                <div className={`p-2 rounded-xl text-xs font-medium leading-relaxed animate-fade-in ${
+                                <div className={`p-2 rounded-xl text-xs font-medium leading-relaxed ${
                                   isCorrect
                                     ? 'bg-emerald-950/70 border border-emerald-800/80 text-emerald-300'
                                     : 'bg-rose-950/70 border border-rose-800/80 text-rose-300'
                                 }`}>
                                   <div className="font-black flex items-center gap-1 mb-0.5">
-                                    {isCorrect ? '答對了！' : '解析：'}
+                                    {isCorrect ? '答對了！' : '正確解析：'}
                                   </div>
                                   <div>{q.explanation}</div>
                                 </div>
@@ -2792,8 +2945,11 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           );
                         })}
                       </div>
+                        </>
+                      )}
                     </motion.div>
-                  )}
+                    );
+                  })()}
 
                   {/* Tab 4: 回音法跟讀 × 實戰句型替換 (Echo Method + Pattern Substitution) */}
                   {activeDetailTab === 'fusion' && (() => {
@@ -2829,9 +2985,9 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     const runEchoMethodDrill = async () => {
                       const mySession = ++drillSessionRef.current;
                       const isCancelled = () => drillSessionRef.current !== mySession;
-                      cancelSpeech();
+                      stopAllSpeech();
                       unlockAudioContext();
-                      playClickSound();
+                      playSnap();
                       setIsPlaying(true);
                       try {
                         setEchoStage('listen');
@@ -2860,128 +3016,175 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     return (
                       <motion.div
                         key={`fusion-tab-${activeSentenceIndex}`}
-                        initial={{ opacity: 0, y: 6 }}
+                        initial={{ opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.16 }}
+                        transition={{ duration: 0.14 }}
                         className="flex flex-col gap-2.5 flex-1 min-h-0"
                       >
-                        {/* 1. 回音法一鍵跟讀卡 (Echo Method) */}
-                        <div className="p-3 rounded-xl bg-slate-900/90 border border-cyan-500/35 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-xs font-black text-cyan-300 flex items-center gap-1.5">
-                                <Headphones className="w-3.5 h-3.5 shrink-0" />
-                                <span>回音法 3 步特訓（聽 ➔ 腦中回音 ➔ 模仿說）</span>
-                              </div>
-                              <p className="text-[11px] text-slate-400 mt-0.5">
-                                先聽原音，停 1 秒在腦中重播剛剛的聲音，再直接模仿語調開口。
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (echoStage !== 'idle') {
-                                  ++drillSessionRef.current;
-                                  cancelSpeech();
-                                  setEchoStage('idle');
-                                  setIsPlaying(false);
-                                } else {
-                                  void runEchoMethodDrill();
-                                }
-                              }}
-                              className={`min-h-[34px] px-3 rounded-lg text-xs font-black shrink-0 cursor-pointer transition-all active:scale-95 ${
-                                echoStage !== 'idle'
-                                  ? 'bg-rose-500 text-white'
-                                  : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-sm'
-                              }`}
-                            >
-                              {echoStage === 'idle' ? '開始回音' : '停止'}
-                            </button>
-                          </div>
+                        {/* 4 大國際語言學學句法 + 回音替換 切換條 */}
+                        <div className="grid grid-cols-5 gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 shrink-0">
+                          {[
+                            { id: 'backchaining' as const, label: '倒推連讀' },
+                            { id: 'snowball' as const, label: '雪球擴句' },
+                            { id: 'cloze' as const, label: '克漏字' },
+                            { id: 'context' as const, label: '情境反射' },
+                            { id: 'echo' as const, label: '回音替換' },
+                          ].map((m) => {
+                            const isAct = fusionSubMode === m.id;
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => {
+                                  playSnap();
+                                  setFusionSubMode(m.id);
+                                }}
+                                className={`py-1.5 px-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap truncate ${
+                                  isAct
+                                    ? 'bg-amber-400 text-slate-950 shadow-sm'
+                                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                                }`}
+                              >
+                                {m.label}
+                              </button>
+                            );
+                          })}
+                        </div>
 
-                          <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-                            {[
-                              { id: 'listen', label: '1. 聽原音' },
-                              { id: 'echo', label: '2. 腦中回音 1s' },
-                              { id: 'speak', label: '3. 模仿開口' },
-                            ].map((st) => {
-                              const active = echoStage === st.id || (echoStage === 'confirm' && st.id === 'speak');
-                              return (
-                                <div
-                                  key={st.id}
-                                  className={`px-2 py-1.5 rounded-lg border text-center transition-colors ${
-                                    active
-                                      ? 'bg-cyan-400 text-slate-950 border-cyan-200 font-black'
-                                      : 'bg-slate-950/80 text-slate-400 border-slate-800'
+                        {fusionSubMode !== 'echo' ? (
+                          <SentenceMethodTrainer
+                            lesson={lesson}
+                            sentence={currentSentence.english}
+                            chinese={currentSentence.chinese}
+                            components={activeComponents}
+                            speechSpeed={currentSpeed}
+                            activeMethod={fusionSubMode}
+                            onPracticeSuccess={(label, targetEl) => {
+                              triggerFloatingFeedback({
+                                text: label,
+                                targetEl: targetEl ?? null,
+                                variant: 'gold',
+                              });
+                              markLessonCompleted();
+                            }}
+                          />
+                        ) : (
+                          <>
+                            {/* 1. 回音法一鍵跟讀卡 (Echo Method) */}
+                            <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                                    <span>回音法（聽 → 默唸 → 說）</span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-400 mt-0.5">
+                                    聽原音後默唸 1 秒，再模仿語調開口。
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (echoStage !== 'idle') {
+                                      ++drillSessionRef.current;
+                                      stopAllSpeech();
+                                      setEchoStage('idle');
+                                      setIsPlaying(false);
+                                    } else {
+                                      void runEchoMethodDrill();
+                                    }
+                                  }}
+                                  className={`min-h-[34px] px-3 rounded-lg text-xs font-black shrink-0 whitespace-nowrap cursor-pointer transition-colors ${
+                                    echoStage !== 'idle'
+                                      ? 'bg-rose-500 text-white'
+                                      : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
                                   }`}
                                 >
-                                  {st.label}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
+                                  {echoStage === 'idle' ? '開始回音' : '停止'}
+                                </button>
+                              </div>
 
-                        {/* 2. 一句多用 · 無塵室實戰句型替換 (Pattern Substitution) */}
-                        <div className="space-y-1.5 flex-1">
-                          <div className="text-[11px] font-mono font-bold text-slate-400 px-0.5">
-                            一句多用 · 現場實戰句型替換（點擊直接聽發音）
-                          </div>
-                          {patternList.map((pat, pIdx) => (
-                            <button
-                              key={pIdx}
-                              type="button"
-                              onClick={() => {
-                                playClickSound();
-                                speakEnglish(pat.english, currentSpeed);
-                              }}
-                              className={`w-full p-2.5 rounded-xl border text-left transition-all hover:brightness-110 active:scale-[0.99] cursor-pointer flex items-center justify-between gap-2 ${pat.accent}`}
-                            >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="text-[10px] font-mono font-black opacity-90">{pat.tag}</div>
-                                <div className="text-sm font-black text-slate-100 leading-snug break-words">
-                                  {pat.english}
-                                </div>
-                                <div className="text-[11px] text-slate-300/90 leading-snug">{pat.chinese}</div>
+                              <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
+                                {[
+                                  { id: 'listen', label: '1. 聽' },
+                                  { id: 'echo', label: '2. 默唸 1s' },
+                                  { id: 'speak', label: '3. 說' },
+                                ].map((st) => {
+                                  const active = echoStage === st.id || (echoStage === 'confirm' && st.id === 'speak');
+                                  return (
+                                    <div
+                                      key={st.id}
+                                      className={`px-2 py-1.5 rounded-lg border text-center transition-colors whitespace-nowrap ${
+                                        active
+                                          ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                                          : 'bg-slate-950/80 text-slate-400 border-slate-800'
+                                      }`}
+                                    >
+                                      {st.label}
+                                    </div>
+                                  );
+                                })}
                               </div>
-                              <div className="p-2 rounded-lg bg-slate-950/60 border border-white/10 text-slate-200 shrink-0">
-                                <Volume2 className="w-3.5 h-3.5" />
+                            </div>
+
+                            {/* 2. 實戰替換 (Pattern Substitution) */}
+                            <div className="space-y-1.5 flex-1">
+                              <div className="text-[11px] font-mono font-bold text-slate-400 px-0.5">
+                                實戰替換
                               </div>
-                            </button>
-                          ))}
-                        </div>
+                              {patternList.map((pat, pIdx) => (
+                                <button
+                                  key={pIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    playSnap();
+                                    speakEnglish(pat.english, currentSpeed);
+                                  }}
+                                  className="w-full p-2.5 rounded-xl border border-slate-800 bg-slate-900/80 hover:bg-slate-800/90 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="text-[10px] font-sans font-bold text-amber-300/90">{pat.tag}</div>
+                                    <div className="font-en focus-en study-en-word font-extrabold leading-snug break-words">
+                                      {pat.english}
+                                    </div>
+                                    <div className="study-zh focus-zh leading-relaxed">{pat.chinese}</div>
+                                  </div>
+                                  <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 shrink-0">
+                                    <Volume2 className="w-3.5 h-3.5" />
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* 3. SVO 樂高造句工廠（三欄自由點擊組句 + KK + 連音弧線 + TTS） */}
+                            <SvoLegoFactory speechSpeed={currentSpeed} />
+                          </>
+                        )}
                       </motion.div>
                     );
                   })()}
-                </AnimatePresence>
-              </div>
             </div>
 
-            {/* Twin Docked Action Footer (Mirrors Left Column Audio Action Bar height & alignment) */}
+            {/* Twin Docked Action Footer (Pinned bottom of Right Column) */}
             {activeDetailTab === 'svo' ? (
-              <div className="w-full mt-auto px-3 py-2.5 bg-slate-900/95 border-t border-slate-800/90 space-y-2">
-                {/* Row 1: Full-width clean single-line Linked Homophone Formula */}
-                <div className="w-full min-h-[34px] px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-slate-800/90 flex items-center gap-2 text-xs font-mono min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-black shrink-0 whitespace-nowrap leading-none">
-                    連讀口訣
-                  </span>
-                  <span className="text-emerald-200 font-bold truncate min-w-0 flex-1" title={[
-                    ...(hasExplicitSubject ? [subjectDetails.homophone] : []),
-                    actionDetails.homophone,
-                    bridgeDetails.homophone,
-                    objectDetails.homophone,
-                  ].filter(Boolean).join(' ➔ ')}>
-                    {[
-                      ...(hasExplicitSubject ? [subjectDetails.homophone] : []),
-                      actionDetails.homophone,
-                      bridgeDetails.homophone,
-                      objectDetails.homophone,
-                    ]
-                      .filter(Boolean)
-                      .join(' ➔ ')}
-                  </span>
-                </div>
+              <div className="w-full mt-auto px-3 py-2 bg-slate-900/95 border-t border-slate-800/90 space-y-1.5 shrink-0">
+                {/* Row 1: Full-width clean single-line Linked Homophone Formula (100% derived from unique right-side chunks) */}
+                {(() => {
+                  const linkedFormula = targetSvoTiles
+                    .map((tile) => tile.homophone)
+                    .filter(Boolean)
+                    .join(' → ');
+                  return (
+                    <div className="w-full min-h-[34px] px-2.5 py-1.5 rounded-lg bg-slate-950/85 border border-slate-800/90 flex items-center gap-2 text-xs font-mono min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-black shrink-0 whitespace-nowrap leading-none">
+                        連讀口訣
+                      </span>
+                      <span className="text-emerald-200 font-bold truncate min-w-0 flex-1" title={linkedFormula}>
+                        {linkedFormula}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Row 2: Balanced Action Controls matching Left Column min-h-[36px] */}
                 <div className="w-full flex items-center justify-between gap-2">
@@ -2991,8 +3194,8 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       isStartingSpeechRef.current = true;
                       try {
                         cancelActiveDrills();
-                        cancelSpeech();
-                        playClickSound();
+                        stopAllSpeech();
+                        playSnap();
                         const mySession = ++drillSessionRef.current;
                         setIsPlaying(true);
                         setLockedSvo(null);
@@ -3021,15 +3224,19 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                 if (drillSessionRef.current === mySession) setHighlightSvo('action');
                               }
                             },
-                            {
-                              text: bridgeDetails.english,
-                              lang: 'en-US',
-                              rate: 0.76,
-                              bufferAfterMs: 220,
-                              onStepStart: () => {
-                                if (drillSessionRef.current === mySession) setHighlightSvo('bridge');
-                              }
-                            },
+                            ...(hasExplicitBridge
+                              ? [
+                                  {
+                                    text: bridgeDetails.english,
+                                    lang: 'en-US' as const,
+                                    rate: 0.76,
+                                    bufferAfterMs: 220,
+                                    onStepStart: () => {
+                                      if (drillSessionRef.current === mySession) setHighlightSvo('bridge');
+                                    }
+                                  }
+                                ]
+                              : []),
                             {
                               text: objectDetails.english,
                               lang: 'en-US',
@@ -3065,7 +3272,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       }
                     }}
                     className="flex-1 min-h-[36px] px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-cyan-300 border border-cyan-500/45 text-xs font-mono font-bold cursor-pointer transition-all active:scale-95 whitespace-nowrap flex items-center justify-center gap-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                    title="自動依序高亮並朗讀：主角 ➔ 動作 ➔ 橋樑 ➔ 東西 ➔ 整句連讀"
+                    title="自動依序高亮並朗讀：主角 → 動作 → 橋樑 → 東西 → 整句連讀"
                   >
                     <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                     <span>依序帶讀</span>
@@ -3073,21 +3280,21 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      playClickSound();
+                      playSnap();
                       setActiveDetailTab('builder');
                     }}
-                    className="min-h-[36px] px-4 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition-all active:scale-[0.98] shrink-0 whitespace-nowrap flex items-center justify-center gap-1 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                    className="min-h-[34px] px-4 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition-all active:scale-[0.98] shrink-0 whitespace-nowrap flex items-center justify-center gap-1 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                   >
                     <span>進入盲測 →</span>
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="w-full mt-auto px-3 py-2.5 bg-slate-900/95 border-t border-slate-800/90 flex items-center justify-between gap-2">
+              <div className="w-full mt-auto px-3 py-2 bg-slate-900/95 border-t border-slate-800/90 flex items-center justify-between gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
-                    playClickSound();
+                    playSnap();
                     setActiveDetailTab(
                       activeDetailTab === 'builder'
                         ? 'svo'
@@ -3096,18 +3303,18 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         : 'quiz'
                     );
                   }}
-                  className="min-h-[36px] px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/85 text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap"
+                  className="min-h-[34px] px-3 rounded-lg bg-slate-950 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/85 text-xs font-mono font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
                 >
                   {activeDetailTab === 'builder'
-                    ? '← 回到拆解'
+                    ? '← 拆解'
                     : activeDetailTab === 'quiz'
-                    ? '← 回到盲測'
-                    : '← 回到測驗'}
+                    ? '← 盲測'
+                    : '← 測驗'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    playClickSound();
+                    playSnap();
                     if (activeDetailTab === 'builder') {
                       setActiveDetailTab('quiz');
                     } else if (activeDetailTab === 'quiz') {
@@ -3119,14 +3326,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       handleResetCurrentQuiz();
                     }
                   }}
-                  className="min-h-[36px] px-4 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition-all active:scale-[0.98] whitespace-nowrap shadow-sm"
+                  className="min-h-[34px] px-4 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-400 hover:brightness-110 text-slate-950 text-xs font-black cursor-pointer transition-all active:scale-[0.98] whitespace-nowrap shrink-0 shadow-sm"
                 >
                   {activeDetailTab === 'builder'
-                    ? '進入測驗 →'
+                    ? '測驗 →'
                     : activeDetailTab === 'quiz'
-                    ? '實戰變換 →'
+                    ? '變換 →'
                     : onNextLesson
-                    ? '前往下一關 →'
+                    ? '下一關 →'
                     : '重新測驗'}
                 </button>
               </div>
@@ -3139,18 +3346,18 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               <div className="flex items-start gap-2 min-w-0">
                 <StickyNote className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                 <div className="text-xs text-amber-200 leading-relaxed font-sans">
-                  <span className="font-black text-amber-400 mr-1">個人自訂筆記：</span>
+                  <span className="font-black text-amber-400 mr-1">個人筆記：</span>
                   {currentLessonNote}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  playClickSound();
+                  playSnap();
                   setTempNoteText(currentLessonNote);
                   setIsNoteModalOpen(true);
                 }}
-                className="text-[10px] text-amber-300 hover:text-white underline font-mono shrink-0 cursor-pointer"
+                className="text-[10px] text-amber-300 hover:text-white underline font-mono shrink-0 cursor-pointer whitespace-nowrap"
               >
                 修改
               </button>
@@ -3160,30 +3367,39 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
       </div>
 
-      {/* Interactive 23-Level Quick Jump Matrix Drawer */}
-      <AnimatePresence>
-        {isLevelPickerOpen && allLessons.length > 0 && (
+      {/* Interactive Level Quick Jump Modal rendered via Portal at z-50 (zero overflow clipping) */}
+      {isLevelPickerOpen && allLessons.length > 0 && typeof document !== 'undefined' && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="關卡快速跳轉總覽"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsLevelPickerOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-sm"
+        >
           <motion.div
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 6 }}
-            transition={{ duration: 0.15 }}
-            className="bg-slate-950/95 border border-cyan-500/40 rounded-xl p-2.5 sm:p-3 space-y-2 shadow-xl"
+            transition={{ duration: 0.14 }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl bg-[#0F172A] border border-slate-700/90 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-2xl max-h-[82dvh] flex flex-col"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-              <div className="flex items-center gap-2 text-xs font-mono font-black text-cyan-300">
-                <LayoutGrid className="w-3.5 h-3.5 text-amber-400" />
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2 shrink-0">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-mono font-black text-amber-300">
+                <LayoutGrid className="w-4 h-4 text-amber-400" />
                 <span>選關總覽 ({allLessons.length} 關)</span>
               </div>
               <button
                 type="button"
                 onClick={() => setIsLevelPickerOpen(false)}
-                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] font-bold cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 text-xs font-bold cursor-pointer transition-all"
               >
-                收起 ✕
+                收起 ×
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 max-h-48 overflow-y-auto pr-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-y-auto pr-1 flex-1">
               {allLessons.map((item, idx) => {
                 const isCur = idx === currentIndex;
                 const isDone = visitedLessonIds.includes(item.id);
@@ -3196,27 +3412,27 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     key={item.id || idx}
                     type="button"
                     onClick={() => {
-                      playClickSound();
+                      playSnap();
                       if (onSelectLessonIndex) onSelectLessonIndex(idx);
                       setIsLevelPickerOpen(false);
                     }}
-                    className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-0.5 ${
+                    className={`w-full p-2.5 rounded-xl border text-left transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-1 ${
                       isCur
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-sm'
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                         : isDone
-                        ? 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-500/40 text-emerald-200'
-                        : 'bg-slate-900/90 hover:bg-slate-800 border-slate-800 text-slate-300'
+                        ? 'bg-emerald-950/35 hover:bg-emerald-900/45 border-emerald-500/35 text-emerald-200'
+                        : 'bg-[#111827] hover:bg-slate-800 border-slate-800/90 text-slate-300'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1 text-[10px] font-mono font-bold tabular-nums">
-                      <span>關卡 {idx + 1}</span>
-                      {isDone && !isCur && <span className="text-emerald-400">✓ 已讀</span>}
+                    <div className="w-full flex items-center justify-between gap-1 text-[10px] font-mono font-bold tabular-nums pointer-events-none">
+                      <span>單元 {idx + 1}</span>
+                      {isDone && !isCur && <span className="text-amber-400 font-black">✓</span>}
                       {isCur && <span>當前</span>}
                     </div>
-                    <div className="text-[11px] font-bold break-words leading-tight">
+                    <div className="text-[11px] font-bold break-words leading-tight pointer-events-none">
                       {cleanTitle}
                     </div>
-                    <div className={`text-[10px] font-mono break-words ${isCur ? 'text-slate-900' : 'text-cyan-400/90'}`}>
+                    <div className={`text-[10px] font-mono break-words pointer-events-none ${isCur ? 'text-slate-900' : 'text-slate-400'}`}>
                       {item.english_sentence}
                     </div>
                   </button>
@@ -3224,17 +3440,18 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               })}
             </div>
           </motion.div>
-        )}
-      </AnimatePresence>
+        </div>,
+        document.body
+      )}
 
       {/* SM-2 Memory Curve Self-Rating Strip */}
       {onRateMemory && (
-        <div className="px-3.5 py-2 sm:px-4 bg-slate-950/80 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-300 tabular-nums">
-            <span className="font-bold text-amber-300">記憶曲線評估</span>
+        <div className="px-3 py-1.5 bg-slate-950/80 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 text-[11px] font-sans focus-aux tabular-nums">
+            <span className="font-bold text-amber-300 whitespace-nowrap">記憶曲線</span>
             <span className="text-slate-600">·</span>
-            <span className={srsState && srsState.nextReviewAt <= Date.now() ? 'text-amber-300 font-bold' : 'text-cyan-300'}>
-              {srsState ? formatNextReviewLabel(srsState) : '尚未評級（新句型）'}
+            <span className={`truncate ${srsState && srsState.nextReviewAt <= Date.now() ? 'text-amber-300 font-bold' : 'text-cyan-300'}`}>
+              {srsState ? formatNextReviewLabel(srsState) : '新句型'}
             </span>
           </div>
 
@@ -3242,47 +3459,47 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             <button
               type="button"
               onClick={() => {
-                playClickSound();
+                playSnap();
                 onRateMemory(lesson.id, 'hard');
               }}
-              className={`min-h-[34px] px-1.5 sm:px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-all active:scale-95 text-center leading-tight ${
+              className={`min-h-[30px] px-2.5 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-all active:scale-95 text-center leading-tight whitespace-nowrap shrink-0 ${
                 srsState?.lastRating === 'hard'
                   ? 'bg-rose-500/25 border-rose-400 text-rose-200 font-black'
                   : 'bg-slate-900 hover:bg-rose-950/60 border-slate-700/80 hover:border-rose-500/50 text-rose-300'
               }`}
-              title="標記生疏：立即排入待複習清單"
+              title="標記再練：立即排入待複習清單"
             >
-              生疏 · 複習
+              再練
             </button>
             <button
               type="button"
               onClick={() => {
-                playClickSound();
+                playSnap();
                 onRateMemory(lesson.id, 'good');
               }}
-              className={`min-h-[34px] px-1.5 sm:px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-all active:scale-95 text-center leading-tight tabular-nums ${
+              className={`min-h-[30px] px-2.5 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-all active:scale-95 text-center leading-tight tabular-nums whitespace-nowrap shrink-0 ${
                 srsState?.lastRating === 'good'
                   ? 'bg-cyan-500/25 border-cyan-400 text-cyan-200 font-black'
                   : 'bg-slate-900 hover:bg-cyan-950/60 border-slate-700/80 hover:border-cyan-500/50 text-cyan-300'
               }`}
-              title="標記尚可：依 SM-2 曲線排程下次複習"
+              title="1 天後複習"
             >
-              尚可 · 1天後
+              1天後
             </button>
             <button
               type="button"
               onClick={() => {
-                playSuccessChime();
+                playSuccess();
                 onRateMemory(lesson.id, 'easy');
               }}
-              className={`min-h-[34px] px-1.5 sm:px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-all active:scale-95 text-center leading-tight tabular-nums ${
+              className={`min-h-[30px] px-2.5 py-0.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-all active:scale-95 text-center leading-tight tabular-nums whitespace-nowrap shrink-0 ${
                 srsState?.lastRating === 'easy'
                   ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200 font-black'
                   : 'bg-slate-900 hover:bg-emerald-950/60 border-slate-700/80 hover:border-emerald-500/50 text-emerald-300'
               }`}
-              title="標記秒懂：大幅拉長複習週期"
+              title="標記秒懂：4 天後再複習"
             >
-              秒懂 · 4天後
+              秒懂 (4天)
             </button>
           </div>
         </div>
@@ -3290,7 +3507,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
       {/* Level Navigation Footer: Mobile Cleanroom Glove Swipe Trackpad + Desktop Controls */}
       {(onNextLesson || onPrevLesson) && (
-        <div className="mt-auto px-3 py-2.5 sm:px-4 bg-slate-950/95 border-t border-slate-800/90">
+        <div className="mt-auto px-3 py-1.5 bg-slate-950/95 border-t border-slate-800/90 shrink-0">
           {/* 行動版無塵室手套友善滑動觸控軌 (取代傳統左右箭頭按鈕) */}
           <div
             onTouchStart={handleTouchStart}
@@ -3324,7 +3541,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               type="button"
               onClick={() => {
                 if (Math.abs(swipeOffsetX) < 6 && typeof currentIndex === 'number' && typeof totalLessons === 'number') {
-                  playClickSound();
+                  playSnap();
                   setIsLevelPickerOpen((prev) => !prev);
                 }
               }}
@@ -3344,7 +3561,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               {typeof currentIndex === 'number' && typeof totalLessons === 'number' ? (
                 <>
                   <span>
-                    關卡 <strong className={swipeActionReady ? 'text-slate-950' : 'text-amber-300'}>{currentIndex + 1}</strong>/{totalLessons}
+                    單元 <strong className={swipeActionReady ? 'text-slate-950' : 'text-amber-300'}>{currentIndex + 1}</strong>/{totalLessons}
                   </span>
                   <span className="text-[10px] opacity-80">{isLevelPickerOpen ? '▴' : '▾'}</span>
                 </>
@@ -3373,10 +3590,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playClickSound();
+                    playSnap();
                     onPrevLesson();
                   }}
-                  className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white font-bold text-xs transition-colors cursor-pointer active:scale-95 whitespace-nowrap"
+                  className="min-h-[32px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-slate-100 font-bold text-xs transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
                   title="上一關 (←)"
                 >
                   <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
@@ -3386,10 +3603,16 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             </div>
 
             {/* Minimal Shortcut Hint (Center Aligned) */}
-            <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono text-slate-500">
-              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-amber-300 rounded text-[10px] font-bold">Space</kbd> 發音</span>
+            <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono focus-meta tabular-nums whitespace-nowrap">
+              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-amber-300 rounded text-[10px] font-bold">Space</kbd> 朗讀</span>
               <span>·</span>
-              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-cyan-300 rounded text-[10px] font-bold">← / →</kbd> 切換關卡</span>
+              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-slate-300 rounded text-[10px] font-bold">S</kbd> 慢讀</span>
+              <span>·</span>
+              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-slate-300 rounded text-[10px] font-bold">1/2/3</kbd> 句型</span>
+              <span>·</span>
+              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-slate-300 rounded text-[10px] font-bold">← / →</kbd> 換關</span>
+              <span>·</span>
+              <span><kbd className="px-1.5 py-0.5 bg-slate-900 border border-slate-800 text-slate-300 rounded text-[10px] font-bold">F</kbd> 收藏</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -3397,14 +3620,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    playClickSound();
+                    playSnap();
                     onNextLesson();
                   }}
-                  className="min-h-[38px] flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-teal-400 hover:brightness-110 active:scale-[0.98] text-slate-950 font-black text-xs sm:text-sm shadow-md shadow-cyan-500/20 transition-all cursor-pointer whitespace-nowrap"
-                  title="前往下一關 (→ 或 N)"
+                  className="min-h-[32px] flex items-center gap-1.5 px-3.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="下一關 (→)"
                 >
                   <span>下一關</span>
-                  <ArrowRight className="w-4 h-4 stroke-[2.4] shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.4] shrink-0" />
                 </button>
               )}
             </div>
@@ -3412,103 +3635,176 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         </div>
       )}
 
-      {/* Lesson Personal Note Modal */}
-      <AnimatePresence>
-        {isNoteModalOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="關卡個人筆記與實務備忘"
-            onClick={() => setIsNoteModalOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm"
-          >
-            <motion.div
-              onClick={(e) => e.stopPropagation()}
-              initial={{ scale: 0.92, opacity: 0, y: 15 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.92, opacity: 0, y: 15 }}
-              className="w-full max-w-lg bg-slate-900 border-2 border-amber-400/80 rounded-3xl p-5 space-y-4 shadow-2xl relative"
+      {/* Mobile Fixed Bottom Playback & Navigation Dock (< 768px, single-hand thumb friendly) */}
+      {typeof document !== 'undefined' && createPortal(
+        <div
+          role="region"
+          aria-label="手機版快速朗讀與換關底部操作列"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-2.5 py-2 shadow-2xl shadow-black/80"
+        >
+          <div className="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              disabled={!onPrevLesson}
+              onClick={() => {
+                if (!onPrevLesson) return;
+                playSnap();
+                onPrevLesson();
+              }}
+              className="min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              title="上一關"
             >
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/40">
-                    <StickyNote className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-100 font-mono">
-                      關卡個人筆記與實務備忘
-                    </h3>
-                    <span className="text-[10px] text-slate-400 font-mono truncate block max-w-xs">
-                      {lesson.scenario}
-                    </span>
-                  </div>
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span>上一關</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isSlowStepReading}
+              onClick={() => {
+                playSnap();
+                sentenceViewerRef.current?.toggleStepReading();
+              }}
+              className={`min-h-[44px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                isSlowStepReading
+                  ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-black'
+                  : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200'
+              }`}
+              title="逐字慢讀"
+            >
+              {isSlowStepReading ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Play className="w-3 h-3 fill-current shrink-0" />}
+              <span>{isSlowStepReading ? '停止' : '慢讀'}</span>
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isPlaying}
+              onClick={() => handleListenSpeech()}
+              className="min-h-[44px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              title="整句朗讀"
+            >
+              {isPlaying ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Volume2 className="w-3.5 h-3.5 shrink-0" />}
+              <span>{isPlaying ? '停止' : '朗讀'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!onNextLesson}
+              onClick={() => {
+                if (!onNextLesson) return;
+                playSnap();
+                onNextLesson();
+              }}
+              className="min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              title="下一關"
+            >
+              <span>下一關</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Lesson Personal Note Modal (Portal z-50) */}
+      {isNoteModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="關卡個人筆記與實務備忘"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setIsNoteModalOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm"
+        >
+          <motion.div
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.14 }}
+            className="w-full max-w-lg bg-slate-900 border border-amber-400/70 rounded-2xl p-5 space-y-4 shadow-2xl relative"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                  <StickyNote className="w-5 h-5" />
                 </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-100 font-mono">
+                    關卡個人筆記與實務備忘
+                  </h3>
+                  <span className="text-[10px] text-slate-400 font-mono truncate block max-w-xs">
+                    {lesson.scenario}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="關閉筆記視窗"
+                onClick={() => setIsNoteModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-mono font-bold text-amber-300 block">
+                輸入個人記憶口訣、交接備忘或無塵室特殊 SOP：
+              </label>
+              <textarea
+                value={tempNoteText}
+                onChange={(e) => setTempNoteText(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveLessonNote();
+                  }
+                }}
+                placeholder="例：交接時記得提醒下一班確認 RF match box 溫度；或諧音口訣記法...（Ctrl+Enter 快速儲存）"
+                rows={4}
+                className="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 text-xs focus:outline-none focus:border-amber-400 leading-relaxed resize-none font-sans"
+                autoFocus
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-2">
+              <div>
+                {currentLessonNote && (
+                  <button
+                    type="button"
+                    onClick={handleClearLessonNote}
+                    className="px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-800/80 text-rose-300 hover:bg-rose-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>清除筆記</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  aria-label="關閉筆記視窗"
                   onClick={() => setIsNoteModalOpen(false)}
-                  className="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold hover:bg-slate-700 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                 >
-                  <X className="w-4 h-4" />
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveLessonNote}
+                  className="px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>儲存筆記</span>
                 </button>
               </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-mono font-bold text-amber-300 block">
-                  輸入個人記憶口訣、交接備忘或無塵室特殊 SOP：
-                </label>
-                <textarea
-                  value={tempNoteText}
-                  onChange={(e) => setTempNoteText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      handleSaveLessonNote();
-                    }
-                  }}
-                  placeholder="例：交接時記得提醒下一班確認 RF match box 溫度；或諧音口訣記法...（Ctrl+Enter 快速儲存）"
-                  rows={4}
-                  className="w-full p-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-200 text-xs focus:outline-none focus:border-amber-400 leading-relaxed resize-none font-sans"
-                  autoFocus
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-3 pt-2">
-                <div>
-                  {currentLessonNote && (
-                    <button
-                      type="button"
-                      onClick={handleClearLessonNote}
-                      className="px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-800/80 text-rose-300 hover:bg-rose-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>清除筆記</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsNoteModalOpen(false)}
-                    className="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold hover:bg-slate-700 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveLessonNote}
-                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-lg shadow-amber-400/20 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>儲存筆記</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+            </div>
+          </motion.div>
+        </div>,
+        document.body
+      )}
 
     </div>
   );
