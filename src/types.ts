@@ -13,6 +13,26 @@ export interface LessonQuizQuestion {
   explanation: string;
 }
 
+export interface LessonWordDetail {
+  word: string;
+  meaningZh: string;
+  kk: string;
+  stressSyllable: string;
+  zhuyin: string;
+  homophone: string;
+}
+
+export interface LessonSentencePattern {
+  id: string;
+  tag: '句型 1 (極簡金句)' | '句型 2 (進階實戰)' | '句型 3 (交接口報)';
+  english: string;
+  chinese: string;
+  phonetic: string;
+  mandarinPhonetic?: string;
+  memoryTrick?: string;
+  components?: Components;
+}
+
 export interface Lesson {
   id: string;
   scenario: string;
@@ -26,7 +46,13 @@ export interface Lesson {
   additional_context?: string;
   category?: string;
   isImported?: boolean;
+  isAiDaily?: boolean;
+  dailyDate?: string;
+  dailyTag?: string;
+  weekdayTheme?: string;
   favorite?: boolean;
+  sentencePatterns?: LessonSentencePattern[];
+  wordDetails?: LessonWordDetail[];
   practiceQuestions?: LessonQuizQuestion[];
 }
 

@@ -109,6 +109,7 @@ import { buildBackchainingSteps } from '../utils/sentenceTrainingEngine';
 import { globalOfflineSpeechPlaylist } from '../utils/offlineSpeechPlaylist';
 import { loadSrsMap, isLessonDueForReview, getDueLessonsCount, rateLessonMemory, formatNextReviewLabel, SrsCardState, MemoryRating } from '../utils/srsScheduler';
 import { queueAutoServerSync } from '../utils/serverSyncService';
+import { DAILY_MISSION_CHANGED_EVENT, getTodayDailyMissionLessonIds } from '../utils/dailyEngine';
 
 interface DriveModeTabProps {
   lessons: Lesson[];
@@ -117,6 +118,7 @@ interface DriveModeTabProps {
   bookmarkedLessons?: Lesson[];
   onToggleBookmark?: (lesson: Lesson) => void;
   currentDailyLessonId?: string;
+  dailyMissionLessonIds?: string[];
 }
 
 type PacingMode = 'compact' | 'standard' | 'relaxed';
@@ -274,7 +276,8 @@ function pickLockedMicroItems(
   srsMap: Record<string, SrsCardState>,
   dueTarget: number,
   newTarget: number,
-  batchIndex: number
+  batchIndex: number,
+  dailyMissionIds: string[] = []
 ): PlaylistItem[] {
   const totalTarget = dueTarget + newTarget;
   if (allItems.length <= totalTarget) return allItems;
@@ -283,6 +286,19 @@ function pickLockedMicroItems(
   const unseenPool = allItems.filter((item) => !srsMap[item.lessonId]);
   const selected: PlaylistItem[] = [];
   const usedIds = new Set<string>();
+
+  // On initial launch (batchIndex === 0), prioritize today's locked Daily Mission sentences
+  if (batchIndex === 0 && dailyMissionIds.length > 0) {
+    const byId = new Map(allItems.map((it) => [it.lessonId, it]));
+    for (const missionId of dailyMissionIds) {
+      if (selected.length >= totalTarget) break;
+      const candidate = byId.get(missionId);
+      if (candidate && !usedIds.has(candidate.lessonId)) {
+        selected.push(candidate);
+        usedIds.add(candidate.lessonId);
+      }
+    }
+  }
 
   const takeRotated = (pool: PlaylistItem[], count: number, offsetSteps: number) => {
     if (pool.length === 0 || count <= 0) return;
@@ -297,8 +313,12 @@ function pickLockedMicroItems(
     }
   };
 
-  takeRotated(duePool, dueTarget, batchIndex);
-  takeRotated(unseenPool, newTarget, batchIndex);
+  if (selected.length < totalTarget) {
+    takeRotated(duePool, dueTarget, batchIndex);
+  }
+  if (selected.length < totalTarget) {
+    takeRotated(unseenPool, newTarget, batchIndex);
+  }
 
   if (selected.length < totalTarget) {
     const start = (batchIndex * totalTarget) % allItems.length;
@@ -330,8 +350,37 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   bookmarkedLessons = [],
   onToggleBookmark,
   currentDailyLessonId,
+  dailyMissionLessonIds,
 }) => {
   const initialPrefs = useMemo(() => loadDrivePrefs(), []);
+  const [storedDailyMissionIds, setStoredDailyMissionIds] = useState<string[]>(() =>
+    dailyMissionLessonIds && dailyMissionLessonIds.length > 0
+      ? dailyMissionLessonIds
+      : getTodayDailyMissionLessonIds()
+  );
+
+  useEffect(() => {
+    if (dailyMissionLessonIds && dailyMissionLessonIds.length > 0) {
+      setStoredDailyMissionIds(dailyMissionLessonIds);
+    }
+  }, [dailyMissionLessonIds]);
+
+  useEffect(() => {
+    const refreshMission = () => {
+      setStoredDailyMissionIds(getTodayDailyMissionLessonIds());
+    };
+    window.addEventListener(DAILY_MISSION_CHANGED_EVENT, refreshMission);
+    window.addEventListener('storage', refreshMission);
+    return () => {
+      window.removeEventListener(DAILY_MISSION_CHANGED_EVENT, refreshMission);
+      window.removeEventListener('storage', refreshMission);
+    };
+  }, []);
+
+  const effectiveDailyMissionIds = useMemo(
+    () => (dailyMissionLessonIds && dailyMissionLessonIds.length > 0 ? dailyMissionLessonIds : storedDailyMissionIds),
+    [dailyMissionLessonIds, storedDailyMissionIds]
+  );
 
   // Player Configuration State (Default: 故事學習模式 story_mode)
   const [playbackMode, setPlaybackMode] = useState<AudioPlaybackMode>(() => {
@@ -643,7 +692,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       if (locked.length > 0) return locked;
     }
     if (selectedCategory === 'micro3') {
-      return pickLockedMicroItems(allPlaylistItems, srsMap, 2, 1, micro3BatchIndex);
+      return pickLockedMicroItems(allPlaylistItems, srsMap, 2, 1, micro3BatchIndex, effectiveDailyMissionIds);
     }
     if (selectedCategory === 'due') {
       return allPlaylistItems.filter((item) => isLessonDueForReview(item.lessonId, srsMap));
@@ -666,7 +715,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       if (selectedCategory === 'alarm') return text.includes('alarm') || text.includes('error') || text.includes('hold') || text.includes('report') || text.includes('警報') || text.includes('交接');
       return true;
     });
-  }, [allPlaylistItems, selectedCategory, bookmarkedLessons, srsMap, micro3BatchIndex, activeCommute]);
+  }, [allPlaylistItems, selectedCategory, bookmarkedLessons, srsMap, micro3BatchIndex, activeCommute, effectiveDailyMissionIds]);
 
   const playlistRef = useRef<PlaylistItem[]>(playlist);
   playlistRef.current = playlist;
@@ -1940,7 +1989,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
     const plan = COMMUTE_PLANS[planId];
     const nextBatch = commuteBatchIndex;
-    const lockedItems = pickLockedMicroItems(allPlaylistItems, srsMap, plan.dueTarget, plan.newTarget, nextBatch);
+    const lockedItems = pickLockedMicroItems(
+      allPlaylistItems,
+      srsMap,
+      plan.dueTarget,
+      plan.newTarget,
+      nextBatch,
+      effectiveDailyMissionIds
+    );
     if (lockedItems.length === 0) return;
 
     commuteFarewellSessionRef.current++;
@@ -1976,7 +2032,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     setCommuteBatchIndex((prev) => prev + 1);
     setShowDriveConfig(false);
 
-    setBookmarkToast(`🚗 已啟動「${plan.label}」· 鎖定 ${lockedItems.length} 句（階段 1/${plan.stages.length} · ${stage0.stageName}）`);
+    const syncedNote = nextBatch === 0 && effectiveDailyMissionIds.length > 0 ? ' · 已同步今日任務' : '';
+    setBookmarkToast(`🚗 已啟動「${plan.label}」· 鎖定 ${lockedItems.length} 句${syncedNote}（階段 1/${plan.stages.length} · ${stage0.stageName}）`);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
       toastTimerRef.current = null;
@@ -2013,7 +2070,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     recentQuizBatchRef.current = [];
 
     const nextBatchIdx = advanceBatch ? micro3BatchIndex + 1 : micro3BatchIndex;
-    const nextLocked = pickLockedMicroItems(allPlaylistItems, srsMap, 2, 1, nextBatchIdx);
+    const nextLocked = pickLockedMicroItems(
+      allPlaylistItems,
+      srsMap,
+      2,
+      1,
+      nextBatchIdx,
+      effectiveDailyMissionIds
+    );
 
     setSelectedCategory('micro3');
     if (advanceBatch) {
@@ -2026,6 +2090,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     setBookmarkToast(
       advanceBatch
         ? `🎯 已切換下一組 3 句微特訓（第 ${nextBatchIdx + 1} 組）`
+        : effectiveDailyMissionIds.length > 0
+        ? '🎯 已鎖定「單趟 3 句微特訓」（已自動同步今日任務）'
         : '🎯 已鎖定「單趟 3 句微特訓」（2 句待複習 + 1 句新句）'
     );
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);

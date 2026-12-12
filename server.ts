@@ -113,6 +113,7 @@ app.use(
     "/api/chat-stream",
     "/api/stress-test",
     "/api/optimize-lessons-elementary",
+    "/api/daily-generate-unit",
   ],
   aiRateLimiter
 );
@@ -235,7 +236,7 @@ async function generateContentWithRetry(
     config?: any;
   },
   primaryModel = "gemini-4-hydrogen",
-  fallbackModels: string[] = ["gemini-3.1-flash-lite"],
+  fallbackModels: string[] = ["gemini-3.5-flash-lite"],
   options?: {
     primaryTimeoutMs?: number;
     fallbackTimeoutMs?: number;
@@ -366,7 +367,7 @@ app.get("/api/system-status", (req, res) => {
       hasKey,
       status: hasKey ? "online" : "preset_mode",
       primaryModel: "gemini-4-hydrogen",
-      fallbackModels: ["gemini-3.1-flash-lite"],
+      fallbackModels: ["gemini-3.5-flash-lite"],
       thinkingLevel: "LOW",
       activeCycle: currentCycle,
       cachedCyclesCount: cachedCycles.length,
@@ -378,8 +379,8 @@ app.get("/api/system-status", (req, res) => {
       presetLessonsCount: CURRICULUM_PRESET_LESSONS.length + AOI_HANDWRITTEN_LESSONS.length,
       fallbackPresetLessonsCount: PRESET_LESSONS.length,
       audioAcousticEnhancement: "active",
-      neuralTtsModel: "gemini-3.8-flash-tts",
-      engine: "Gemini 3.8 Flash Neural TTS + Edge Multilingual Conversational AI TTS",
+      neuralTtsModel: "gemini-3.8-flash-lite-tts",
+      engine: "Gemini 3.8 Flash Lite Neural TTS + Edge Multilingual Conversational AI TTS",
       ttsCacheEntries: ttsAudioCache.size,
       ttsCacheMaxEntries: MAX_TTS_CACHE_ITEMS,
       ttsCacheSizeMb: Number((ttsCacheTotalBytes / (1024 * 1024)).toFixed(2)),
@@ -1065,9 +1066,9 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
             const metadataStyle = isUkAccent
               ? `Speak with a crisp, natural British English (en-GB) accent. ${baseMetadataStyle}`
               : baseMetadataStyle;
-            const neuralModels: Array<"gemini-3.8-flash-tts" | "gemini-3.8-flash-lite-tts"> = [
-              "gemini-3.8-flash-tts",
+            const neuralModels: Array<"gemini-3.8-flash-lite-tts" | "gemini-3.8-flash-tts"> = [
               "gemini-3.8-flash-lite-tts",
+              "gemini-3.8-flash-tts",
             ];
 
             for (const neuralModel of neuralModels) {
@@ -2513,7 +2514,7 @@ app.post("/api/3day-auto-update", async (req, res) => {
     }
 
     // Fast-path protection: if candidate models are cooling down from demand spikes, immediately serve the verified cycle bundle
-    const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    const candidateModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
     if (areAllModelsCoolingDown(candidateModels)) {
       console.info(`[3Day-Auto-Update] Upstream models cooling down. Serving verified cycle ${currentCycle} bundle (${selectedTheme.theme}).`);
       const bundle = getFallbackBundle(`已載入第 ${currentCycle} 輪 3 天晶圓特訓更新包（${selectedTheme.theme}）。`);
@@ -2716,7 +2717,7 @@ app.post("/api/3day-auto-update", async (req, res) => {
           required: ["lessons", "goldenQuotes", "articles", "vocab", "emergencyErrorCodeDrills", "hotTerm"]
         }
       }
-    }, "gemini-4-hydrogen", ["gemini-3.1-flash-lite"], {
+    }, "gemini-4-hydrogen", ["gemini-3.5-flash-lite"], {
       primaryTimeoutMs: 22000,
       fallbackTimeoutMs: 26000,
     });
@@ -2751,7 +2752,11 @@ app.post("/api/3day-auto-update", async (req, res) => {
 // POST /api/analyze-speech - AI Speech & Taiwanese Phonetic Diagnostics
 app.post("/api/analyze-speech", async (req, res) => {
   const rawTarget = String(req.body?.targetSentence || "").trim().slice(0, 400);
-  const rawTranscript = String(req.body?.userTranscript ?? req.body?.spokenText ?? "").trim().slice(0, 600);
+  const rawTranscript = String(
+    req.body?.userTranscript ?? req.body?.spokenTranscript ?? req.body?.spokenText ?? req.body?.transcript ?? ""
+  )
+    .trim()
+    .slice(0, 600);
   const targetSentence = sanitizeTextToPublicSafe(rawTarget).text || rawTarget;
   const userTranscript = sanitizeTextToPublicSafe(rawTranscript).text || rawTranscript;
   const defaultSpeechAnalysis = {
@@ -3036,7 +3041,7 @@ app.post("/api/decompose-sentence", async (req, res) => {
   try {
     const ai = getGenAIClient();
 
-    if (!ai || areAllModelsCoolingDown(["gemini-4-hydrogen", "gemini-3.1-flash-lite"])) {
+    if (!ai || areAllModelsCoolingDown(["gemini-4-hydrogen", "gemini-3.5-flash-lite"])) {
       return res.json(dynamicFallback);
     }
 
@@ -3046,7 +3051,7 @@ app.post("/api/decompose-sentence", async (req, res) => {
 請產生 JSON:
 1. english_sentence (原始句子)
 2. chinese_translation (精準繁體中文句型翻譯)
-3. components: { subject (主角S), action (動作V), object (東西O), bridge (橋樑Bridge) }
+3. components: { subject (主角S；若是祈使句省略主詞請回傳空字串""), action (動作V), object (東西O), bridge (橋樑Bridge) }
 4. phonetic_taiwan: 用【】與豎線｜分隔的擬真台味一口氣諧音
 5. memory_trick: 生動諧音與無塵室畫面記憶故事
 `;
@@ -3080,7 +3085,7 @@ app.post("/api/decompose-sentence", async (req, res) => {
         }
       },
       "gemini-4-hydrogen",
-      ["gemini-3.1-flash-lite"],
+      ["gemini-3.5-flash-lite"],
       { primaryTimeoutMs: 6500, fallbackTimeoutMs: 4000 }
     );
 
@@ -3090,8 +3095,11 @@ app.post("/api/decompose-sentence", async (req, res) => {
       typeof rawComp.bridge === "string" && !/^(null|undefined|none|n\/a|無|-|—)?$/i.test(rawComp.bridge.trim())
         ? rawComp.bridge.trim()
         : undefined;
+    const isImperativeFallback = !dynamicFallback.components.subject;
+    const rawSubjectStr = typeof rawComp.subject === "string" ? rawComp.subject.trim() : "";
+    const isImpliedYouSubject = /^(\(?\s*you\s*\)?|\[?\s*you\s*\]?|you\s*[（(].*[）)]|省略|無|-|—)$/i.test(rawSubjectStr);
     const mergedComponents = {
-      subject: rawComp.subject || dynamicFallback.components.subject,
+      subject: isImperativeFallback && isImpliedYouSubject ? "" : rawSubjectStr || dynamicFallback.components.subject,
       action: rawComp.action || dynamicFallback.components.action,
       object: rawComp.object || dynamicFallback.components.object,
       bridge: cleanBridge || dynamicFallback.components.bridge,
@@ -3110,9 +3118,13 @@ app.post("/api/decompose-sentence", async (req, res) => {
       phonetic_taiwan: merged.phonetic_taiwan || dynamicFallback.phonetic_taiwan,
       memory_trick: merged.memory_trick || dynamicFallback.memory_trick
     });
+    const finalPhoneticTaiwan = safeDecomp.phonetic_taiwan || dynamicFallback.phonetic_taiwan;
+    const finalPhoneticZhuyin = convertPhoneticToZhuyin(finalPhoneticTaiwan) || dynamicFallback.phonetic_zhuyin;
     return res.json({
       ...merged,
-      ...safeDecomp
+      ...safeDecomp,
+      phonetic_taiwan: finalPhoneticTaiwan,
+      phonetic_zhuyin: finalPhoneticZhuyin
     });
   } catch (err: any) {
     console.info("[Decompose-Sentence] Using dynamic local SVO decomposition.");
@@ -3188,7 +3200,7 @@ app.post("/api/decompose-word", async (req, res) => {
 
   try {
     const ai = getGenAIClient();
-    if (!ai || areAllModelsCoolingDown(["gemini-4-hydrogen", "gemini-3.1-flash-lite"])) {
+    if (!ai || areAllModelsCoolingDown(["gemini-4-hydrogen", "gemini-3.5-flash-lite"])) {
       return res.json(localFallback);
     }
 
@@ -3263,7 +3275,7 @@ app.post("/api/decompose-word", async (req, res) => {
         },
       },
       "gemini-4-hydrogen",
-      ["gemini-3.1-flash-lite"],
+      ["gemini-3.5-flash-lite"],
       { primaryTimeoutMs: 9000, fallbackTimeoutMs: 10000 }
     );
 
@@ -3726,7 +3738,7 @@ app.post("/api/import-media-english", async (req, res) => {
 
   try {
     const ai = getGenAIClient();
-    const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    const candidateModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
 
     // If rawText is provided and no image, or if AI is unavailable, use fast local + AI hybrid
     if (!ai || areAllModelsCoolingDown(candidateModels)) {
@@ -4256,7 +4268,7 @@ ${JSON.stringify(batch, null, 2)}
         },
       },
       "gemini-4-hydrogen",
-      ["gemini-3.1-flash-lite"],
+      ["gemini-3.5-flash-lite"],
       { primaryTimeoutMs: 25000, fallbackTimeoutMs: 25000 }
     );
 
@@ -4357,7 +4369,7 @@ app.post("/api/chat", async (req, res) => {
         }
       },
       "gemini-4-hydrogen",
-      ["gemini-3.1-flash-lite"],
+      ["gemini-3.5-flash-lite"],
       { primaryTimeoutMs: 12000, fallbackTimeoutMs: 12000 }
     );
 
@@ -4416,7 +4428,7 @@ app.post("/api/chat-stream", async (req, res) => {
     const safeQuestion = String(resolvedQuestion || "請介紹一下 FSE 無塵室最常見的三句實用英文！").slice(0, 2000);
     const prompt = `${chatMessages}\nUser: ${safeQuestion}\nTutor:`;
 
-    const allCandidates = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    const allCandidates = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
     const candidateModels = allCandidates.sort((a, b) => (isModelCoolingDown(a) ? 1 : 0) - (isModelCoolingDown(b) ? 1 : 0));
 
     let fullText = "";
@@ -4512,6 +4524,208 @@ app.post("/api/chat-stream", async (req, res) => {
     sendEvent({ delta: defaultReply });
     sendEvent({ done: true, sanitizedFull: defaultReply });
     return res.end();
+  }
+});
+
+// POST /api/daily-generate-unit - Gemini AI Daily Unique SSOT Unit Generator (3-Stage Ladder + Word Details + Quiz)
+app.post("/api/daily-generate-unit", async (req, res) => {
+  const dateStr = String(req.body?.dateStr || "").trim().slice(0, 20) || new Date().toISOString().slice(0, 10);
+  const weekdayLabel = String(req.body?.weekdayLabel || "今日").trim().slice(0, 10);
+  const themeTitle = String(req.body?.themeTitle || "無塵室實戰短句").trim().slice(0, 80);
+  const themeFocus = String(req.body?.themeFocus || "半導體設備維護與日常簡短溝通").trim().slice(0, 180);
+  const rawExisting = Array.isArray(req.body?.existingSentences) ? req.body.existingSentences : [];
+  const existingSummary = Array.from(
+    new Set(
+      rawExisting
+        .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 80))
+        .filter(Boolean)
+    )
+  ).slice(0, 100);
+
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: "AI 引擎尚未設定金鑰，已維持本機題庫運作。",
+      });
+    }
+
+    const promptText = `你是 FSE Studio 半導體零基礎英文教材總編，請為「${dateStr} ${weekdayLabel}」主題【${themeTitle}】生成 1 組「全新、絕不重複」的標準 SSOT 實戰單元。
+
+【本週當日聚焦】：${themeFocus}
+
+【嚴格禁止重複清單（以下現有英文主句皆不可重複或只改標點）】：
+${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
+
+【嚴格 SSOT 輸出規格（缺一不可）】：
+1. scenario：簡短繁體中文情境標題（12 字內，不含企業機密或特定廠商型號）。
+2. english_sentence 與 sentencePatterns[0]（句型 1）：必須是「3–4 字祈使句」，動詞原形開頭（如 "Inspect the lens.", "Verify the flow.", "Drain the trap."），結構固定 3 格 V → B → O，subject 必須為空字串 ""，絕對不可重複出現 "the"，不可含缺字元 ▯/▤。
+3. sentencePatterns[1]（句型 2）：必須是「5 字主動作句」S → V → B → O（如 "We inspect the optical lens."）。
+4. sentencePatterns[2]（句型 3）：簡短「狀態回報句」（4–6 字，如 "The optical lens is clear."）。
+5. 每個句型皆需附上：chinese（自然繁體中文）、phonetic（用【】與｜分隔的台灣口語諧音）、components（subject, action, bridge, object）、memoryTrick（簡短記憶法）。
+6. wordDetails：針對句型 1 的每一個英文單字，提供 word, meaningZh（簡明中文）, kk（標準 KK 音標 /.../）, stressSyllable（重音節標記如 in-SPECT）, zhuyin（標準台灣注音）, homophone（台味諧音）。
+7. memory_trick：一句生動台味諧音＋無塵室畫面記憶口訣。
+8. practiceQuestions：2 題無塵室現場情境反射 4 選 1 測驗題（繁體中文題幹＋4 個選項＋correctIndex 0~3＋簡明解析）。`;
+
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        contents: promptText,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              scenario: { type: Type.STRING },
+              english_sentence: { type: Type.STRING },
+              chinese_translation: { type: Type.STRING },
+              components: {
+                type: Type.OBJECT,
+                properties: {
+                  subject: { type: Type.STRING },
+                  action: { type: Type.STRING },
+                  bridge: { type: Type.STRING },
+                  object: { type: Type.STRING },
+                },
+                required: ["subject", "action", "bridge", "object"],
+              },
+              phonetic_taiwan: { type: Type.STRING },
+              memory_trick: { type: Type.STRING },
+              additional_context: { type: Type.STRING },
+              sentencePatterns: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    english: { type: Type.STRING },
+                    chinese: { type: Type.STRING },
+                    phonetic: { type: Type.STRING },
+                    memoryTrick: { type: Type.STRING },
+                    components: {
+                      type: Type.OBJECT,
+                      properties: {
+                        subject: { type: Type.STRING },
+                        action: { type: Type.STRING },
+                        bridge: { type: Type.STRING },
+                        object: { type: Type.STRING },
+                      },
+                      required: ["subject", "action", "bridge", "object"],
+                    },
+                  },
+                  required: ["english", "chinese", "phonetic", "components"],
+                },
+              },
+              wordDetails: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    word: { type: Type.STRING },
+                    meaningZh: { type: Type.STRING },
+                    kk: { type: Type.STRING },
+                    stressSyllable: { type: Type.STRING },
+                    zhuyin: { type: Type.STRING },
+                    homophone: { type: Type.STRING },
+                  },
+                  required: ["word", "meaningZh", "kk", "stressSyllable", "zhuyin", "homophone"],
+                },
+              },
+              practiceQuestions: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ["question", "options", "correctIndex", "explanation"],
+                },
+              },
+            },
+            required: [
+              "scenario",
+              "english_sentence",
+              "chinese_translation",
+              "components",
+              "phonetic_taiwan",
+              "memory_trick",
+              "sentencePatterns",
+              "wordDetails",
+              "practiceQuestions",
+            ],
+          },
+        },
+      },
+      "gemini-4-hydrogen",
+      ["gemini-3.5-flash-lite"],
+      { primaryTimeoutMs: 7500, fallbackTimeoutMs: 3800 }
+    );
+
+    const parsed = safeParseJson<any>(response.text, null);
+    if (!parsed || typeof parsed !== "object" || !parsed.english_sentence) {
+      return res.status(502).json({
+        success: false,
+        error: "AI 回傳資料不完整，請稍後再試。",
+      });
+    }
+
+    const { lesson: safeLesson } = sanitizeLessonToPublicSafe({
+      id: `ai-daily-${dateStr}`,
+      scenario: String(parsed.scenario || themeTitle),
+      english_sentence: String(parsed.english_sentence || ""),
+      chinese_translation: String(parsed.chinese_translation || ""),
+      components: parsed.components || { subject: "", action: "", bridge: "", object: "" },
+      phonetic_taiwan: String(parsed.phonetic_taiwan || ""),
+      memory_trick: String(parsed.memory_trick || ""),
+      additional_context: String(parsed.additional_context || themeTitle),
+    });
+
+    const sanitizedPatterns = Array.isArray(parsed.sentencePatterns)
+      ? parsed.sentencePatterns.slice(0, 3).map((p: any) => ({
+          english: sanitizeTextToPublicSafe(String(p?.english || "")).text || String(p?.english || ""),
+          chinese: sanitizeTextToPublicSafe(String(p?.chinese || "")).text || String(p?.chinese || ""),
+          phonetic: String(p?.phonetic || ""),
+          memoryTrick: sanitizeTextToPublicSafe(String(p?.memoryTrick || "")).text || "",
+          components: p?.components || { subject: "", action: "", bridge: "", object: "" },
+        }))
+      : [];
+
+    const sanitizedQuestions = Array.isArray(parsed.practiceQuestions)
+      ? parsed.practiceQuestions.slice(0, 3).map((q: any) => ({
+          question: sanitizeTextToPublicSafe(String(q?.question || "")).text || String(q?.question || ""),
+          options: Array.isArray(q?.options)
+            ? q.options.slice(0, 4).map((o: unknown) => sanitizeTextToPublicSafe(String(o ?? "")).text || String(o ?? ""))
+            : [],
+          correctIndex: typeof q?.correctIndex === "number" ? q.correctIndex : 0,
+          explanation: sanitizeTextToPublicSafe(String(q?.explanation || "")).text || String(q?.explanation || ""),
+        }))
+      : [];
+
+    return res.json({
+      success: true,
+      dateStr,
+      themeTitle,
+      unit: {
+        ...safeLesson,
+        sentencePatterns: sanitizedPatterns,
+        wordDetails: Array.isArray(parsed.wordDetails) ? parsed.wordDetails.slice(0, 10) : [],
+        practiceQuestions: sanitizedQuestions,
+      },
+    });
+  } catch (err: any) {
+    const summary = sanitizeErrorSummary(err);
+    console.info("[Daily-Generate-Unit] Deferred due to upstream error:", summary);
+    return res.status(503).json({
+      success: false,
+      error: "AI 每日新單元暫時忙碌，已保留既有題庫。",
+    });
   }
 });
 

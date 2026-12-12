@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lesson } from '../types';
-import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers } from 'lucide-react';
+import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2 } from 'lucide-react';
 import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, stopAllSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
 import { playLaserScanSound, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
 import { playSnap, playSuccess, playError, getStoredAnnotationLevel, ANNOTATION_LEVEL_CHANGED_EVENT, recordTodayActivity } from '../utils/uiSound';
@@ -49,6 +49,11 @@ interface LessonCardProps {
   srsState?: SrsCardState;
   onRateMemory?: (lessonId: string, rating: MemoryRating) => void;
   viewportFitMode?: boolean;
+  onGenerateDailyUnit?: () => Promise<boolean> | void;
+  isGeneratingDailyUnit?: boolean;
+  dailyGenerateCooldownSec?: number;
+  isOffline?: boolean;
+  dailyGenerateMessage?: string | null;
 }
 
 const LESSON_NOTES_STORAGE_KEY = 'fab_fse_lesson_notes';
@@ -85,7 +90,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   disableGlobalShortcuts = false,
   srsState,
   onRateMemory,
-  viewportFitMode = true
+  viewportFitMode = true,
+  onGenerateDailyUnit,
+  isGeneratingDailyUnit = false,
+  dailyGenerateCooldownSec = 0,
+  isOffline = false,
+  dailyGenerateMessage = null,
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isEnhancedPlaying, setIsEnhancedPlaying] = useState(false);
@@ -101,6 +111,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   const [isSvoAssembled, setIsSvoAssembled] = useState<boolean>(false);
   const [readingWordIndex, setReadingWordIndex] = useState<number | null>(null);
   const [isLevelPickerOpen, setIsLevelPickerOpen] = useState<boolean>(false);
+  const [levelPickerFilter, setLevelPickerFilter] = useState<'all' | 'ai-daily'>('all');
   const [echoStage, setEchoStage] = useState<'idle' | 'listen' | 'echo' | 'speak' | 'confirm'>('idle');
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState<boolean>(false);
   const [showMemoryTrick, setShowMemoryTrick] = useState<boolean>(false);
@@ -1355,6 +1366,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             >
               {formatConciseUnitTitle(lesson.scenario, (currentIndex ?? 0) + 1)}
             </h3>
+            {(lesson.isAiDaily || lesson.dailyTag) && (
+              <span
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[10px] font-black whitespace-nowrap shrink-0"
+                title={lesson.weekdayTheme ? `AI 每日主題：${lesson.weekdayTheme}` : 'Gemini 每日自動生成新單元'}
+              >
+                {lesson.dailyTag || '✨ 今日新句'}
+              </span>
+            )}
             {isVisited && (
               <span
                 className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 shrink-0"
@@ -3382,63 +3401,200 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.14 }}
+            onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl bg-[#0F172A] border border-slate-700/90 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-2xl max-h-[82dvh] flex flex-col"
+            className="w-full max-w-3xl bg-[#0F172A] border border-slate-700/90 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-2xl max-h-[84dvh] flex flex-col"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2 shrink-0">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-mono font-black text-amber-300">
-                <LayoutGrid className="w-4 h-4 text-amber-400" />
-                <span>選關總覽 ({allLessons.length} 關)</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsLevelPickerOpen(false)}
-                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 text-xs font-bold cursor-pointer transition-all"
-              >
-                收起 ×
-              </button>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-y-auto pr-1 flex-1">
-              {allLessons.map((item, idx) => {
-                const isCur = idx === currentIndex;
-                const isDone = visitedLessonIds.includes(item.id);
-                const cleanTitle = item.scenario
-                  .replace(/^🎬\s*【[^】]+】\s*/, '')
-                  .replace(/^🎬\s*情境：/, '')
-                  .replace(/^🎬\s*/, '');
-                return (
-                  <button
-                    key={item.id || idx}
-                    type="button"
-                    onClick={() => {
-                      playSnap();
-                      if (onSelectLessonIndex) onSelectLessonIndex(idx);
-                      setIsLevelPickerOpen(false);
-                    }}
-                    className={`w-full p-2.5 rounded-xl border text-left transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-1 ${
-                      isCur
-                        ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                        : isDone
-                        ? 'bg-emerald-950/35 hover:bg-emerald-900/45 border-emerald-500/35 text-emerald-200'
-                        : 'bg-[#111827] hover:bg-slate-800 border-slate-800/90 text-slate-300'
-                    }`}
-                  >
-                    <div className="w-full flex items-center justify-between gap-1 text-[10px] font-mono font-bold tabular-nums pointer-events-none">
-                      <span>單元 {idx + 1}</span>
-                      {isDone && !isCur && <span className="text-amber-400 font-black">✓</span>}
-                      {isCur && <span>當前</span>}
+            {(() => {
+              const aiDailyEntries = allLessons
+                .map((item, idx) => ({ item, idx }))
+                .filter(({ item }) => Boolean(item.isAiDaily || item.category === 'ai-daily' || item.category === 'ai-daily-auto'));
+              const visibleEntries =
+                levelPickerFilter === 'ai-daily'
+                  ? aiDailyEntries
+                  : allLessons.map((item, idx) => ({ item, idx }));
+
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-2 text-xs sm:text-sm font-mono font-black text-amber-300">
+                        <LayoutGrid className="w-4 h-4 text-amber-400" />
+                        <span>選關總覽 ({allLessons.length} 關)</span>
+                      </div>
+
+                      <div className="inline-flex items-center bg-slate-950 border border-slate-800 rounded-lg p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            setLevelPickerFilter('all');
+                          }}
+                          className={`px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            levelPickerFilter === 'all'
+                              ? 'bg-slate-800 text-white font-black'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          全部 ({allLessons.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            setLevelPickerFilter('ai-daily');
+                          }}
+                          className={`px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                            levelPickerFilter === 'ai-daily'
+                              ? 'bg-amber-400 text-slate-950 font-black'
+                              : 'text-amber-300 hover:bg-amber-400/10'
+                          }`}
+                        >
+                          ✨ AI 每日新句 ({aiDailyEntries.length})
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-[11px] font-bold break-words leading-tight pointer-events-none">
-                      {cleanTitle}
+
+                    <div className="flex items-center gap-1.5">
+                      {onGenerateDailyUnit && (
+                        <button
+                          type="button"
+                          disabled={isOffline || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
+                          onClick={() => {
+                            playSnap();
+                            onGenerateDailyUnit();
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black border transition-all whitespace-nowrap ${
+                            isOffline
+                              ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                              : isGeneratingDailyUnit || dailyGenerateCooldownSec > 0
+                              ? 'bg-amber-400/20 border-amber-400/40 text-amber-200 cursor-wait'
+                              : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer active:scale-[0.98]'
+                          }`}
+                          title={isOffline ? '離線模式中，連線後即可透過 Gemini 生成今日新單元' : '立即透過 Gemini 生成全新今日單元'}
+                        >
+                          {isGeneratingDailyUnit ? (
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                          ) : (
+                            <Sparkles className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>
+                            {isOffline
+                              ? '連線後即可生成'
+                              : isGeneratingDailyUnit
+                              ? 'AI 生成中...'
+                              : dailyGenerateCooldownSec > 0
+                              ? `冷卻 (${dailyGenerateCooldownSec}s)`
+                              : '✨ 立即生成今日新單元'}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsLevelPickerOpen(false)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 text-xs font-bold cursor-pointer transition-all"
+                      >
+                        收起 ×
+                      </button>
                     </div>
-                    <div className={`text-[10px] font-mono break-words pointer-events-none ${isCur ? 'text-slate-900' : 'text-slate-400'}`}>
-                      {item.english_sentence}
+                  </div>
+
+                  {dailyGenerateMessage && (
+                    <div className="text-[11px] font-bold text-amber-200 bg-amber-400/10 border border-amber-400/35 rounded-lg px-2.5 py-1.5 shrink-0">
+                      {dailyGenerateMessage}
                     </div>
-                  </button>
-                );
-              })}
-            </div>
+                  )}
+
+                  {visibleEntries.length === 0 ? (
+                    <div className="py-10 px-4 text-center space-y-3 flex-1 flex flex-col items-center justify-center">
+                      <Sparkles className="w-8 h-8 text-amber-400/80" />
+                      <div className="text-sm font-black text-slate-200">尚未累積 AI 每日新句</div>
+                      <p className="text-xs text-slate-400 max-w-sm">
+                        每天首次開啟連線時會自動生成 1 題全新無塵室學習單元，也可立即手動生成並永久保存在本機歷史清單（最多保留最近 60 題）。
+                      </p>
+                      {onGenerateDailyUnit && (
+                        <button
+                          type="button"
+                          disabled={isOffline || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
+                          onClick={() => {
+                            playSnap();
+                            onGenerateDailyUnit();
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
+                            isOffline
+                              ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                              : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer'
+                          }`}
+                        >
+                          {isGeneratingDailyUnit ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isOffline
+                              ? '連線後即可生成'
+                              : isGeneratingDailyUnit
+                              ? 'AI 生成中...'
+                              : '✨ 立即生成今日新單元'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-y-auto pr-1 flex-1">
+                      {visibleEntries.map(({ item, idx }) => {
+                        const isCur = idx === currentIndex;
+                        const isDone = visitedLessonIds.includes(item.id);
+                        const isAiUnit = Boolean(item.isAiDaily || item.category === 'ai-daily' || item.category === 'ai-daily-auto');
+                        const cleanTitle = (item.scenario || '')
+                          .replace(/^🎬\s*【[^】]+】\s*/, '')
+                          .replace(/^🎬\s*情境：/, '')
+                          .replace(/^🎬\s*/, '');
+                        return (
+                          <button
+                            key={item.id || idx}
+                            type="button"
+                            onClick={() => {
+                              playSnap();
+                              if (onSelectLessonIndex) onSelectLessonIndex(idx);
+                              setIsLevelPickerOpen(false);
+                            }}
+                            className={`w-full p-2.5 rounded-xl border text-left transition-all active:scale-[0.98] cursor-pointer flex flex-col justify-between gap-1 ${
+                              isCur
+                                ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                                : isAiUnit
+                                ? 'bg-amber-950/25 hover:bg-amber-900/35 border-amber-400/45 text-amber-100'
+                                : isDone
+                                ? 'bg-emerald-950/35 hover:bg-emerald-900/45 border-emerald-500/35 text-emerald-200'
+                                : 'bg-[#111827] hover:bg-slate-800 border-slate-800/90 text-slate-300'
+                            }`}
+                          >
+                            <div className="w-full flex items-center justify-between gap-1 text-[10px] font-mono font-bold tabular-nums pointer-events-none">
+                              <span>單元 {idx + 1}</span>
+                              {isAiUnit && !isCur && (
+                                <span className="px-1 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[9px] font-black leading-none truncate">
+                                  {item.dailyTag || '✨ AI'}
+                                </span>
+                              )}
+                              {isDone && !isCur && <span className="text-emerald-400 font-black">✓</span>}
+                              {isCur && <span>當前</span>}
+                            </div>
+                            <div className="text-[11px] font-bold break-words leading-tight pointer-events-none">
+                              {cleanTitle}
+                            </div>
+                            <div className={`text-[10px] font-mono break-words pointer-events-none ${isCur ? 'text-slate-900' : 'text-slate-400'}`}>
+                              {item.english_sentence}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </motion.div>
         </div>,
         document.body

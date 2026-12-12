@@ -47,11 +47,15 @@ interface GlobalCommandPaletteModalProps {
   onSelectLesson?: (lessonId: string) => void;
   importedVocab?: VocabItem[];
   importedLessons?: Lesson[];
+  aiDailyLessons?: Lesson[];
   bookmarkedLessons?: Lesson[];
   autoVocab?: VocabItem[];
   autoLessons?: Lesson[];
   autoArticles?: Article[];
 }
+
+const safeStr = (val: unknown): string => String(val ?? '');
+const safeLower = (val: unknown): string => String(val ?? '').toLowerCase();
 
 export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps> = ({
   isOpen,
@@ -71,6 +75,7 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
   onSelectLesson,
   importedVocab = [],
   importedLessons = [],
+  aiDailyLessons = [],
   bookmarkedLessons = [],
   autoVocab = [],
   autoLessons = [],
@@ -92,53 +97,64 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
     return () => window.clearTimeout(focusTimer);
   }, [isOpen]);
 
-  const query = searchQuery.trim().toLowerCase();
+  const query = safeLower(searchQuery).trim();
 
   // Merge and deduplicate vocab across preset, imported, and 3-day bundle
   const mergedVocab = useMemo(() => {
     const seen = new Set<string>();
     const list: Array<VocabItem & { _sourceTag: string }> = [];
-    const pushItem = (v: VocabItem, tag: string) => {
-      const key = String(v.word || '').trim().toLowerCase();
+    const pushItem = (v: VocabItem | null | undefined, tag: string) => {
+      if (!v || typeof v !== 'object') return;
+      const key = safeLower(v.word).trim();
       if (!key || seen.has(key)) return;
       seen.add(key);
       list.push({ ...v, _sourceTag: tag });
     };
-    importedVocab.forEach((v) => pushItem(v, String(v.id || '').startsWith('aoi-') ? 'AOI單音' : '導入'));
-    autoVocab.forEach((v) => pushItem(v, '3天更新'));
+    (Array.isArray(importedVocab) ? importedVocab : []).forEach((v) =>
+      pushItem(v, safeStr(v?.id).startsWith('aoi-') ? 'AOI單音' : '導入')
+    );
+    (Array.isArray(autoVocab) ? autoVocab : []).forEach((v) => pushItem(v, '3天更新'));
     FAB_VOCAB.forEach((v) => pushItem(v, '核心'));
     return list;
   }, [importedVocab, autoVocab]);
 
-  // Merge and deduplicate lessons across imported, 3-day bundle, bookmarks, and preset
+  // Merge and deduplicate lessons across AI daily, imported, 3-day bundle, bookmarks, and preset
   const mergedLessons = useMemo(() => {
     const seen = new Set<string>();
     const list: Array<Lesson & { _sourceTag: string }> = [];
-    const pushLesson = (l: Lesson, tag: string) => {
-      const key = String(l.english_sentence || '').trim().toLowerCase();
+    const pushLesson = (l: Lesson | null | undefined, tag: string) => {
+      if (!l || typeof l !== 'object') return;
+      const key = safeLower(l.english_sentence).trim();
       if (!key || seen.has(key)) return;
       seen.add(key);
       list.push({ ...l, _sourceTag: tag });
     };
-    importedLessons.forEach((l) => pushLesson(l, '導入'));
-    autoLessons.forEach((l) => pushLesson(l, '3天更新'));
-    bookmarkedLessons.forEach((l) => pushLesson(l, '收藏'));
+    (Array.isArray(aiDailyLessons) ? aiDailyLessons : []).forEach((l) =>
+      pushLesson(l, safeStr(l?.dailyTag) || '✨ 今日新句')
+    );
+    (Array.isArray(importedLessons) ? importedLessons : []).forEach((l) => pushLesson(l, '導入'));
+    (Array.isArray(autoLessons) ? autoLessons : []).forEach((l) => pushLesson(l, '3天更新'));
+    (Array.isArray(bookmarkedLessons) ? bookmarkedLessons : []).forEach((l) => pushLesson(l, '收藏'));
     PRESET_LESSONS.forEach((l) => pushLesson(l, '預設'));
     return list;
-  }, [importedLessons, autoLessons, bookmarkedLessons]);
+  }, [aiDailyLessons, importedLessons, autoLessons, bookmarkedLessons]);
 
   const mergedArticles = useMemo(() => {
     const seen = new Set<string>();
     const list: Array<Article & { _sourceTag: string }> = [];
-    autoArticles.forEach((a) => {
-      if (!seen.has(a.id)) {
-        seen.add(a.id);
+    (Array.isArray(autoArticles) ? autoArticles : []).forEach((a) => {
+      if (!a || typeof a !== 'object') return;
+      const id = safeStr(a.id);
+      if (id && !seen.has(id)) {
+        seen.add(id);
         list.push({ ...a, _sourceTag: '3天更新' });
       }
     });
     PRESET_ARTICLES.forEach((a) => {
-      if (!seen.has(a.id)) {
-        seen.add(a.id);
+      if (!a || typeof a !== 'object') return;
+      const id = safeStr(a.id);
+      if (id && !seen.has(id)) {
+        seen.add(id);
         list.push({ ...a, _sourceTag: 'SOP' });
       }
     });
@@ -341,7 +357,13 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
     }
   ]
     .filter(Boolean)
-    .filter((act: any) => !query || act.title.toLowerCase().includes(query) || act.subtitle.toLowerCase().includes(query) || act.badge.toLowerCase().includes(query)) as Array<{
+    .filter(
+      (act: any) =>
+        !query ||
+        safeLower(act?.title).includes(query) ||
+        safeLower(act?.subtitle).includes(query) ||
+        safeLower(act?.badge).includes(query)
+    ) as Array<{
       id: string;
       type: string;
       title: string;
@@ -355,29 +377,45 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
   const matchedVocab = mergedVocab.filter(
     (v) =>
       !query ||
-      v.word.toLowerCase().includes(query) ||
-      v.translation.toLowerCase().includes(query) ||
-      v.category.toLowerCase().includes(query) ||
-      (v.kkPhonetic && v.kkPhonetic.toLowerCase().includes(query)) ||
-      (v.memoryTrick && v.memoryTrick.toLowerCase().includes(query))
+      safeLower(v?.word).includes(query) ||
+      safeLower(v?.translation).includes(query) ||
+      safeLower(v?.category).includes(query) ||
+      safeLower(v?.kkPhonetic).includes(query) ||
+      safeLower(v?.taiwanPhonetic).includes(query) ||
+      safeLower(v?.memoryTrick).includes(query) ||
+      safeLower(v?.exampleSentence).includes(query) ||
+      safeLower(v?._sourceTag).includes(query)
   ).slice(0, query ? 10 : 6);
 
   // 3. Articles
   const matchedArticles = mergedArticles.filter(
     (a) =>
       !query ||
-      a.title.toLowerCase().includes(query) ||
-      a.category.toLowerCase().includes(query) ||
-      a.readTime.toLowerCase().includes(query)
+      safeLower(a?.title).includes(query) ||
+      safeLower(a?.category).includes(query) ||
+      safeLower(a?.summary).includes(query) ||
+      safeLower(a?.readTime).includes(query) ||
+      safeLower(a?._sourceTag).includes(query)
   ).slice(0, 4);
 
-  // 4. Lessons
+  // 4. Lessons (covers built-in, AI daily, imported, 3-day, bookmarks, and 3-stage patterns)
   const matchedLessons = mergedLessons.filter(
     (l) =>
       !query ||
-      l.english_sentence.toLowerCase().includes(query) ||
-      (l.chinese_translation && l.chinese_translation.toLowerCase().includes(query)) ||
-      l.scenario.toLowerCase().includes(query)
+      safeLower(l?.english_sentence).includes(query) ||
+      safeLower(l?.chinese_translation).includes(query) ||
+      safeLower(l?.scenario).includes(query) ||
+      safeLower(l?.phonetic_taiwan).includes(query) ||
+      safeLower(l?.memory_trick).includes(query) ||
+      safeLower(l?.dailyTag).includes(query) ||
+      safeLower(l?.weekdayTheme).includes(query) ||
+      safeLower(l?._sourceTag).includes(query) ||
+      (Array.isArray(l?.sentencePatterns) &&
+        l.sentencePatterns.some(
+          (sp) =>
+            safeLower(sp?.english).includes(query) ||
+            safeLower(sp?.chinese).includes(query)
+        ))
   ).slice(0, query ? 8 : 5);
 
   const flatHandlers: Array<() => void> = [

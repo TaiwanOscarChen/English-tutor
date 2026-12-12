@@ -128,7 +128,65 @@ import { runStorageSelfHealing, runFullSystemDiagnostics } from './utils/systemS
 import { pushLocalProgressToServer, queueAutoServerSync } from './utils/serverSyncService';
 import { useScrollToTop } from './hooks/useScrollToTop';
 import { loadSrsMap, rateLessonMemory, isLessonDueForReview, getDueLessonsCount, SrsCardState, MemoryRating } from './utils/srsScheduler';
-import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2 } from 'lucide-react';
+import {
+  loadStoredAiDailyUnits,
+  saveStoredAiDailyUnits,
+  buildOrLoadDailyMission,
+  markMissionLessonDone,
+  hasAutoAiRunToday,
+  saveDailyEngineState,
+  requestDailyAiUnit,
+  getTaiwanDateString,
+  getTodayWeekdayTheme,
+  formatTaiwanMonthDay,
+  DailyEngineState,
+  DAILY_MISSION_TARGET_COUNT,
+} from './utils/dailyEngine';
+import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2, Calendar, Loader2, X } from 'lucide-react';
+
+function loadInitialImportedVocab(): VocabItem[] {
+  try {
+    const saved = localStorage.getItem('fse_imported_vocab');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        const customOnly = parsed.filter(
+          (p: VocabItem) =>
+            !String(p?.id || '').startsWith('aoi-') &&
+            !AOI_HANDWRITTEN_VOCAB.some((a) => a.word.toLowerCase() === String(p?.word || '').toLowerCase())
+        );
+        const audited = auditAndConvertImportedData([...AOI_HANDWRITTEN_VOCAB, ...customOnly], []).vocab;
+        localStorage.setItem('fse_imported_vocab', JSON.stringify(audited));
+        return audited;
+      }
+    } else {
+      localStorage.setItem('fse_imported_vocab', JSON.stringify(AOI_HANDWRITTEN_VOCAB));
+    }
+  } catch {}
+  return AOI_HANDWRITTEN_VOCAB;
+}
+
+function loadInitialImportedLessons(): Lesson[] {
+  try {
+    const saved = localStorage.getItem('fse_imported_lessons');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) {
+        const customOnly = parsed.filter(
+          (p: Lesson) =>
+            !String(p?.id || '').startsWith('aoi-') &&
+            !AOI_HANDWRITTEN_LESSONS.some((a) => a.english_sentence === p?.english_sentence)
+        );
+        const audited = auditAndConvertImportedData([], [...AOI_HANDWRITTEN_LESSONS, ...customOnly]).lessons;
+        localStorage.setItem('fse_imported_lessons', JSON.stringify(audited));
+        return audited;
+      }
+    } else {
+      localStorage.setItem('fse_imported_lessons', JSON.stringify(AOI_HANDWRITTEN_LESSONS));
+    }
+  } catch {}
+  return AOI_HANDWRITTEN_LESSONS;
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge'>('daily');
@@ -383,10 +441,22 @@ export default function App() {
   const [last7DaysActivity, setLast7DaysActivity] = useState<DayActivityDot[]>(() => getLast7DaysActivity());
   const activityPopoverRef = useRef<HTMLDivElement | null>(null);
   const [customSpeechTarget, setCustomSpeechTarget] = useState<{ sentence: string; phonetic: string } | null>(null);
-  const [importedVocab, setImportedVocab] = useState<VocabItem[]>(AOI_HANDWRITTEN_VOCAB);
-  const [importedLessons, setImportedLessons] = useState<Lesson[]>(AOI_HANDWRITTEN_LESSONS);
+  const [importedVocab, setImportedVocab] = useState<VocabItem[]>(() => loadInitialImportedVocab());
+  const [importedLessons, setImportedLessons] = useState<Lesson[]>(() => loadInitialImportedLessons());
+  const [aiDailyLessons, setAiDailyLessons] = useState<Lesson[]>(() => loadStoredAiDailyUnits());
   const [showOnlyImportedLessons, setShowOnlyImportedLessons] = useState<boolean>(false);
   const [showOnlyDueLessons, setShowOnlyDueLessons] = useState<boolean>(false);
+  const [showOnlyDailyMission, setShowOnlyDailyMission] = useState<boolean>(false);
+  const [showDailyMissionPanel, setShowDailyMissionPanel] = useState<boolean>(false);
+  const [isGeneratingDailyUnit, setIsGeneratingDailyUnit] = useState<boolean>(false);
+  const [dailyGenerateCooldownSec, setDailyGenerateCooldownSec] = useState<number>(0);
+  const [dailyGenerateMessage, setDailyGenerateMessage] = useState<string | null>(null);
+  const [dailyArrivalBanner, setDailyArrivalBanner] = useState<{
+    lessonId: string;
+    title: string;
+    sentence: string;
+    tag: string;
+  } | null>(null);
   const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>(() => loadSrsMap());
   const [decomposerInitialSentence, setDecomposerInitialSentence] = useState<string>('');
 
@@ -605,6 +675,7 @@ export default function App() {
         setIsStoryLearningModalOpen(false);
         setIsPreferencesOpen(false);
         setShowActivityPopover(false);
+        setShowDailyMissionPanel(false);
         offlineStatus.closeOfflineFlashcards();
         return;
       }
@@ -624,11 +695,12 @@ export default function App() {
           const isPrev = e.key === 'ArrowLeft' || e.code === 'ArrowLeft';
           stopAllSpeech();
           playSnap();
-          setCurrentDailyIndex((prev) =>
-            isPrev
-              ? (prev - 1 + activeList.length) % activeList.length
-              : (prev + 1) % activeList.length
-          );
+          setCurrentDailyIndex((prev) => {
+            const cur = ((prev % activeList.length) + activeList.length) % activeList.length;
+            return isPrev
+              ? (cur - 1 + activeList.length) % activeList.length
+              : (cur + 1) % activeList.length;
+          });
           return;
         }
       }
@@ -727,44 +799,6 @@ export default function App() {
         try {
           setShiftSettings(JSON.parse(savedShift));
         } catch {}
-      }
-
-      const savedImportedVocab = localStorage.getItem('fse_imported_vocab');
-      if (savedImportedVocab) {
-        try {
-          const parsed = JSON.parse(savedImportedVocab);
-          if (Array.isArray(parsed)) {
-            const customOnly = parsed.filter(
-              (p: VocabItem) =>
-                !String(p.id || '').startsWith('aoi-') &&
-                !AOI_HANDWRITTEN_VOCAB.some((a) => a.word.toLowerCase() === String(p.word || '').toLowerCase())
-            );
-            const auditedVocab = auditAndConvertImportedData([...AOI_HANDWRITTEN_VOCAB, ...customOnly], []).vocab;
-            setImportedVocab(auditedVocab);
-            localStorage.setItem('fse_imported_vocab', JSON.stringify(auditedVocab));
-          }
-        } catch {}
-      } else {
-        localStorage.setItem('fse_imported_vocab', JSON.stringify(AOI_HANDWRITTEN_VOCAB));
-      }
-
-      const savedImportedLessons = localStorage.getItem('fse_imported_lessons');
-      if (savedImportedLessons) {
-        try {
-          const parsed = JSON.parse(savedImportedLessons);
-          if (Array.isArray(parsed)) {
-            const customOnly = parsed.filter(
-              (p: Lesson) =>
-                !String(p.id || '').startsWith('aoi-') &&
-                !AOI_HANDWRITTEN_LESSONS.some((a) => a.english_sentence === p.english_sentence)
-            );
-            const auditedLessons = auditAndConvertImportedData([], [...AOI_HANDWRITTEN_LESSONS, ...customOnly]).lessons;
-            setImportedLessons(auditedLessons);
-            localStorage.setItem('fse_imported_lessons', JSON.stringify(auditedLessons));
-          }
-        } catch {}
-      } else {
-        localStorage.setItem('fse_imported_lessons', JSON.stringify(AOI_HANDWRITTEN_LESSONS));
       }
     } catch (e) {
       console.warn("LocalStorage access failed:", e);
@@ -954,9 +988,15 @@ export default function App() {
     };
   }, []);
 
-  // Merge activePresetLessons with importedLessons and 3-Day generated lessons if available
+  // Merge AI Daily Units + importedLessons + 3-Day bundle + activePresetLessons synchronously (zero load-time count jump)
   const baseLessons = React.useMemo(() => {
-    let list: Lesson[] = [...activePresetLessons];
+    const rawList: Lesson[] = [];
+    if (aiDailyLessons.length > 0) {
+      rawList.push(...aiDailyLessons);
+    }
+    if (importedLessons.length > 0) {
+      rawList.push(...importedLessons);
+    }
     if (threeDayBundle?.lessons && threeDayBundle.lessons.length > 0) {
       const bundleLessons: Lesson[] = threeDayBundle.lessons.map((l, i) => ({
         id: l.id || `3d-gen-${i}`,
@@ -969,21 +1009,205 @@ export default function App() {
         category: '3day-auto-update',
         additional_context: l.additional_context
       }));
-      list = [...bundleLessons, ...list];
+      rawList.push(...bundleLessons);
     }
-    if (importedLessons.length > 0) {
-      list = [...importedLessons, ...list];
+    rawList.push(...activePresetLessons);
+
+    const seenIds = new Set<string>();
+    const deduped: Lesson[] = [];
+    for (const item of rawList) {
+      if (!item || !item.id || seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      deduped.push(item);
     }
-    return list;
-  }, [activePresetLessons, threeDayBundle, importedLessons]);
+    return deduped;
+  }, [aiDailyLessons, importedLessons, threeDayBundle, activePresetLessons]);
+
+  // Engine B: Taiwan-date locked Daily 5-Sentence Mission (synchronous initialization, zero flash)
+  const [dailyEngineState, setDailyEngineState] = useState<DailyEngineState>(() =>
+    buildOrLoadDailyMission(baseLessons, srsMap, visitedLessonIds, aiDailyLessons)
+  );
+  const aiDailyLessonsRef = useRef<Lesson[]>(aiDailyLessons);
+  aiDailyLessonsRef.current = aiDailyLessons;
+
+  const registerGeneratedDailyUnit = useCallback(
+    (unit: Lesson, options?: { jumpToUnit?: boolean; showBanner?: boolean }) => {
+      setAiDailyLessons((prev) => {
+        const merged = [unit, ...prev.filter((u) => u.id !== unit.id && u.english_sentence !== unit.english_sentence)];
+        return saveStoredAiDailyUnits(merged);
+      });
+
+      setDailyEngineState((prev) => {
+        const today = getTaiwanDateString();
+        const existingMission = prev.lastDailyDate === today ? prev.missionLessonIds : [];
+        const withoutNew = existingMission.filter((id) => id !== unit.id);
+        const nextMission = [unit.id, ...withoutNew].slice(0, DAILY_MISSION_TARGET_COUNT);
+        const nextState: DailyEngineState = {
+          lastDailyDate: today,
+          aiAutoRunDate: today,
+          todayAiLessonId: unit.id,
+          missionLessonIds: nextMission,
+          completedMissionIds: prev.lastDailyDate === today ? prev.completedMissionIds : [],
+          manualGeneratedAt: Date.now(),
+        };
+        saveDailyEngineState(nextState);
+        return nextState;
+      });
+
+      if (options?.showBanner !== false) {
+        setDailyArrivalBanner({
+          lessonId: unit.id,
+          title: unit.scenario,
+          sentence: unit.english_sentence,
+          tag: unit.dailyTag || `✨ 今日新句 (${formatTaiwanMonthDay(unit.dailyDate || getTaiwanDateString())})`,
+        });
+      }
+
+      if (options?.jumpToUnit) {
+        setShowOnlyDueLessons(false);
+        setShowOnlyImportedLessons(false);
+        setShowOnlyDailyMission(false);
+        setSelectedShift('all');
+        setCurrentDailyIndex(0);
+      }
+    },
+    [setCurrentDailyIndex]
+  );
+
+  // Anti-spam cooldown countdown for manual AI daily unit generation
+  useEffect(() => {
+    if (dailyGenerateCooldownSec <= 0) return;
+    const t = setInterval(() => {
+      setDailyGenerateCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [dailyGenerateCooldownSec]);
+
+  // Engine A + Taiwan Midnight Detector: runs once per Taiwan calendar day in background (12s timeout, silent offline fallback)
+  const autoAiAttemptedDateRef = useRef<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+
+    const checkRolloverAndRunEngineA = () => {
+      const today = getTaiwanDateString();
+
+      // Reconcile Engine B mission if Taiwan calendar date rolled over
+      setDailyEngineState((prev) => {
+        if (prev.lastDailyDate === today && prev.missionLessonIds.length > 0) return prev;
+        return buildOrLoadDailyMission(baseLessonsRef.current, loadSrsMap(), visitedLessonIds, aiDailyLessonsRef.current, today);
+      });
+
+      const isOfflineNow =
+        offlineStatus.isOffline ||
+        offlineStatus.isSimulatedOffline ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      if (isOfflineNow) return;
+      if (autoAiAttemptedDateRef.current === today || hasAutoAiRunToday(today)) return;
+
+      autoAiAttemptedDateRef.current = today;
+
+      // Stamp aiAutoRunDate immediately so page reloads today never re-trigger background API call
+      setDailyEngineState((prev) => {
+        const stamped: DailyEngineState = { ...prev, lastDailyDate: today, aiAutoRunDate: today };
+        saveDailyEngineState(stamped);
+        return stamped;
+      });
+
+      requestDailyAiUnit({
+        existingLessons: baseLessonsRef.current,
+        dateStr: today,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          if (res.ok) {
+            registerGeneratedDailyUnit(res.lesson, { jumpToUnit: false, showBanner: true });
+          }
+        })
+        .catch(() => {
+          // Silent degradation on network/API failure
+        });
+    };
+
+    checkRolloverAndRunEngineA();
+    const midnightTimer = setInterval(checkRolloverAndRunEngineA, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(midnightTimer);
+    };
+  }, [offlineStatus.isOffline, offlineStatus.isSimulatedOffline, registerGeneratedDailyUnit, visitedLessonIds]);
+
+  const handleManualGenerateDailyUnit = useCallback(
+    async (options?: { jumpToUnit?: boolean }) => {
+      const isOfflineNow =
+        offlineStatus.isOffline ||
+        offlineStatus.isSimulatedOffline ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      if (isOfflineNow) {
+        setDailyGenerateMessage('目前為離線模式，連線後即可生成今日新單元');
+        return false;
+      }
+      if (isGeneratingDailyUnit || dailyGenerateCooldownSec > 0) return false;
+
+      setIsGeneratingDailyUnit(true);
+      setDailyGenerateMessage(null);
+      try {
+        const res = await requestDailyAiUnit({
+          existingLessons: baseLessonsRef.current,
+          forceManual: true,
+        });
+        setDailyGenerateCooldownSec(8);
+        if (res.ok === true) {
+          playSuccessChime();
+          registerGeneratedDailyUnit(res.lesson, {
+            jumpToUnit: options?.jumpToUnit ?? true,
+            showBanner: true,
+          });
+          setDailyGenerateMessage(`✨ 已生成今日新單元：${res.lesson.english_sentence}`);
+          return true;
+        } else {
+          setDailyGenerateMessage(res.error || '生成暫時無法完成，請稍後再試');
+          return false;
+        }
+      } catch {
+        setDailyGenerateCooldownSec(6);
+        setDailyGenerateMessage('網路連線異常，請稍後再試');
+        return false;
+      } finally {
+        setIsGeneratingDailyUnit(false);
+      }
+    },
+    [
+      offlineStatus.isOffline,
+      offlineStatus.isSimulatedOffline,
+      isGeneratingDailyUnit,
+      dailyGenerateCooldownSec,
+      registerGeneratedDailyUnit,
+    ]
+  );
+
+  const dailyMissionLessons = React.useMemo(() => {
+    const byId = new Map(baseLessons.map((l) => [l.id, l]));
+    const resolved = dailyEngineState.missionLessonIds
+      .map((id) => byId.get(id))
+      .filter((l): l is Lesson => Boolean(l));
+    return resolved.length > 0 ? resolved : baseLessons.slice(0, DAILY_MISSION_TARGET_COUNT);
+  }, [baseLessons, dailyEngineState.missionLessonIds]);
+
+  const dailyMissionDoneCount = React.useMemo(() => {
+    const missionSet = new Set(dailyMissionLessons.map((l) => l.id));
+    return dailyEngineState.completedMissionIds.filter((id) => missionSet.has(id)).length;
+  }, [dailyMissionLessons, dailyEngineState.completedMissionIds]);
 
   const dueLessonsCount = React.useMemo(
     () => getDueLessonsCount(baseLessons, srsMap),
     [baseLessons, srsMap]
   );
 
-  // Filter lessons based on selected shift, due review filter, or personal imported filter
+  // Filter lessons based on daily mission lock, selected shift, due review filter, or personal imported filter
   const filteredLessons = React.useMemo(() => {
+    if (showOnlyDailyMission && dailyMissionLessons.length > 0) {
+      return dailyMissionLessons;
+    }
     return baseLessons.filter((lesson) => {
       if (showOnlyDueLessons && !isLessonDueForReview(lesson.id, srsMap)) {
         return false;
@@ -995,14 +1219,14 @@ export default function App() {
         );
       }
       if (selectedShift === 'day') {
-        return ['calibration', 'vacuum-pump', 'shift-handover', '3day-auto-update', 'custom-imported'].includes(lesson.category || '');
+        return ['calibration', 'vacuum-pump', 'shift-handover', '3day-auto-update', 'custom-imported', 'ai-daily', 'ai-daily-auto'].includes(lesson.category || '');
       }
       if (selectedShift === 'night') {
-        return ['error-code', 'safety-loto', 'wafer-transfer', '3day-auto-update', 'custom-imported'].includes(lesson.category || '');
+        return ['error-code', 'safety-loto', 'wafer-transfer', '3day-auto-update', 'custom-imported', 'ai-daily', 'ai-daily-auto'].includes(lesson.category || '');
       }
       return true;
     });
-  }, [baseLessons, showOnlyDueLessons, srsMap, showOnlyImportedLessons, importedLessons, selectedShift]);
+  }, [baseLessons, showOnlyDailyMission, dailyMissionLessons, showOnlyDueLessons, srsMap, showOnlyImportedLessons, importedLessons, selectedShift]);
 
   const displayedLessons = React.useMemo(
     () => (filteredLessons.length > 0 ? filteredLessons : baseLessons),
@@ -1014,9 +1238,9 @@ export default function App() {
   // Keep currentDailyIndex within bounds & reconcile/persist currentUnitId + currentIndex in localStorage
   useEffect(() => {
     if (displayedLessons.length === 0) return;
-    const isDefaultFullDeck = !showOnlyDueLessons && !showOnlyImportedLessons && selectedShift === 'all';
+    const isDefaultFullDeck = !showOnlyDailyMission && !showOnlyDueLessons && !showOnlyImportedLessons && selectedShift === 'all';
 
-    // Reconcile saved unitId on initial hydration (even if imported/3-day lessons shift deck indices)
+    // Reconcile saved unitId on initial hydration (even if imported/AI/3-day lessons shift deck indices)
     if (!hasUserNavigatedDailyRef.current && pendingRestoreUnitIdRef.current && isDefaultFullDeck) {
       const restoredIdx = baseLessons.findIndex((l) => l.id === pendingRestoreUnitIdRef.current);
       if (restoredIdx >= 0) {
@@ -1047,7 +1271,7 @@ export default function App() {
       localStorage.setItem('fse_daily_current_index', String(canonicalIndex));
       localStorage.setItem('fse_daily_current_unit_id', activeLesson.id);
     } catch {}
-  }, [currentDailyIndex, displayedLessons, baseLessons, showOnlyDueLessons, showOnlyImportedLessons, selectedShift]);
+  }, [currentDailyIndex, displayedLessons, baseLessons, showOnlyDailyMission, showOnlyDueLessons, showOnlyImportedLessons, selectedShift]);
 
   // Real English sentence list for AI duplicate prevention
   const knownLessonSentences = React.useMemo(
@@ -1399,6 +1623,7 @@ export default function App() {
 
   const handleMarkVisited = useCallback((lessonId: string) => {
     recordTodayActivity(1);
+    setDailyEngineState((prev) => markMissionLessonDone(prev, lessonId));
     setVisitedLessonIds((prev) => {
       if (prev.includes(lessonId)) return prev;
       const updated = [...prev, lessonId];
@@ -1784,10 +2009,37 @@ export default function App() {
                           </AnimatePresence>
                         </div>
 
+                        {/* Engine B: Daily 5-Sentence Mission Capsule */}
                         <button
                           type="button"
                           onClick={() => {
                             playSnap();
+                            setShowDailyMissionPanel((prev) => !prev);
+                          }}
+                          aria-expanded={showDailyMissionPanel}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black border transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
+                            dailyMissionDoneCount >= dailyMissionLessons.length && dailyMissionLessons.length > 0
+                              ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.3)]'
+                              : showOnlyDailyMission || showDailyMissionPanel
+                              ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                              : 'bg-cyan-400/12 hover:bg-cyan-400/20 text-cyan-200 border-cyan-400/40'
+                          }`}
+                          title="檢視今日 5 句專屬任務與 AI 今日新單元"
+                        >
+                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span>
+                            今日 {dailyMissionDoneCount}/{dailyMissionLessons.length || DAILY_MISSION_TARGET_COUNT}
+                          </span>
+                          {dailyMissionDoneCount >= dailyMissionLessons.length && dailyMissionLessons.length > 0 && (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-300 shrink-0" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            setShowOnlyDailyMission(false);
                             setShowOnlyDueLessons((prev) => !prev);
                             setCurrentDailyIndex(0);
                           }}
@@ -1842,6 +2094,232 @@ export default function App() {
                     );
                   })()}
 
+                  {/* Engine A Arrival Notification Banner */}
+                  <AnimatePresence>
+                    {dailyArrivalBanner && !isMinimal && (
+                      <motion.div
+                        key="daily-arrival-banner"
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.16 }}
+                        className="bg-gradient-to-r from-amber-500/15 via-slate-900/95 to-cyan-500/15 border border-amber-400/50 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shadow-lg shadow-amber-500/10 shrink-0"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                          <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-black text-amber-200 whitespace-nowrap">
+                              ✨ 今日限定新單元已自動送達
+                            </span>
+                            <span className="text-[11px] font-mono text-cyan-200 truncate">
+                              {dailyArrivalBanner.sentence}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSnap();
+                              const idx = baseLessons.findIndex((l) => l.id === dailyArrivalBanner.lessonId);
+                              setShowOnlyDueLessons(false);
+                              setShowOnlyImportedLessons(false);
+                              setShowOnlyDailyMission(false);
+                              setSelectedShift('all');
+                              setCurrentDailyIndex(idx >= 0 ? idx : 0);
+                              setDailyArrivalBanner(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            立即練習
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="關閉新單元通知"
+                            onClick={() => setDailyArrivalBanner(null)}
+                            className="p-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-slate-800 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Engine B Collapsible Today's 5-Sentence Mission Panel */}
+                  <AnimatePresence>
+                    {showDailyMissionPanel && !isMinimal && (() => {
+                      const todayTheme = getTodayWeekdayTheme();
+                      const isOfflineNow = offlineStatus.isOffline || offlineStatus.isSimulatedOffline;
+                      return (
+                        <motion.div
+                          key="daily-mission-panel"
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.16 }}
+                          className="bg-slate-950/95 border border-cyan-500/40 rounded-2xl p-3 space-y-2.5 shadow-2xl shrink-0"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="inline-flex items-center gap-1 text-xs font-black text-cyan-300">
+                                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                                今日專屬 5 句任務 ({formatTaiwanMonthDay(dailyEngineState.lastDailyDate)})
+                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[10px] font-bold text-amber-300">
+                                {todayTheme.weekdayLabel}主題 · {todayTheme.themeTitle}
+                              </span>
+                              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                進度 {dailyMissionDoneCount}/{dailyMissionLessons.length}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                disabled={isOfflineNow || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
+                                onClick={() => {
+                                  playSnap();
+                                  handleManualGenerateDailyUnit({ jumpToUnit: true });
+                                }}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black border transition-all whitespace-nowrap ${
+                                  isOfflineNow
+                                    ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                                    : isGeneratingDailyUnit || dailyGenerateCooldownSec > 0
+                                    ? 'bg-amber-400/20 border-amber-400/40 text-amber-200 cursor-wait'
+                                    : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer active:scale-[0.98]'
+                                }`}
+                                title={isOfflineNow ? '連線後即可透過 Gemini 生成今日新單元' : '使用 Gemini 立即生成全新無塵室學習單元'}
+                              >
+                                {isGeneratingDailyUnit ? (
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3 shrink-0" />
+                                )}
+                                <span>
+                                  {isOfflineNow
+                                    ? '連線後即可生成'
+                                    : isGeneratingDailyUnit
+                                    ? 'AI 生成中...'
+                                    : dailyGenerateCooldownSec > 0
+                                    ? `冷卻中 (${dailyGenerateCooldownSec}s)`
+                                    : '✨ 立即生成今日新單元'}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSnap();
+                                  const nextLock = !showOnlyDailyMission;
+                                  setShowOnlyDueLessons(false);
+                                  setShowOnlyImportedLessons(false);
+                                  setShowOnlyDailyMission(nextLock);
+                                  setCurrentDailyIndex(0);
+                                  if (nextLock) setShowDailyMissionPanel(false);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer transition-colors whitespace-nowrap ${
+                                  showOnlyDailyMission
+                                    ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                                    : 'bg-slate-900 hover:bg-slate-800 text-cyan-200 border-cyan-500/40'
+                                }`}
+                              >
+                                {showOnlyDailyMission ? '退出今日鎖定' : '依序特訓今日 5 句'}
+                              </button>
+
+                              <button
+                                type="button"
+                                aria-label="收起今日任務"
+                                onClick={() => setShowDailyMissionPanel(false)}
+                                className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {dailyGenerateMessage && (
+                            <div className="text-[11px] font-bold text-amber-200 bg-amber-400/10 border border-amber-400/35 rounded-lg px-2.5 py-1.5">
+                              {dailyGenerateMessage}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
+                            {dailyMissionLessons.map((mLesson, mIdx) => {
+                              const isDone = dailyEngineState.completedMissionIds.includes(mLesson.id);
+                              const isCurrent = currentDailyLesson?.id === mLesson.id;
+                              const isDue = isLessonDueForReview(mLesson.id, srsMap);
+                              return (
+                                <button
+                                  key={mLesson.id}
+                                  type="button"
+                                  onClick={() => {
+                                    playSnap();
+                                    setShowOnlyDueLessons(false);
+                                    setShowOnlyImportedLessons(false);
+                                    setShowOnlyDailyMission(true);
+                                    setCurrentDailyIndex(mIdx);
+                                    setShowDailyMissionPanel(false);
+                                  }}
+                                  className={`p-2 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                                    isCurrent
+                                      ? 'bg-cyan-400/20 border-cyan-400 text-white'
+                                      : isDone
+                                      ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100 hover:bg-emerald-900/40'
+                                      : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:border-cyan-400/45 hover:bg-slate-800/80'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
+                                    <span className="font-black text-cyan-300">#{mIdx + 1}</span>
+                                    {mLesson.isAiDaily ? (
+                                      <span className="px-1 py-0.5 rounded bg-amber-400/20 text-amber-200 font-bold text-[9px] leading-none">
+                                        ✨ AI新句
+                                      </span>
+                                    ) : isDue ? (
+                                      <span className="text-amber-300 font-bold text-[9px]">待複習</span>
+                                    ) : (
+                                      <span className="text-slate-400 font-bold text-[9px]">精選</span>
+                                    )}
+                                    {isDone && <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />}
+                                  </div>
+                                  <div className="text-[11px] font-bold leading-snug line-clamp-2">
+                                    {mLesson.english_sentence}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 truncate">
+                                    {mLesson.chinese_translation}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      );
+                    })()}
+                  </AnimatePresence>
+
+                  {/* Active Daily Mission Lock Mode Banner */}
+                  {showOnlyDailyMission && !isMinimal && (
+                    <div className="bg-cyan-500/10 border border-cyan-400/45 rounded-xl px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+                      <div className="flex items-center gap-2 text-cyan-100 font-bold">
+                        <Calendar className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                        <span>
+                          今日 5 句專屬特訓 · 已完成 <strong className="text-cyan-300 tabular-nums">{dailyMissionDoneCount}/{dailyMissionLessons.length}</strong>（已完成駕車模式同步）
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClickSound();
+                          setShowOnlyDailyMission(false);
+                          setCurrentDailyIndex(0);
+                        }}
+                        className="px-2.5 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold shrink-0 cursor-pointer"
+                      >
+                        返回完整課程
+                      </button>
+                    </div>
+                  )}
+
                   {/* Active Due Review Mode Banner */}
                   {showOnlyDueLessons && filteredLessons.length > 0 && (
                     <div className="bg-amber-400/10 border border-amber-400/40 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1887,30 +2365,35 @@ export default function App() {
                   ) : (
                     /* Lesson Card */
                     <LessonCard
-                  lesson={currentDailyLesson}
-                  speechSpeed={speechSpeed}
-                  isBookmarked={isDailyBookmarked}
-                  onToggleBookmark={handleToggleBookmark}
-                  isVisited={isDailyVisited}
-                  onMarkVisited={handleMarkVisited}
-                  onNextLesson={() => setCurrentDailyIndex((prev) => (prev + 1) % displayedLessons.length)}
-                  onPrevLesson={() => setCurrentDailyIndex((prev) => (prev - 1 + displayedLessons.length) % displayedLessons.length)}
-                  currentIndex={currentDailyIndex % Math.max(1, displayedLessons.length)}
-                  totalLessons={displayedLessons.length}
-                  allLessons={displayedLessons}
-                  visitedLessonIds={visitedLessonIds}
-                  onSelectLessonIndex={(idx) => setCurrentDailyIndex(idx)}
-                  onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-                  cycleNumber={cycleNumber}
-                  daysLeft={daysLeft}
-                  hoursLeft={hoursLeft}
-                  minutesLeft={minutesLeft}
-                  onRefreshQuestions={triggerManualUpdate}
-                  disableGlobalShortcuts={anyModalOpen}
+                      lesson={currentDailyLesson}
+                      speechSpeed={speechSpeed}
+                      isBookmarked={isDailyBookmarked}
+                      onToggleBookmark={handleToggleBookmark}
+                      isVisited={isDailyVisited}
+                      onMarkVisited={handleMarkVisited}
+                      onNextLesson={() => setCurrentDailyIndex((prev) => (prev + 1) % displayedLessons.length)}
+                      onPrevLesson={() => setCurrentDailyIndex((prev) => (prev - 1 + displayedLessons.length) % displayedLessons.length)}
+                      currentIndex={currentDailyIndex % Math.max(1, displayedLessons.length)}
+                      totalLessons={displayedLessons.length}
+                      allLessons={displayedLessons}
+                      visitedLessonIds={visitedLessonIds}
+                      onSelectLessonIndex={(idx) => setCurrentDailyIndex(idx)}
+                      onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
+                      cycleNumber={cycleNumber}
+                      daysLeft={daysLeft}
+                      hoursLeft={hoursLeft}
+                      minutesLeft={minutesLeft}
+                      onRefreshQuestions={triggerManualUpdate}
+                      disableGlobalShortcuts={anyModalOpen}
                       srsState={currentDailyLesson ? srsMap[currentDailyLesson.id] : undefined}
                       onRateMemory={handleRateMemory}
                       onOpenBeginnerGuide={() => setIsBeginnerGuideOpen(true)}
                       viewportFitMode={viewportFitMode}
+                      onGenerateDailyUnit={() => handleManualGenerateDailyUnit({ jumpToUnit: true })}
+                      isGeneratingDailyUnit={isGeneratingDailyUnit}
+                      dailyGenerateCooldownSec={dailyGenerateCooldownSec}
+                      isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+                      dailyGenerateMessage={dailyGenerateMessage}
                     />
                   )}
 
@@ -2072,12 +2555,13 @@ export default function App() {
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入通勤免持聽力播放器...</div>}>
                   <DriveModeTab
-                    lessons={displayedLessons}
+                    lessons={baseLessons}
                     speechSpeed={speechSpeed}
                     setSpeechSpeed={setSpeechSpeed}
                     bookmarkedLessons={bookmarkedLessons}
                     onToggleBookmark={handleToggleBookmark}
                     currentDailyLessonId={currentDailyLesson?.id}
+                    dailyMissionLessonIds={dailyEngineState.missionLessonIds}
                   />
                 </Suspense>
               </div>
@@ -2496,6 +2980,7 @@ export default function App() {
             }}
             importedVocab={importedVocab}
             importedLessons={importedLessons}
+            aiDailyLessons={aiDailyLessons}
             bookmarkedLessons={bookmarkedLessons}
             autoVocab={threeDayBundle?.vocab}
             autoLessons={threeDayBundle?.lessons}

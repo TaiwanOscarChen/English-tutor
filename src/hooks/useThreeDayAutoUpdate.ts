@@ -48,10 +48,29 @@ export interface ThreeDayUpdateBundle {
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const EPOCH_START = new Date('2026-08-01T00:00:00Z').getTime();
 
+function loadInitialCachedBundle(initialCycle: number): ThreeDayUpdateBundle | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const exact = localStorage.getItem(`fse_3day_bundle_v${initialCycle}`);
+    if (exact) {
+      const parsed = JSON.parse(exact);
+      if (parsed && Array.isArray(parsed.lessons)) return parsed as ThreeDayUpdateBundle;
+    }
+    const lastCycle = localStorage.getItem('fse_last_3day_cycle');
+    if (lastCycle) {
+      const cachedLast = localStorage.getItem(`fse_3day_bundle_v${lastCycle}`);
+      if (cachedLast) {
+        const parsed = JSON.parse(cachedLast);
+        if (parsed && Array.isArray(parsed.lessons)) return parsed as ThreeDayUpdateBundle;
+      }
+    }
+  } catch {}
+  return null;
+}
+
 export function useThreeDayAutoUpdate() {
-  const [now, setNow] = useState<number>(Date.now());
+  const [now, setNow] = useState<number>(() => Date.now());
   const [isUpdating, setIsUpdating] = useState<boolean>(false);
-  const [threeDayBundle, setThreeDayBundle] = useState<ThreeDayUpdateBundle | null>(null);
   const [manualOffset, setManualOffset] = useState<number>(() => {
     try {
       const saved = localStorage.getItem('fse_3day_manual_offset');
@@ -65,6 +84,9 @@ export function useThreeDayAutoUpdate() {
   const elapsedTime = Math.max(0, now - EPOCH_START);
   const baseCycleNumber = Math.floor(elapsedTime / THREE_DAYS_MS) + 1;
   const cycleNumber = baseCycleNumber + manualOffset;
+  const [threeDayBundle, setThreeDayBundle] = useState<ThreeDayUpdateBundle | null>(() =>
+    loadInitialCachedBundle(cycleNumber)
+  );
   const currentCycleStart = EPOCH_START + (baseCycleNumber - 1) * THREE_DAYS_MS;
   const nextCycleStart = currentCycleStart + THREE_DAYS_MS;
   const msRemaining = Math.max(0, nextCycleStart - now);

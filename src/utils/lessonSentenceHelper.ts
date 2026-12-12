@@ -1112,7 +1112,42 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
 };
 
 export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
-  // If the preset has custom 3 sentences, return them with guaranteed mandarinPhonetic!
+  // 1. If the lesson carries explicit 3-stage stepped sentencePatterns (e.g. Gemini AI Daily Units), use them directly
+  if (Array.isArray(lesson.sentencePatterns) && lesson.sentencePatterns.length >= 3) {
+    const tags: Array<'句型 1 (極簡金句)' | '句型 2 (進階實戰)' | '句型 3 (交接口報)'> = [
+      '句型 1 (極簡金句)',
+      '句型 2 (進階實戰)',
+      '句型 3 (交接口報)',
+    ];
+    return lesson.sentencePatterns.slice(0, 3).map((sp, idx) => {
+      const english = String(sp?.english || lesson.english_sentence || '').trim();
+      const chinese = String(sp?.chinese || lesson.chinese_translation || '').trim();
+      const phonetic = String(sp?.phonetic || lesson.phonetic_taiwan || '').trim();
+      return {
+        id: sp?.id || `${lesson.id}-s${idx + 1}`,
+        tag: tags[idx],
+        english,
+        chinese,
+        phonetic,
+        mandarinPhonetic: getMandarinPhoneticFromSentence(english, phonetic),
+        memoryTrick:
+          sp?.memoryTrick ||
+          (idx === 0
+            ? lesson.memory_trick
+            : `${tags[idx].replace(/\s*\([^)]*\)/g, '')}：${english.replace(/\.$/, '')} → 「${chinese.replace(/。$/, '')}」`),
+        components: sp?.components
+          ? {
+              subject: String(sp.components.subject || ''),
+              action: String(sp.components.action || ''),
+              bridge: sp.components.bridge ? String(sp.components.bridge) : '',
+              object: String(sp.components.object || ''),
+            }
+          : undefined,
+      };
+    });
+  }
+
+  // 2. If the preset has custom 3 sentences, return them with guaranteed mandarinPhonetic!
   if (PRESET_EXTRA_SENTENCES[lesson.id]) {
     return PRESET_EXTRA_SENTENCES[lesson.id].map((s, idx) => ({
       ...s,
