@@ -25,6 +25,7 @@ import {
   LINKING_HINTS_CHANGED_EVENT
 } from '../utils/uiSound';
 import { TiltCard } from './TiltCard';
+import { DualCodingIcon } from './DualCodingIcon';
 
 export type AnnotationLevel = 'full' | 'kk' | 'raw';
 
@@ -364,7 +365,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
         ...validTokens.map((tk) => ({
           text: tk.clean,
           lang: 'en-US' as const,
-          rate: 0.72,
+          rate: 0.75,
           bufferAfterMs: 240,
           onStepStart: () => {
             if (stepSessionRef.current !== mySession || !isSpeechSessionActive(globalSessionToken)) return;
@@ -376,7 +377,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
         {
           text: sentence,
           lang: 'en-US' as const,
-          rate: 0.78,
+          rate: 0.75,
           bufferAfterMs: 160,
           onStepStart: () => {
             if (stepSessionRef.current !== mySession || !isSpeechSessionActive(globalSessionToken)) return;
@@ -570,6 +571,13 @@ export const InteractiveSentenceViewer = React.forwardRef<
             <span className="text-[11px] font-sans font-bold text-amber-300 tracking-wide shrink-0 whitespace-nowrap">
               音讀焦點
             </span>
+            <DualCodingIcon
+              text={sentence}
+              fallbackText={chinese}
+              size={14}
+              showLabel
+              className="px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-800"
+            />
             {isAudioActivelyPlaying && (
               <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
                 <span className="mini-eq-bar bg-amber-400" style={{ animationDelay: '0ms' }} />
@@ -699,7 +707,11 @@ export const InteractiveSentenceViewer = React.forwardRef<
                 )}
               </div>
 
-              {showLinking && (
+              {isStepReading ? (
+                <div className="pt-1 border-t border-amber-400/30 text-[11px] font-sans text-amber-200/95 leading-snug">
+                  0.75x 慢讀引導：先只聽 2 遍 → 用氣音只動嘴型跟唸 → 順了再出聲
+                </div>
+              ) : showLinking ? (
                 <div className="pt-1 border-t border-slate-800/70 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-sans focus-aux">
                   <span>
                     <strong className="text-amber-400 text-xs">‿</strong> 連音滑讀
@@ -707,7 +719,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
                   <span className="focus-meta">·</span>
                   <span>柔色字輕唸</span>
                 </div>
-              )}
+              ) : null}
             </div>
 
             {/* Back Face: Blind-Recall Self-Test (看中文，開口唸 -> 點擊翻回自動朗讀) */}
@@ -829,14 +841,17 @@ export const InteractiveSentenceViewer = React.forwardRef<
                         isCardFlipped ? 'is-flipped' : ''
                       }`}
                     >
-                      {/* Front Face: English Word Only */}
+                      {/* Front Face: English Word Only + Dual Coding Visual Cue */}
                       <div
                         className={`flip-card-face w-full h-full min-h-[104px] px-2.5 py-2 rounded-xl border flex flex-col justify-between text-left bg-slate-950/95 border-slate-800/90 hover:border-amber-400/60 ${roleTheme.stripeClass}`}
                       >
                         <div className="w-full flex items-center justify-between gap-1">
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold border leading-none ${roleTheme.badgeClass}`}>
-                            {roleTheme.badge}
-                          </span>
+                          <div className="flex items-center gap-1 min-w-0">
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold border leading-none ${roleTheme.badgeClass}`}>
+                              {roleTheme.badge}
+                            </span>
+                            <DualCodingIcon text={token.clean} fallbackText={meaningShort} size={13} />
+                          </div>
                           <RotateCw className="w-3 h-3 text-amber-400/70 shrink-0" />
                         </div>
                         <div className="font-en study-en-word font-extrabold text-slate-100 break-words my-auto">
@@ -845,12 +860,15 @@ export const InteractiveSentenceViewer = React.forwardRef<
                         <span className="text-[10px] text-slate-500">點擊翻面看意思</span>
                       </div>
 
-                      {/* Back Face: Chinese + KK + Zhuyin */}
+                      {/* Back Face: Dual Coding Icon + Chinese + KK + Zhuyin */}
                       <div className="flip-card-back w-full h-full min-h-[104px] px-2.5 py-2 leading-tight overflow-visible rounded-xl border border-amber-400/65 bg-slate-900 flex flex-col justify-between text-left shadow-inner">
                         <div className="w-full flex items-center justify-between gap-1">
-                          <span className="text-[10px] font-bold text-amber-300 truncate leading-tight">
-                            {token.clean || token.raw}
-                          </span>
+                          <div className="flex items-center gap-1 min-w-0">
+                            <DualCodingIcon text={token.clean} fallbackText={meaningShort} size={14} />
+                            <span className="text-[10px] font-bold text-amber-300 truncate leading-tight">
+                              {token.clean || token.raw}
+                            </span>
+                          </div>
                           <Volume2 className="w-3 h-3 text-amber-300 shrink-0" />
                         </div>
                         <div className="my-auto space-y-0.5 leading-tight">
@@ -900,17 +918,25 @@ export const InteractiveSentenceViewer = React.forwardRef<
                     <span key={rippleState.seq} className="word-ripple-ring" aria-hidden="true" />
                   )}
 
-                  {/* 頂部語序對應標籤 + 喇叭 */}
+                  {/* 頂部語序對應標籤 + 雙重編碼意義圖示 + 喇叭 */}
                   <div className="w-full flex items-center justify-between gap-1">
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold border whitespace-nowrap leading-none ${
-                        isSelected && !isStepReading
-                          ? 'bg-slate-950/20 text-slate-950 border-slate-950/30'
-                          : roleTheme.badgeClass
-                      }`}
-                    >
-                      {roleTheme.badge}
-                    </span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-bold border whitespace-nowrap leading-none ${
+                          isSelected && !isStepReading
+                            ? 'bg-slate-950/20 text-slate-950 border-slate-950/30'
+                            : roleTheme.badgeClass
+                        }`}
+                      >
+                        {roleTheme.badge}
+                      </span>
+                      <DualCodingIcon
+                        text={token.clean}
+                        fallbackText={meaningShort}
+                        size={13}
+                        className={isSelected && !isStepReading ? '!text-slate-950' : ''}
+                      />
+                    </div>
                     <Volume2
                       className={`w-3 h-3 shrink-0 ${
                         isSelected && !isStepReading
@@ -1039,6 +1065,12 @@ export const InteractiveSentenceViewer = React.forwardRef<
             {/* Top Row: Word, POS, Audio, Close */}
             <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5 mb-2.5 flex-wrap gap-2">
               <div className="flex items-center gap-2 flex-wrap">
+                <DualCodingIcon
+                  text={selectedWord.word}
+                  fallbackText={selectedWord.translation}
+                  size={18}
+                  className="p-1 rounded-lg bg-slate-950 border border-slate-800"
+                />
                 <span className="text-lg sm:text-xl font-en font-extrabold focus-en">
                   {(() => {
                     const kkForStress = selectedWord.kkPhonetic || getWordKKPhonetic(selectedWord.word, selectedWord.ipa);
@@ -1075,15 +1107,15 @@ export const InteractiveSentenceViewer = React.forwardRef<
                     playSnap();
                     isStartingStepRef.current = true;
                     try {
-                      speakSingleEnglishWord(selectedWord.word, 0.7);
+                      speakSingleEnglishWord(selectedWord.word, 0.75);
                     } finally {
                       isStartingStepRef.current = false;
                     }
                   }}
                   className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 font-mono font-bold text-xs flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums"
-                  title="0.7x 慢讀單字"
+                  title="0.75x 慢讀單字"
                 >
-                  <span>0.7x</span>
+                  <span>0.75x</span>
                 </button>
                 <button
                   type="button"

@@ -1,5 +1,5 @@
 import { Lesson, LessonQuizQuestion, LessonSentencePattern, LessonWordDetail } from '../types';
-import { SrsCardState, isLessonDueForReview } from './srsScheduler';
+import { SrsCardState, isLessonDueForReview, getHighPriorityLessonIds } from './srsScheduler';
 import {
   getSentenceComponents,
   getMandarinPhoneticFromSentence,
@@ -14,6 +14,7 @@ export const DAILY_LAST_DATE_STORAGE_KEY = 'lastDailyDate';
 export const DAILY_MISSION_CHANGED_EVENT = 'fse-daily-mission-changed';
 export const MAX_AI_DAILY_UNITS = 60;
 export const DAILY_MISSION_TARGET_COUNT = 5;
+export const DAILY_MICRO_GOAL_COUNT = 3;
 export const DAILY_AI_TIMEOUT_MS = 12_000;
 
 export interface WeekdayThemeConfig {
@@ -237,7 +238,16 @@ export function saveDailyEngineState(state: DailyEngineState): void {
   try {
     localStorage.setItem(DAILY_ENGINE_STATE_STORAGE_KEY, JSON.stringify(state));
     localStorage.setItem(DAILY_LAST_DATE_STORAGE_KEY, state.lastDailyDate);
-    window.dispatchEvent(new CustomEvent(DAILY_MISSION_CHANGED_EVENT, { detail: state }));
+    const dispatch = () => {
+      try {
+        window.dispatchEvent(new CustomEvent(DAILY_MISSION_CHANGED_EVENT, { detail: state }));
+      } catch {}
+    };
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(dispatch);
+    } else {
+      window.setTimeout(dispatch, 0);
+    }
   } catch {}
 }
 
@@ -301,7 +311,7 @@ export function buildOrLoadDailyMission(
     const nextState: DailyEngineState = {
       ...existing,
       missionLessonIds: missionIds,
-      completedMissionIds: existing.completedMissionIds.filter((id) => missionIds.includes(id)),
+      completedMissionIds: existing.completedMissionIds.filter((id) => validIdSet.has(id)),
       todayAiLessonId: latestTodayAiId || existing.todayAiLessonId,
     };
     if (
@@ -324,24 +334,30 @@ export function buildOrLoadDailyMission(
     return true;
   };
 
-  // 1. 優先放入今日 AI 新單元（若尚無則挑 2 個未學過新單元）
+  // 0. 常忘字／答錯2次／點過「再練」的句子，自動排入隔日今日任務前 2 順位（溫柔加強）
+  const highPriorityIds = getHighPriorityLessonIds(srsMap);
+  let highPriorityAdded = 0;
+  for (const hpId of highPriorityIds) {
+    if (highPriorityAdded >= 2 || picked.length >= DAILY_MISSION_TARGET_COUNT) break;
+    if (addId(hpId)) highPriorityAdded++;
+  }
+
+  // 1. 放入今日 AI 新單元（若尚無則挑未學過新單元）
   if (latestTodayAiId) {
     addId(latestTodayAiId);
   }
-  const newTargetCount = latestTodayAiId ? 2 : 2; // 含今日 AI 單元共 2 句新句（離線直接挑 2 句未學新句）
+  const newTargetCount = Math.min(DAILY_MISSION_TARGET_COUNT, highPriorityAdded + 2);
   const unseenPool = allLessons.filter((l) => !visitedSet.has(l.id) && !srsMap[l.id]);
   for (const l of unseenPool) {
     if (picked.length >= newTargetCount) break;
     addId(l.id);
   }
 
-  // 2. 補入 3 句到期待複習（SRS）
+  // 2. 補入到期待複習（SRS）
   const duePool = allLessons.filter((l) => Boolean(srsMap[l.id]) && isLessonDueForReview(l.id, srsMap));
-  const dueTarget = 3;
-  let dueAdded = 0;
   for (const l of duePool) {
-    if (dueAdded >= dueTarget || picked.length >= DAILY_MISSION_TARGET_COUNT) break;
-    if (addId(l.id)) dueAdded++;
+    if (picked.length >= DAILY_MISSION_TARGET_COUNT) break;
+    addId(l.id);
   }
 
   // 3. 若不足 5 句，優先補未學過，再依日期雜湊穩定輪替現有題庫補滿 5 句
@@ -375,7 +391,7 @@ export function markMissionLessonDone(
   currentState: DailyEngineState,
   lessonId: string
 ): DailyEngineState {
-  if (!lessonId || !currentState.missionLessonIds.includes(lessonId)) {
+  if (!lessonId) {
     return currentState;
   }
   if (currentState.completedMissionIds.includes(lessonId)) {

@@ -214,7 +214,7 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
   const [showTermSuggestions, setShowTermSuggestions] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [browserOffline, setBrowserOffline] = useState<boolean>(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
+    typeof navigator !== 'undefined' && navigator.onLine === false
   );
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -227,6 +227,7 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
   useEffect(() => {
     const onOffline = () => setBrowserOffline(true);
     const onOnline = () => setBrowserOffline(false);
+    setBrowserOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
     return () => {
@@ -235,7 +236,8 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
     };
   }, []);
 
-  const effectiveOffline = Boolean(isOffline) || browserOffline;
+  // 只要 navigator.onLine !== false，絕不鎖死或誤判為離線
+  const effectiveOffline = browserOffline && (typeof navigator !== 'undefined' && navigator.onLine === false);
 
   useEffect(() => {
     isMountedRef.current = true;

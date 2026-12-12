@@ -51,6 +51,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { VoiceToneSelector } from './VoiceToneSelector';
 import { VoiceOrb } from './VoiceOrb';
 import { RippleButton } from './RippleButton';
+import { DualCodingIcon } from './DualCodingIcon';
 import {
   PlaylistItem,
   AudioPlaybackMode,
@@ -107,7 +108,7 @@ import { getSentenceKKPhonetic, getWordKKPhonetic, lookupWordDefinition } from '
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { buildBackchainingSteps } from '../utils/sentenceTrainingEngine';
 import { globalOfflineSpeechPlaylist } from '../utils/offlineSpeechPlaylist';
-import { loadSrsMap, isLessonDueForReview, getDueLessonsCount, rateLessonMemory, formatNextReviewLabel, SrsCardState, MemoryRating } from '../utils/srsScheduler';
+import { loadSrsMap, isLessonDueForReview, getDueLessonsCount, getHighPriorityLessonIds, isHighPriorityLesson, rateLessonMemory, formatNextReviewLabel, SrsCardState, MemoryRating } from '../utils/srsScheduler';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { DAILY_MISSION_CHANGED_EVENT, getTodayDailyMissionLessonIds } from '../utils/dailyEngine';
 
@@ -287,9 +288,18 @@ function pickLockedMicroItems(
   const selected: PlaylistItem[] = [];
   const usedIds = new Set<string>();
 
-  // On initial launch (batchIndex === 0), prioritize today's locked Daily Mission sentences
-  if (batchIndex === 0 && dailyMissionIds.length > 0) {
+  // On initial launch (batchIndex === 0), prioritize up to 2 high-priority forgotten/hard lessons first, then today's locked Daily Mission sentences
+  if (batchIndex === 0) {
     const byId = new Map(allItems.map((it) => [it.lessonId, it]));
+    const highPriorityIds = getHighPriorityLessonIds(srsMap);
+    for (const pId of highPriorityIds) {
+      if (selected.length >= Math.min(2, totalTarget)) break;
+      const candidate = byId.get(pId);
+      if (candidate && !usedIds.has(candidate.lessonId)) {
+        selected.push(candidate);
+        usedIds.add(candidate.lessonId);
+      }
+    }
     for (const missionId of dailyMissionIds) {
       if (selected.length >= totalTarget) break;
       const candidate = byId.get(missionId);
@@ -1133,8 +1143,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     if (!item || isCancelled()) return false;
 
     const activeSpeed = speedMultiplierRef.current;
-    const slowSpeed = Math.max(0.7, Number((activeSpeed * 0.84).toFixed(2)));
-    const normalSpeed = activeSpeed;
+    const isGentleFocusItem = isHighPriorityLesson(item.lessonId, loadSrsMap());
+    const slowSpeed = isGentleFocusItem ? 0.75 : Math.max(0.7, Number((activeSpeed * 0.84).toFixed(2)));
+    const normalSpeed = isGentleFocusItem ? Math.min(activeSpeed, 0.85) : activeSpeed;
     const p = pauseDurationRef.current;
     const mode = playbackModeRef.current;
     const modeMeta = DRIVE_PLAYBACK_MODES.find((m) => m.id === mode) || DRIVE_PLAYBACK_MODES[0];
@@ -3938,6 +3949,19 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         : ''
                     }`}
                   >
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <DualCodingIcon
+                        text={displayEnglish}
+                        fallbackText={displayChinese}
+                        size={17}
+                        showLabel
+                      />
+                      {currentItem && isHighPriorityLesson(currentItem.lessonId, srsMap) && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                          0.75x 溫柔加強
+                        </span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap items-baseline justify-center gap-x-2 sm:gap-x-2.5 gap-y-1">
                       {(() => {
                         const focusedBlockIdx = activeBlockIndex !== null ? activeBlockIndex : tappedBlockIdx;
@@ -4258,22 +4282,15 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               return (
                 <div
                   key={`${playbackMode}-${stName}-${idx}`}
-                  className={`relative flex-1 max-w-[120px] py-1 px-1 rounded-xl text-[10px] sm:text-xs font-bold text-center border transition-colors overflow-hidden ${
+                  className={`relative flex-1 max-w-[120px] py-1 px-1 rounded-xl text-[10px] sm:text-xs font-bold text-center border transition-colors duration-150 overflow-hidden ${
                     isActive
-                      ? 'text-slate-950 font-black border-amber-300 shadow-md shadow-amber-400/25'
+                      ? 'bg-amber-400 text-slate-950 font-semibold border-amber-300 shadow-md shadow-amber-400/25'
                       : isPast
                       ? 'bg-slate-800/80 text-slate-300 border-slate-700/60'
                       : 'bg-slate-950/60 text-slate-500 border-slate-800/80'
                   }`}
                 >
-                  {isActive && (
-                    <motion.div
-                      layoutId="driveActiveStepPill"
-                      className="absolute inset-0 bg-amber-400 rounded-xl z-0"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                    />
-                  )}
-                  <span className="relative z-10 truncate block">{stName}</span>
+                  <span className="truncate block">{stName}</span>
                 </div>
               );
             })}

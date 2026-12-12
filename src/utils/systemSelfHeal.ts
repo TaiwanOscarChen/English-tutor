@@ -88,7 +88,8 @@ const ARRAY_STORAGE_KEYS = new Set([
   'fse_offline_reviewed_vocab_ids',
   'fse_mastered_vocab_ids',
   'fse_ai_tutor_messages',
-  'fse_weakness_vocab_v1'
+  'fse_weakness_vocab_v1',
+  'fse_ai_daily_units'
 ]);
 
 const OBJECT_STORAGE_KEYS = new Set([
@@ -103,7 +104,8 @@ const OBJECT_STORAGE_KEYS = new Set([
   'fse_story_segment_speeds_v1',
   'fse_srs_memory_v1',
   'fse_shadowing_scores_v1',
-  'fse_pronunciation_analytics_v1'
+  'fse_pronunciation_analytics_v1',
+  'fse_daily_engine_state'
 ]);
 
 /**

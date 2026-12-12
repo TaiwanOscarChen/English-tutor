@@ -91,13 +91,9 @@ export const AiQuickDecomposerModal: React.FC<AiQuickDecomposerModalProps> = ({
 
     const sanitizedInput = sanitizeTextToPublicSafe(trimmed);
 
-    // 離線狀態優先檢查（包含瀏覽器真實斷網與模擬無塵室離線模式）
-    let isSimulatedOffline = false;
-    try {
-      isSimulatedOffline = localStorage.getItem('fse_simulated_offline') === 'true';
-    } catch {}
+    // 僅在瀏覽器真實斷網（navigator.onLine === false）時才先改用本機離線備援
     const isCurrentlyOffline =
-      (typeof navigator !== 'undefined' && navigator.onLine === false) || isSimulatedOffline;
+      typeof navigator !== 'undefined' && navigator.onLine === false;
 
     if (isCurrentlyOffline) {
       applyLocalFallback(

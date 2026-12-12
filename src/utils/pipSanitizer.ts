@@ -383,8 +383,12 @@ export function sanitizeLessonToPublicSafe(lesson: Lesson): {
     return cleaned;
   };
 
+  const rawSubject = lesson.components?.subject;
+  const isExplicitEmptySubject = typeof rawSubject === 'string' && rawSubject.trim() === '';
   const sanitizedComponents = {
-    subject: sanitizeComponentField(lesson.components?.subject) || lesson.components?.subject || 'We',
+    subject: isExplicitEmptySubject
+      ? ''
+      : sanitizeComponentField(rawSubject) || rawSubject || '',
     action: sanitizeComponentField(lesson.components?.action) || lesson.components?.action || 'check',
     object: sanitizeComponentField(lesson.components?.object) || lesson.components?.object || 'the tool',
     ...(sanitizeComponentField(lesson.components?.bridge)

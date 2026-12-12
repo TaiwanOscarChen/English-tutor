@@ -272,6 +272,13 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="font-black tracking-tight text-amber-300 text-xs sm:text-sm font-sans whitespace-nowrap">
               FSE Studio
             </span>
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isOffline ? 'bg-amber-400' : 'bg-emerald-400'
+              }`}
+              title={isOffline ? '目前為離線模式（離線快取可用）' : '離線快取就緒'}
+              aria-label={isOffline ? '目前為離線模式' : '離線快取就緒'}
+            />
           </button>
 
           {/* Center: Clean Focus Section Indicator */}

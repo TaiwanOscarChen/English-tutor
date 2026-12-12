@@ -16,6 +16,7 @@ import { VocabFlashcardModal } from './VocabFlashcardModal';
 import { LaserMatchGame } from './LaserMatchGame';
 import { InteractiveSentenceViewer } from './InteractiveSentenceViewer';
 import { queueAutoServerSync } from '../utils/serverSyncService';
+import { mergeDedupedVocab } from '../utils/vocabMerge';
 
 interface FabVocabBankProps {
   speechSpeed: number;
@@ -227,26 +228,10 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
     } catch {}
   };
 
-  const allVocabList = React.useMemo(() => {
-    let combined = [...FAB_VOCAB];
-    if (autoVocab && autoVocab.length > 0) {
-      const newItems = autoVocab.filter(
-        (v) => !combined.some((p) => p.word.toLowerCase() === v.word.toLowerCase())
-      );
-      combined = [...newItems, ...combined];
-    }
-    if (importedVocab && importedVocab.length > 0) {
-      const userItems = importedVocab.map((v) => ({
-        ...v,
-        isImported: true,
-      }));
-      const dedupedRest = combined.filter(
-        (c) => !userItems.some((u) => u.word.toLowerCase() === c.word.toLowerCase())
-      );
-      combined = [...userItems, ...dedupedRest];
-    }
-    return combined;
-  }, [autoVocab, importedVocab]);
+  const allVocabList = React.useMemo(
+    () => mergeDedupedVocab(FAB_VOCAB, autoVocab, importedVocab),
+    [autoVocab, importedVocab]
+  );
 
   const handleToggleMastered = (vocabId: string, e: React.MouseEvent) => {
     e.stopPropagation();

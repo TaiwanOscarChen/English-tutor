@@ -17,8 +17,8 @@ import { ShiftScheduler } from './components/ShiftScheduler';
 import { HandoverReminderBanner } from './components/HandoverReminderBanner';
 import { getStoredGlobalSpeechSpeed, saveGlobalSpeechSpeed } from './utils/speechSpeedCalibrator';
 import { globalOfflineSpeechPlaylist } from './utils/offlineSpeechPlaylist';
-import { OfflineCachePromptBanner } from './components/OfflineCachePromptBanner';
 import { OfflinePlaylistPlayerBar } from './components/OfflinePlaylistPlayerBar';
+import { mergeDedupedVocab } from './utils/vocabMerge';
 import { ScrollToTopButton } from './components/ScrollToTopButton';
 import { TypographyOptimizer } from './components/TypographyOptimizer';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -127,7 +127,7 @@ import { CleanroomScenarioId, getStoredScenario, applyScenarioToDocument } from 
 import { runStorageSelfHealing, runFullSystemDiagnostics } from './utils/systemSelfHeal';
 import { pushLocalProgressToServer, queueAutoServerSync } from './utils/serverSyncService';
 import { useScrollToTop } from './hooks/useScrollToTop';
-import { loadSrsMap, rateLessonMemory, isLessonDueForReview, getDueLessonsCount, SrsCardState, MemoryRating } from './utils/srsScheduler';
+import { loadSrsMap, rateLessonMemory, isLessonDueForReview, getDueLessonsCount, getHighPriorityLessonIds, isHighPriorityLesson, SrsCardState, MemoryRating } from './utils/srsScheduler';
 import {
   loadStoredAiDailyUnits,
   saveStoredAiDailyUnits,
@@ -141,6 +141,7 @@ import {
   formatTaiwanMonthDay,
   DailyEngineState,
   DAILY_MISSION_TARGET_COUNT,
+  DAILY_MICRO_GOAL_COUNT,
 } from './utils/dailyEngine';
 import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2, Calendar, Loader2, X } from 'lucide-react';
 
@@ -497,18 +498,23 @@ export default function App() {
     window.addEventListener(VIEWPORT_FIT_CHANGED_EVENT, syncViewportFit);
     window.addEventListener(DAILY_ACTIVITY_CHANGED_EVENT, syncActivity);
     window.addEventListener('storage', syncMotion);
+    const syncSrs = () => setSrsMap(loadSrsMap());
+    window.addEventListener('fse-srs-updated', syncSrs);
     window.addEventListener('storage', syncStudyScale);
     window.addEventListener('storage', syncViewportFit);
     window.addEventListener('storage', syncActivity);
+    window.addEventListener('storage', syncSrs);
     return () => {
       window.removeEventListener(MOTION_PREF_CHANGED_EVENT, syncMotion);
       window.removeEventListener(STUDY_SCALE_CHANGED_EVENT, syncStudyScale);
       window.removeEventListener(VIEWPORT_FIT_CHANGED_EVENT, syncViewportFit);
       window.removeEventListener(DAILY_ACTIVITY_CHANGED_EVENT, syncActivity);
+      window.removeEventListener('fse-srs-updated', syncSrs);
       window.removeEventListener('storage', syncMotion);
       window.removeEventListener('storage', syncStudyScale);
       window.removeEventListener('storage', syncViewportFit);
       window.removeEventListener('storage', syncActivity);
+      window.removeEventListener('storage', syncSrs);
     };
   }, []);
 
@@ -683,28 +689,6 @@ export default function App() {
       // 若在輸入框內打字或任何彈窗已開啟，不觸發單鍵快捷導航
       if (isInput || anyModalOpenRef.current || e.metaKey || e.ctrlKey || e.altKey) return;
 
-      // 2.5 ArrowLeft / ArrowRight: 每日特訓頁全域切關並同步 localStorage（排除開啟中的子對話框）
-      if (
-        activeTabRef.current === 'daily' &&
-        (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.code === 'ArrowLeft' || e.code === 'ArrowRight')
-      ) {
-        const hasOpenInlineDialog = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
-        const activeList = displayedLessonsRef.current;
-        if (!hasOpenInlineDialog && activeList.length > 0) {
-          e.preventDefault();
-          const isPrev = e.key === 'ArrowLeft' || e.code === 'ArrowLeft';
-          stopAllSpeech();
-          playSnap();
-          setCurrentDailyIndex((prev) => {
-            const cur = ((prev % activeList.length) + activeList.length) % activeList.length;
-            return isPrev
-              ? (cur - 1 + activeList.length) % activeList.length
-              : (cur + 1) % activeList.length;
-          });
-          return;
-        }
-      }
-
       // 3. ? 鍵: 開啟快捷鍵指引
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
@@ -775,6 +759,77 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleSetActiveTab, setCurrentDailyIndex]);
+
+  // Dedicated capture-phase ArrowLeft / ArrowRight handler using always-fresh refs for instant unit switching + localStorage sync
+  const goPrevUnit = useCallback(() => {
+    const activeList = displayedLessonsRef.current;
+    if (!activeList.length) return;
+    stopAllSpeech();
+    playSnap();
+    setCurrentDailyIndex((prev) => {
+      const cur = ((prev % activeList.length) + activeList.length) % activeList.length;
+      return (cur - 1 + activeList.length) % activeList.length;
+    });
+  }, [setCurrentDailyIndex]);
+
+  const goNextUnit = useCallback(() => {
+    const activeList = displayedLessonsRef.current;
+    if (!activeList.length) return;
+    stopAllSpeech();
+    playSnap();
+    setCurrentDailyIndex((prev) => {
+      const cur = ((prev % activeList.length) + activeList.length) % activeList.length;
+      return (cur + 1) % activeList.length;
+    });
+  }, [setCurrentDailyIndex]);
+
+  const goPrevUnitRef = useRef(goPrevUnit);
+  const goNextUnitRef = useRef(goNextUnit);
+  goPrevUnitRef.current = goPrevUnit;
+  goNextUnitRef.current = goNextUnit;
+
+  useEffect(() => {
+    const onArrowKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight' &&
+        e.code !== 'ArrowLeft' &&
+        e.code !== 'ArrowRight'
+      ) {
+        return;
+      }
+      if (activeTabRef.current !== 'daily') return;
+      if (anyModalOpenRef.current) return;
+
+      const isEditableEl = (el: HTMLElement | null) =>
+        Boolean(
+          el &&
+            (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) ||
+              el.isContentEditable ||
+              el.getAttribute('role') === 'textbox')
+        );
+      if (
+        isEditableEl(e.target as HTMLElement | null) ||
+        isEditableEl(document.activeElement as HTMLElement | null)
+      ) {
+        return;
+      }
+
+      const hasOpenInlineDialog = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+      if (hasOpenInlineDialog) return;
+
+      e.preventDefault();
+      if (e.key === 'ArrowLeft' || e.code === 'ArrowLeft') {
+        goPrevUnitRef.current();
+      } else {
+        goNextUnitRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', onArrowKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onArrowKeyDown, { capture: true });
+  }, []);
 
   // Load secondary preferences & diagnostics from LocalStorage on mount (core progress already hydrated synchronously in useState)
   useEffect(() => {
@@ -1098,9 +1153,7 @@ export default function App() {
       });
 
       const isOfflineNow =
-        offlineStatus.isOffline ||
-        offlineStatus.isSimulatedOffline ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false);
+        offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false;
       if (isOfflineNow) return;
       if (autoAiAttemptedDateRef.current === today || hasAutoAiRunToday(today)) return;
 
@@ -1134,16 +1187,14 @@ export default function App() {
       cancelled = true;
       clearInterval(midnightTimer);
     };
-  }, [offlineStatus.isOffline, offlineStatus.isSimulatedOffline, registerGeneratedDailyUnit, visitedLessonIds]);
+  }, [offlineStatus.isOffline, registerGeneratedDailyUnit, visitedLessonIds]);
 
   const handleManualGenerateDailyUnit = useCallback(
     async (options?: { jumpToUnit?: boolean }) => {
       const isOfflineNow =
-        offlineStatus.isOffline ||
-        offlineStatus.isSimulatedOffline ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false);
+        typeof navigator !== 'undefined' && navigator.onLine === false;
       if (isOfflineNow) {
-        setDailyGenerateMessage('目前為離線模式，連線後即可生成今日新單元');
+        setDailyGenerateMessage('目前裝置無網路連線，恢復連線後即可生成今日新單元');
         return false;
       }
       if (isGeneratingDailyUnit || dailyGenerateCooldownSec > 0) return false;
@@ -1177,8 +1228,6 @@ export default function App() {
       }
     },
     [
-      offlineStatus.isOffline,
-      offlineStatus.isSimulatedOffline,
       isGeneratingDailyUnit,
       dailyGenerateCooldownSec,
       registerGeneratedDailyUnit,
@@ -1197,6 +1246,12 @@ export default function App() {
     const missionSet = new Set(dailyMissionLessons.map((l) => l.id));
     return dailyEngineState.completedMissionIds.filter((id) => missionSet.has(id)).length;
   }, [dailyMissionLessons, dailyEngineState.completedMissionIds]);
+
+  const todayMicroDoneCount = dailyEngineState.completedMissionIds.length;
+  const highPriorityCount = React.useMemo(
+    () => getHighPriorityLessonIds(srsMap).length,
+    [srsMap]
+  );
 
   const dueLessonsCount = React.useMemo(
     () => getDueLessonsCount(baseLessons, srsMap),
@@ -1753,7 +1808,7 @@ export default function App() {
               badgeImportedCount={customImportedVocabCount}
               onOpenSystemHealth={() => setIsSystemHealthModalOpen(true)}
               onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-              isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+              isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
               onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
               onOpenSearchModal={() => setIsSearchModalOpen(true)}
               onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
@@ -1857,19 +1912,7 @@ export default function App() {
             </div>
           )}
 
-          {/* Cleanroom Offline Cache Preload Prompt Banner */}
-          {!isMinimal && (
-            <OfflineCachePromptBanner
-              isVisible={offlineStatus.showOfflinePrompt}
-              isOffline={offlineStatus.isOffline}
-              isSimulatedOffline={offlineStatus.isSimulatedOffline}
-              reviewedCount={offlineStatus.reviewedVocabIds.length}
-              totalVocabCount={FAB_VOCAB.length}
-              onOpenFlashcards={offlineStatus.openOfflineFlashcards}
-              onDismiss={offlineStatus.dismissOfflinePrompt}
-              onToggleSimulate={offlineStatus.toggleSimulatedOffline}
-            />
-          )}
+          {/* Cleanroom Offline Cache Ready dot is now integrated cleanly into Header */}
 
           {/* Main Container (140ms non-blocking tab swap + desktop viewport-fit or natural scroll) */}
           <main
@@ -1959,7 +2002,7 @@ export default function App() {
                             <span className="text-amber-300">{streakCount}天</span>
                             <span className="text-slate-600">·</span>
                             <span>
-                              <strong className="text-slate-100">{visitedLessonIds.length}</strong>/{baseLessons.length}
+                              已練 <strong className="text-slate-100">{visitedLessonIds.length}</strong> 句
                             </span>
                           </button>
 
@@ -2001,7 +2044,7 @@ export default function App() {
                                   })}
                                 </div>
                                 <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
-                                  <span>完成進度 {Math.round(progressRatio * 100)}%</span>
+                                  <span>已累積 {visitedLessonIds.length} 句熟練</span>
                                   <span className="text-amber-300 font-bold">連續 {streakCount} 天</span>
                                 </div>
                               </motion.div>
@@ -2009,7 +2052,7 @@ export default function App() {
                           </AnimatePresence>
                         </div>
 
-                        {/* Engine B: Daily 5-Sentence Mission Capsule */}
+                        {/* Micro-Dose Anti-Anxiety Goal Capsule: 🎯 今日 0/3 */}
                         <button
                           type="button"
                           onClick={() => {
@@ -2018,19 +2061,19 @@ export default function App() {
                           }}
                           aria-expanded={showDailyMissionPanel}
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black border transition-all cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
-                            dailyMissionDoneCount >= dailyMissionLessons.length && dailyMissionLessons.length > 0
+                            todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT
                               ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/60 shadow-[0_0_12px_rgba(52,211,153,0.3)]'
                               : showOnlyDailyMission || showDailyMissionPanel
                               ? 'bg-cyan-400 text-slate-950 border-cyan-300'
                               : 'bg-cyan-400/12 hover:bg-cyan-400/20 text-cyan-200 border-cyan-400/40'
                           }`}
-                          title="檢視今日 5 句專屬任務與 AI 今日新單元"
+                          title="今日輕鬆微目標 3 句（完成任意 1 句朗讀或測驗即累積）· 點擊檢視今日任務與完整待複習清單"
                         >
-                          <Calendar className="w-3 h-3 shrink-0" />
+                          <span aria-hidden="true">🎯</span>
                           <span>
-                            今日 {dailyMissionDoneCount}/{dailyMissionLessons.length || DAILY_MISSION_TARGET_COUNT}
+                            今日 {todayMicroDoneCount}/{DAILY_MICRO_GOAL_COUNT}
                           </span>
-                          {dailyMissionDoneCount >= dailyMissionLessons.length && dailyMissionLessons.length > 0 && (
+                          {todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT && (
                             <CheckCircle2 className="w-3 h-3 text-emerald-300 shrink-0" />
                           )}
                         </button>
@@ -2046,18 +2089,22 @@ export default function App() {
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums ${
                             showOnlyDueLessons
                               ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                              : highPriorityCount > 0
+                              ? 'bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 border-amber-400/45'
                               : dueLessonsCount > 0
-                              ? 'bg-amber-400/12 hover:bg-amber-400/20 text-amber-300 border-amber-400/40'
+                              ? 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-slate-700'
                               : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-slate-700'
                           }`}
-                          title={showOnlyDueLessons ? '退出待複習篩選' : '篩選今日到期句型'}
+                          title={showOnlyDueLessons ? '退出待複習篩選' : `檢視完整待複習清單（目前 ${dueLessonsCount} 句，每天練 3 句就很棒）`}
                         >
                           <Clock className="w-3 h-3 shrink-0" />
                           <span>
                             {showOnlyDueLessons
-                              ? `複習中 (${filteredLessons.length})`
+                              ? '複習清單中'
+                              : highPriorityCount > 0
+                              ? `溫柔加強 (${highPriorityCount})`
                               : dueLessonsCount > 0
-                              ? `待複習 ${dueLessonsCount}`
+                              ? '待複習清單'
                               : '已清空'}
                           </span>
                         </button>
@@ -2150,7 +2197,8 @@ export default function App() {
                   <AnimatePresence>
                     {showDailyMissionPanel && !isMinimal && (() => {
                       const todayTheme = getTodayWeekdayTheme();
-                      const isOfflineNow = offlineStatus.isOffline || offlineStatus.isSimulatedOffline;
+                      const isOfflineNow =
+                        offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false;
                       return (
                         <motion.div
                           key="daily-mission-panel"
@@ -2169,9 +2217,9 @@ export default function App() {
                               <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[10px] font-bold text-amber-300">
                                 {todayTheme.weekdayLabel}主題 · {todayTheme.themeTitle}
                               </span>
-                              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                                進度 {dailyMissionDoneCount}/{dailyMissionLessons.length}
-                              </span>
+                                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                                  微目標 {todayMicroDoneCount}/{DAILY_MICRO_GOAL_COUNT} · 任務 {dailyMissionDoneCount}/{dailyMissionLessons.length}
+                                </span>
                             </div>
 
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -2224,8 +2272,25 @@ export default function App() {
                                     : 'bg-slate-900 hover:bg-slate-800 text-cyan-200 border-cyan-500/40'
                                 }`}
                               >
-                                {showOnlyDailyMission ? '退出今日鎖定' : '依序特訓今日 5 句'}
+                                {showOnlyDailyMission ? '退出今日鎖定' : '依序特訓今日任務'}
                               </button>
+
+                              {dueLessonsCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playSnap();
+                                    setShowOnlyDailyMission(false);
+                                    setShowOnlyImportedLessons(false);
+                                    setShowOnlyDueLessons(true);
+                                    setCurrentDailyIndex(0);
+                                    setShowDailyMissionPanel(false);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-amber-400/40 bg-slate-900 hover:bg-slate-800 text-amber-200 cursor-pointer transition-colors whitespace-nowrap"
+                                >
+                                  完整待複習清單
+                                </button>
+                              )}
 
                               <button
                                 type="button"
@@ -2248,6 +2313,7 @@ export default function App() {
                             {dailyMissionLessons.map((mLesson, mIdx) => {
                               const isDone = dailyEngineState.completedMissionIds.includes(mLesson.id);
                               const isCurrent = currentDailyLesson?.id === mLesson.id;
+                              const isPriority = isHighPriorityLesson(mLesson.id, srsMap);
                               const isDue = isLessonDueForReview(mLesson.id, srsMap);
                               return (
                                 <button
@@ -2266,12 +2332,18 @@ export default function App() {
                                       ? 'bg-cyan-400/20 border-cyan-400 text-white'
                                       : isDone
                                       ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100 hover:bg-emerald-900/40'
+                                      : isPriority
+                                      ? 'bg-amber-950/25 border-amber-400/45 text-amber-100 hover:bg-amber-950/40'
                                       : 'bg-slate-900/90 border-slate-800 text-slate-200 hover:border-cyan-400/45 hover:bg-slate-800/80'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
                                     <span className="font-black text-cyan-300">#{mIdx + 1}</span>
-                                    {mLesson.isAiDaily ? (
+                                    {isPriority ? (
+                                      <span className="px-1 py-0.5 rounded bg-amber-400/20 text-amber-200 font-bold text-[9px] leading-none">
+                                        0.75x 溫柔加強
+                                      </span>
+                                    ) : mLesson.isAiDaily ? (
                                       <span className="px-1 py-0.5 rounded bg-amber-400/20 text-amber-200 font-bold text-[9px] leading-none">
                                         ✨ AI新句
                                       </span>
@@ -2392,7 +2464,7 @@ export default function App() {
                       onGenerateDailyUnit={() => handleManualGenerateDailyUnit({ jumpToUnit: true })}
                       isGeneratingDailyUnit={isGeneratingDailyUnit}
                       dailyGenerateCooldownSec={dailyGenerateCooldownSec}
-                      isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+                      isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
                       dailyGenerateMessage={dailyGenerateMessage}
                     />
                   )}
@@ -2583,7 +2655,7 @@ export default function App() {
                 <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-1.5 w-full backdrop-blur-md shadow-lg overflow-hidden litho-laser-line shrink-0">
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 sm:gap-1.5 w-full relative">
                     {[
-                      { id: 'vocab', label: '單字庫', icon: BookOpen, count: FAB_VOCAB.length + importedVocab.length },
+                      { id: 'vocab', label: '單字庫', icon: BookOpen, count: mergeDedupedVocab(FAB_VOCAB, threeDayBundle?.vocab, importedVocab).length },
                       { id: 'aoi-guide', label: 'AOI 講義', icon: GraduationCap, count: 4 },
                       { id: 'bookmarks', label: '收藏', icon: Bookmark, count: bookmarkedLessons.length },
                       { id: 'tutor', label: 'AI 教練', icon: Bot, count: null },
@@ -2599,20 +2671,13 @@ export default function App() {
                             playSnap();
                             setKnowledgeSubTab(sub.id as any);
                           }}
-                          className={`relative py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-black transition-colors duration-100 flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
+                          className={`py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs transition-colors duration-150 flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
                             isSelected
-                              ? 'text-slate-950 font-black'
-                              : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                              ? 'bg-amber-400 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                              : 'font-bold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
                           }`}
                         >
-                          {isSelected && (
-                            <motion.span
-                              layoutId="knowledgeSubTabPill"
-                              transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                              className="absolute inset-0 rounded-xl bg-amber-400 shadow-md shadow-amber-500/20"
-                            />
-                          )}
-                          <span className="relative z-10 flex items-center gap-1 min-w-0">
+                          <span className="flex items-center gap-1 min-w-0">
                             <Icon className={`w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 ${isSelected ? 'text-slate-950 stroke-[2.5]' : 'text-slate-400 group-hover:text-amber-300'}`} />
                             <span className="tracking-tight">{sub.label}</span>
                             {sub.count !== null && (
@@ -2733,7 +2798,7 @@ export default function App() {
                     {knowledgeSubTab === 'tutor' && (
                       <AiTutorChat
                         speechSpeed={speechSpeed}
-                        isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+                        isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
                         onDecomposePhrase={(phrase) => {
                           setDecomposerInitialSentence(phrase);
                           setIsDecomposerModalOpen(true);
@@ -3034,7 +3099,7 @@ export default function App() {
       {/* Offline Speech Playlist Floating Bar (Hidden & Paused in Car Audio Mode) */}
       <OfflinePlaylistPlayerBar
         onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
-        isOffline={offlineStatus.isOffline || offlineStatus.isSimulatedOffline}
+        isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
         hidden={activeTab === 'drive'}
       />
 

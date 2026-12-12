@@ -113,9 +113,9 @@ export const SvoLegoFactory: React.FC<SvoLegoFactoryProps> = ({ speechSpeed = 0.
   };
 
   return (
-    <div className="p-3 rounded-xl bg-[#111827] border border-slate-800/90 space-y-2.5">
+    <div className="p-3 rounded-xl bg-[#111827] border border-slate-800/90 space-y-2.5 min-w-0 max-w-full overflow-x-hidden">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 max-w-full">
         <div className="flex items-center gap-1.5 min-w-0">
           <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span className="text-xs font-mono font-black text-amber-300">
@@ -137,9 +137,9 @@ export const SvoLegoFactory: React.FC<SvoLegoFactoryProps> = ({ speechSpeed = 0.
       </div>
 
       {/* 3-Column Clickable Lego Blocks */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 min-w-0 max-w-full">
         {/* Column 1: Verb V */}
-        <div className="p-2 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5">
+        <div className="p-2 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5 min-w-0 max-w-full overflow-hidden">
           <div className="text-[10px] font-mono font-black text-rose-300 px-1 flex items-center justify-between">
             <span>[動作 V]</span>
             <span className="text-slate-500">做什麼</span>
@@ -169,7 +169,7 @@ export const SvoLegoFactory: React.FC<SvoLegoFactoryProps> = ({ speechSpeed = 0.
         </div>
 
         {/* Column 2: Object O */}
-        <div className="p-2 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5">
+        <div className="p-2 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5 min-w-0 max-w-full overflow-hidden">
           <div className="text-[10px] font-mono font-black text-emerald-300 px-1 flex items-center justify-between">
             <span>[對象 O]</span>
             <span className="focus-meta">哪個部件</span>
@@ -199,7 +199,7 @@ export const SvoLegoFactory: React.FC<SvoLegoFactoryProps> = ({ speechSpeed = 0.
         </div>
 
         {/* Column 3: Status / Complement */}
-        <div className="p-2 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5">
+        <div className="p-2 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5 min-w-0 max-w-full overflow-hidden">
           <div className="text-[10px] font-mono font-black text-cyan-300 px-1 flex items-center justify-between">
             <span>[狀態 / 補語]</span>
             <span className="focus-meta">狀況與時機</span>

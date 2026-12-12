@@ -3,9 +3,10 @@ import { Lesson, VocabItem } from '../types';
 import { Zap, RotateCcw, Sparkles, Volume2 } from 'lucide-react';
 import { lookupWordDefinition } from '../utils/wordDictionary';
 import { speakSingleEnglishWord } from '../utils/speech';
-import { playSnap, playSuccess, playError } from '../utils/uiSound';
+import { playSnap, playSuccess } from '../utils/uiSound';
 import { RippleButton } from './RippleButton';
 import { triggerFloatingFeedback } from './FloatingFeedback';
+import { DualCodingIcon } from './DualCodingIcon';
 
 interface MatchPair {
   id: string;
@@ -28,6 +29,7 @@ interface LaserMatchGameProps {
   vocabList?: VocabItem[];
   speechSpeed?: number;
   onAllMatched?: () => void;
+  onWrongMatch?: (word?: string) => void;
 }
 
 const FALLBACK_FAB_PAIRS: MatchPair[] = [
@@ -95,12 +97,14 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
   vocabList,
   speechSpeed = 0.85,
   onAllMatched,
+  onWrongMatch,
 }) => {
   const [roundSeed, setRoundSeed] = useState(1);
   const [selectedLeftId, setSelectedLeftId] = useState<string | null>(null);
   const [matchedIds, setMatchedIds] = useState<string[]>([]);
   const [flashingGoldIds, setFlashingGoldIds] = useState<string[]>([]);
   const [wrongPair, setWrongPair] = useState<{ leftId: string; rightId: string } | null>(null);
+  const [gentleTipWord, setGentleTipWord] = useState<string | null>(null);
   const [beams, setBeams] = useState<LaserBeam[]>([]);
   const [combo, setCombo] = useState(0);
 
@@ -173,6 +177,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
     setMatchedIds([]);
     setFlashingGoldIds([]);
     setWrongPair(null);
+    setGentleTipWord(null);
     setBeams([]);
     setCombo(0);
   }, [sourceKey, roundSeed]);
@@ -228,6 +233,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
     if (isCorrect) {
       const nextCombo = combo + 1;
       setCombo(nextCombo);
+      setGentleTipWord(null);
       playSuccess();
       setFlashingGoldIds((prev) => [...prev, rightPair.id]);
       setSelectedLeftId(null);
@@ -248,15 +254,18 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
         }
       }, 360);
     } else {
+      const leftPair = pairs.find((p) => p.id === selectedLeftId);
       setCombo(0);
-      playError();
+      playSnap();
       setWrongPair({ leftId: selectedLeftId, rightId: rightPair.id });
+      setGentleTipWord(leftPair?.en || null);
+      onWrongMatch?.(leftPair?.en);
       setSelectedLeftId(null);
 
       window.setTimeout(() => {
         setBeams((prev) => prev.filter((b) => b.id !== beamId));
         setWrongPair(null);
-      }, 300);
+      }, 360);
     }
   };
 
@@ -303,7 +312,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
               <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#fbbf24" floodOpacity="0.95" />
             </filter>
             <filter id="laser-red-glow" x="-30%" y="-30%" width="160%" height="160%">
-              <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#f43f5e" floodOpacity="0.95" />
+              <feDropShadow dx="0" dy="0" stdDeviation="3.5" floodColor="#f59e0b" floodOpacity="0.85" />
             </filter>
           </defs>
           {beams.map((beam) => (
@@ -313,7 +322,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
                 y1={beam.y1}
                 x2={beam.x2}
                 y2={beam.y2}
-                stroke={beam.status === 'correct' ? '#fbbf24' : '#f43f5e'}
+                stroke={beam.status === 'correct' ? '#fbbf24' : '#f59e0b'}
                 strokeWidth="3.2"
                 strokeLinecap="round"
                 filter={beam.status === 'correct' ? 'url(#laser-gold-glow)' : 'url(#laser-red-glow)'}
@@ -323,13 +332,13 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
                 cx={beam.x1}
                 cy={beam.y1}
                 r="4"
-                fill={beam.status === 'correct' ? '#fef08a' : '#fda4af'}
+                fill={beam.status === 'correct' ? '#fef08a' : '#fde68a'}
               />
               <circle
                 cx={beam.x2}
                 cy={beam.y2}
                 r="4"
-                fill={beam.status === 'correct' ? '#fef08a' : '#fda4af'}
+                fill={beam.status === 'correct' ? '#fef08a' : '#fde68a'}
               />
             </g>
           ))}
@@ -380,13 +389,16 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
                         : isFlashing
                         ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.65)] scale-[1.03]'
                         : isWrong
-                        ? 'animate-shake bg-rose-500/20 border-rose-400 text-rose-200'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-100'
                         : isSelected
                         ? 'bg-amber-400/20 border-amber-400 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.3)] scale-[1.02]'
                         : 'bg-slate-900/95 border-slate-700/90 text-slate-100 hover:border-amber-400/60 hover:bg-slate-800/90'
                     }`}
                   >
-                    <span className="font-en font-extrabold text-sm truncate">{pair.en}</span>
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <DualCodingIcon text={pair.en} fallbackText={pair.zh} size={13} className="shrink-0" />
+                      <span className="font-en font-extrabold text-sm truncate">{pair.en}</span>
+                    </span>
                     <Volume2
                       className={`w-3.5 h-3.5 shrink-0 ${
                         isFlashing ? 'text-slate-950' : isSelected ? 'text-amber-300' : 'text-slate-500'
@@ -419,7 +431,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
                         : isFlashing
                         ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_18px_rgba(251,191,36,0.65)] scale-[1.03]'
                         : isWrong
-                        ? 'animate-shake bg-rose-500/20 border-rose-400 text-rose-200'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-100'
                         : selectedLeftId
                         ? 'bg-slate-900/95 border-sky-500/45 text-slate-100 hover:border-amber-400 hover:bg-amber-400/10'
                         : 'bg-slate-900/95 border-slate-700/90 text-slate-300 hover:border-slate-600'
@@ -442,6 +454,19 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
           </div>
         )}
       </div>
+
+      {gentleTipWord && !allCleared && (
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-950/35 border border-amber-400/40 text-[11px] text-amber-200">
+          <span>差一點點！先聽一次 0.75x 再試，忘記 5 次是正常的</span>
+          <button
+            type="button"
+            onClick={() => speakSingleEnglishWord(gentleTipWord, 0.75)}
+            className="px-2 py-0.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-100 text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0"
+          >
+            0.75x 聽「{gentleTipWord}」
+          </button>
+        </div>
+      )}
     </div>
   );
 };

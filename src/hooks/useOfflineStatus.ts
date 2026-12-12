@@ -23,14 +23,20 @@ export interface OfflineStatusState {
 export function useOfflineStatus(): OfflineStatusState {
   const [isBrowserOffline, setIsBrowserOffline] = useState<boolean>(() => {
     if (typeof window !== 'undefined' && typeof navigator !== 'undefined') {
-      return !navigator.onLine;
+      return navigator.onLine === false;
     }
     return false;
   });
 
   const [isSimulatedOffline, setIsSimulatedOffline] = useState<boolean>(() => {
+    // 嚴格區分「離線快取就緒」與「裝置真正斷網」：只要瀏覽器在線，啟動時清除任何殘留的模擬離線旗標，避免誤鎖 AI 功能
     if (typeof window !== 'undefined') {
-      return localStorage.getItem(STORAGE_KEY_SIMULATED_OFFLINE) === 'true';
+      try {
+        if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+          localStorage.removeItem(STORAGE_KEY_SIMULATED_OFFLINE);
+          localStorage.removeItem('fse_simulated_offline');
+        }
+      } catch {}
     }
     return false;
   });
@@ -49,7 +55,8 @@ export function useOfflineStatus(): OfflineStatusState {
     return [];
   });
 
-  const isOffline = isBrowserOffline || isSimulatedOffline;
+  // 全站離線判斷嚴格以瀏覽器真實斷網狀態為準（navigator.onLine === false）
+  const isOffline = isBrowserOffline;
 
   // Listen to browser network changes
   useEffect(() => {
@@ -68,8 +75,9 @@ export function useOfflineStatus(): OfflineStatusState {
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Initial check
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    // Initial check: only trigger offline state when navigator.onLine === false
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsBrowserOffline(true);
       setShowOfflinePrompt(true);
       setOfflineLastDetectedAt(Date.now());
       globalOfflineSpeechPlaylist.handleOfflineDetected();

@@ -17,10 +17,11 @@ import { RippleButton } from './RippleButton';
 import { TiltCard } from './TiltCard';
 import { LaserMatchGame } from './LaserMatchGame';
 import { SentenceMethodTrainer, TrainingMethodId } from './SentenceMethodTrainer';
+import { DualCodingIcon } from './DualCodingIcon';
 import { triggerFloatingFeedback } from './FloatingFeedback';
 import { useToast } from '../context/ToastContext';
 import { motion, AnimatePresence } from 'motion/react';
-import { SrsCardState, MemoryRating, formatNextReviewLabel } from '../utils/srsScheduler';
+import { SrsCardState, MemoryRating, formatNextReviewLabel, recordLessonMistake, recordLessonCorrectAnswer } from '../utils/srsScheduler';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { buildDrivePlaylist, buildDriveStoryScript, sleepWithCancel, speakAsync } from '../utils/drivingAudioPlayer';
 
@@ -59,15 +60,19 @@ interface LessonCardProps {
 const LESSON_NOTES_STORAGE_KEY = 'fab_fse_lesson_notes';
 
 function formatConciseUnitTitle(rawScenario: string, unitNumber: number): string {
-  const cleaned = (rawScenario || '')
+  const cleaned = String(rawScenario ?? '')
+    .trim()
+    .replace(/^(單元\s*\d+\s*[·\-:：]\s*)+/g, '')
     .replace(/^🎬\s*/g, '')
     .replace(/【[^】]*】/g, '')
+    .replace(/^(單元\s*\d+\s*[·\-:：]\s*)+/g, '')
     .replace(/^(?:實戰情境|情境|公開光學檢測|光學檢測|無塵室實戰|每日特訓)\s*[·:：\-—]*\s*/g, '')
     .replace(/^(?:公開光學檢測|光學檢測|無塵室)\s*[·:：\-—]*\s*/g, '')
+    .replace(/^(單元\s*\d+\s*[·\-:：]\s*)+/g, '')
     .replace(/\s*[\(（][^\)）]*[\)）]/g, '')
     .trim();
-  const shortTopic = cleaned.length > 14 ? cleaned.slice(0, 14) : cleaned || '核心句型';
-  return `單元 ${unitNumber} · ${shortTopic}`;
+  const cleanTitle = cleaned || '核心句型';
+  return `單元 ${unitNumber} · ${cleanTitle}`;
 }
 
 const LessonCardComponent: React.FC<LessonCardProps> = ({
@@ -395,7 +400,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       const mySession = ++drillSessionRef.current;
       setIsPlaying(true);
       setIsEnhancedPlaying(false);
-      const effectiveSpeed = customSpeed || currentSpeed;
+      const effectiveSpeed = customSpeed || (!targetText && srsState?.needsGentleSlow ? 0.75 : currentSpeed);
 
       // 若使用者於語音中心開啟「🇹🇼 台英雙語對照教學」，點擊主發音鈕自動執行中英雙語導讀
       if (!targetText && getPreferredAccentMode() === 'tw_mandarin_bilingual') {
@@ -565,7 +570,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       drillSessionRef.current !== mySession || !isSpeechSessionActive(audioSessionId);
     const target = currentSentence.english;
     const stages: Array<{ stage: 1 | 2 | 3; rate: number }> = [
-      { stage: 1, rate: 0.7 },
+      { stage: 1, rate: 0.75 },
       { stage: 2, rate: 0.85 },
       { stage: 3, rate: 1.0 },
     ];
@@ -966,6 +971,8 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     if (q && optIdx === q.correctIndex) {
       playSuccess();
       triggerHapticPhraseComplete();
+      recordLessonCorrectAnswer(lesson.id);
+      markLessonCompleted();
       const allAnswered = Object.keys(nextAnswers).length === practiceQuestions.length;
       const allCorrect =
         allAnswered &&
@@ -978,11 +985,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       });
       if (allCorrect) {
         setQuizBurstKey((k) => k + 1);
-        markLessonCompleted();
       }
     } else {
-      playError();
-      triggerHapticWarning();
+      playSnap();
+      recordLessonMistake(lesson.id);
       setWrongQuizShakeKey(`${qIdx}-${optIdx}`);
       setHighlightSvo('action');
       if (quizShakeTimerRef.current) clearTimeout(quizShakeTimerRef.current);
@@ -990,7 +996,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         quizShakeTimerRef.current = null;
         setWrongQuizShakeKey(null);
         setHighlightSvo(null);
-      }, 650);
+      }, 450);
     }
   };
 
@@ -1231,11 +1237,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         playSuccess();
         triggerHapticPhraseComplete();
         setBuilderBurstKey((k) => k + 1);
+        recordLessonCorrectAnswer(lesson.id);
         markLessonCompleted();
       }
     } else {
-      playError();
-      triggerHapticWarning();
+      playSnap();
+      recordLessonMistake(lesson.id, clickedTile?.text);
       setBuilderErrorTile(tileId);
       if (expected) {
         setBuilderExpectedHintId(expected.id);
@@ -1247,7 +1254,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         setBuilderErrorTile(null);
         setBuilderExpectedHintId(null);
         setHighlightSvo(null);
-      }, 750);
+      }, 2400);
     }
   };
 
@@ -1557,17 +1564,17 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
       {/* Main 2-Column Integrated Balanced Grid (Viewport-Fit Internal Scroll on lg+) */}
       <div
-        className={`p-2.5 sm:p-3 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch ${
+        className={`p-2.5 sm:p-3 grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch min-w-0 max-w-full overflow-x-hidden ${
           viewportFitMode ? 'lg:flex-1 lg:min-h-0 lg:overflow-hidden' : ''
         }`}
       >
         
         {/* Left Column: Active Sentence Hero Display & Speech Player */}
-        <div className="lg:col-span-6 flex flex-col gap-2 min-w-0 h-full min-h-0">
-          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 flex-1 min-h-0 justify-between overflow-hidden">
-            {/* Pinned Sentence Switcher with 180ms Spring Sliding Pill */}
-            <div className="px-3 pt-2 pb-1.5 border-b border-slate-800/80 shrink-0">
-              <div className="flex items-center justify-between bg-slate-900/80 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full">
+        <div className="lg:col-span-6 flex flex-col gap-2 min-w-0 max-w-full overflow-x-hidden h-full min-h-0">
+          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 max-w-full flex-1 min-h-0 justify-between overflow-hidden">
+            {/* Pinned Sentence Switcher (Direct button active styles, zero layoutId misalignment) */}
+            <div className="px-3 pt-2 pb-1.5 border-b border-slate-800/80 shrink-0 min-w-0 max-w-full">
+              <div className="flex items-center justify-between bg-slate-900/80 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full max-w-full min-w-0">
                 {allSentences.map((s, idx) => {
                   const isCurSentence = activeSentenceIndex === idx;
                   return (
@@ -1575,20 +1582,13 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       key={s.id || idx}
                       type="button"
                       onClick={() => handleSelectSentencePattern(idx)}
-                      className={`relative flex-1 py-1.5 px-2 rounded-md text-xs font-black transition-colors duration-150 cursor-pointer text-center whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      className={`flex-1 py-1.5 px-2 rounded-md text-xs transition-colors duration-150 cursor-pointer text-center whitespace-nowrap truncate min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                         isCurSentence
-                          ? 'text-slate-950 font-black'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                          ? 'bg-amber-400 text-slate-950 font-semibold shadow-xs'
+                          : 'font-bold text-slate-300 hover:text-white hover:bg-slate-800/60'
                       }`}
                     >
-                      {isCurSentence && (
-                        <motion.span
-                          layoutId="lessonSentencePill"
-                          transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                          className="absolute inset-0 rounded-md bg-amber-400 shadow-xs"
-                        />
-                      )}
-                      <span className="relative z-10">{s.tag.replace(/\s*\([^)]*\)/g, '')}</span>
+                      <span>{s.tag.replace(/\s*\([^)]*\)/g, '')}</span>
                     </button>
                   );
                 })}
@@ -1596,7 +1596,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             </div>
 
             {/* Scrollable Middle Learning Content (Left Column — always overflow-y-auto so enlarged study font never clips) */}
-            <div className="px-3 py-2 flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto scrollbar-thin">
+            <div className="px-3 py-2 flex flex-col gap-2 flex-1 min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin">
             {/* Active English Sentence Display (3D Flip Self-Test built directly into Hero Card) */}
             <motion.div
               key={`${lesson.id}-${activeSentenceIndex}`}
@@ -1878,7 +1878,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         ? 'bg-amber-400/20 text-amber-200 border-amber-400 font-black'
                         : 'bg-slate-950 hover:bg-slate-800 text-slate-200 border-slate-700'
                     }`}
-                    title="逐字慢讀 (S)"
+                    title="0.75x 逐字慢讀 (S) · 先只聽 2 遍 → 氣音跟唸 → 出聲"
                   >
                     <span aria-hidden="true">{isSlowStepReading ? '■' : '🐢'}</span>
                     <span>{isSlowStepReading ? '停止' : '慢讀'}</span>
@@ -1895,7 +1895,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                         : 'bg-[#0B1120] hover:bg-slate-800 text-amber-300 border-amber-400/45'
                     }`}
-                    title="三段加速跟讀：0.7x → 0.85x → 1.0x"
+                    title="三段加速跟讀：0.75x 氣音 → 0.85x → 1.0x"
                   >
                     <Zap className="w-3.5 h-3.5 shrink-0" />
                     <span>{isThreeSpeedPlaying ? `第 ${threeSpeedStage}/3 段` : '三段加速'}</span>
@@ -1920,7 +1920,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 </RippleButton>
               </div>
 
-              {/* 三段加速跟讀即時進度條（0.7x → 停2s → 0.85x → 停2s → 1.0x → 停2s） */}
+              {/* 三段加速跟讀即時進度條（0.75x 氣音 → 0.85x → 1.0x） */}
               {isThreeSpeedPlaying && threeSpeedStage > 0 && (
                 <div className="px-3 py-2 bg-[#0B1120] border-t border-amber-400/35 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono">
@@ -1929,17 +1929,22 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     </span>
                     <span className="text-cyan-300 font-bold tabular-nums">
                       {threeSpeedCountdown !== null
-                        ? `請開口跟唸 (${threeSpeedCountdown}s)`
+                        ? threeSpeedStage === 1
+                          ? `用氣音動嘴型跟唸 (${threeSpeedCountdown}s)`
+                          : `請輕鬆開口跟唸 (${threeSpeedCountdown}s)`
                         : threeSpeedStage === 1
-                        ? '0.7x 慢讀示範'
+                        ? '0.75x 慢讀示範'
                         : threeSpeedStage === 2
                         ? '0.85x 順口連讀'
                         : '1.0x 原速實戰'}
                     </span>
                   </div>
+                  <div className="text-[10px] text-slate-400">
+                    先只聽 2 遍 → 用氣音只動嘴型跟唸 → 順了再出聲
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[
-                      { idx: 1, label: '1/3 · 0.7x' },
+                      { idx: 1, label: '1/3 · 0.75x' },
                       { idx: 2, label: '2/3 · 0.85x' },
                       { idx: 3, label: '3/3 · 1.0x' },
                     ].map((st) => (
@@ -2034,11 +2039,11 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         </div>
 
         {/* Right Column: Integrated SVO Breakdown & Context (Symmetric Twin Shell with Internal Scroll) */}
-        <div className="lg:col-span-6 flex flex-col gap-2 min-w-0 h-full min-h-0">
-          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 flex-1 min-h-0 justify-between overflow-hidden">
-            {/* Pinned Segmented Detail Tabs with 180ms Spring Sliding Pill */}
-            <div className="px-3 pt-2 pb-1.5 border-b border-slate-800/80 shrink-0">
-              <div role="tablist" aria-label="句型學習模式" className="grid grid-cols-4 bg-slate-900/75 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full max-w-full">
+        <div className="lg:col-span-6 flex flex-col gap-2 min-w-0 max-w-full overflow-x-hidden h-full min-h-0">
+          <div className="bg-slate-950/90 rounded-xl border border-slate-800 flex flex-col relative min-w-0 max-w-full flex-1 min-h-0 justify-between overflow-hidden">
+            {/* Pinned Segmented Detail Tabs (Direct button active styles, zero layoutId misalignment) */}
+            <div className="px-3 pt-2 pb-1.5 border-b border-slate-800/80 shrink-0 min-w-0 max-w-full">
+              <div role="tablist" aria-label="句型學習模式" className="grid grid-cols-4 bg-slate-900/75 p-0.5 rounded-lg border border-slate-800/90 gap-1 w-full max-w-full min-w-0">
                   {[
                     { id: 'svo', label: '1. 拆解', icon: LayoutGrid, done: false },
                     { id: 'builder', label: '2. 盲測', icon: Layers, done: builderSelectedOrder.length === targetSvoTiles.length && targetSvoTiles.length > 0 },
@@ -2057,22 +2062,15 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           playSnap();
                           setActiveDetailTab(tab.id as any);
                         }}
-                        className={`relative py-1.5 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs font-black transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                        className={`py-1.5 px-1 sm:px-2 rounded-md text-[11px] sm:text-xs transition-colors duration-150 cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                           isCur
-                            ? 'text-slate-950'
+                            ? 'bg-amber-400 text-slate-950 font-semibold shadow-xs'
                             : tab.done
-                            ? 'bg-emerald-950/50 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-900/50'
-                            : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                            ? 'font-bold bg-emerald-950/50 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-900/50'
+                            : 'font-bold text-slate-300 hover:text-white hover:bg-slate-800/60'
                         }`}
                       >
-                        {isCur && (
-                          <motion.span
-                            layoutId="lessonDetailTabPill"
-                            transition={{ type: 'spring', stiffness: 520, damping: 36 }}
-                            className="absolute inset-0 rounded-md bg-amber-400 shadow-xs"
-                          />
-                        )}
-                        <span className="relative z-10 flex items-center justify-center gap-1 min-w-0">
+                        <span className="flex items-center justify-center gap-1 min-w-0">
                           <TabIcon className={`hidden sm:inline-block w-3.5 h-3.5 shrink-0 ${isCur ? 'text-slate-950 stroke-[2.4]' : tab.done ? 'text-emerald-400' : 'text-slate-400'}`} />
                           <span className="truncate">{tab.label}</span>
                           {tab.done && (
@@ -2088,7 +2086,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             </div>
 
             {/* Scrollable Middle Learning Content (Right Column) */}
-            <div className="px-3 py-2 flex-1 flex flex-col min-h-0 overflow-y-auto scrollbar-thin">
+            <div className="px-3 py-2 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin">
                   {/* Tab 1: Calm SVO Breakdown (Role + English + Concise Chinese ONLY, zero redundant phonetics) */}
                   {activeDetailTab === 'svo' && (() => {
                     const effectiveSvo = highlightSvo || lockedSvo;
@@ -2652,6 +2650,17 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                               </RippleButton>
                             </div>
                           </div>
+                        ) : builderErrorTile ? (
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-950/40 border border-amber-400/45 text-[11px] text-amber-200 font-medium">
+                            <span>差一點點！先聽一次 0.75x 再試，忘記 5 次是正常的</span>
+                            <button
+                              type="button"
+                              onClick={() => handleListenSpeech(0.75, undefined, true)}
+                              className="px-2 py-0.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-200 text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              0.75x 慢聽
+                            </button>
+                          </div>
                         ) : (
                           <div className="text-[10px] text-slate-400 font-mono text-center tabular-nums">
                             進度：{builderSelectedOrder.length} / {targetSvoTiles.length}
@@ -2693,7 +2702,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                   : isDragging
                                   ? `${tile.color} scale-[1.06] shadow-2xl shadow-amber-500/25 border-amber-400 ring-2 ring-amber-400/70 cursor-grabbing z-20`
                                   : isError
-                                  ? 'bg-rose-950/90 border-rose-400 ring-1 ring-rose-400 animate-shake cursor-pointer'
+                                  ? 'bg-amber-950/60 border-amber-400/80 ring-1 ring-amber-400/60 cursor-pointer'
                                   : isExpectedHint
                                   ? 'bg-amber-400/15 border-amber-400 ring-2 ring-amber-400/70 cursor-grab'
                                   : `${tile.color} hover:bg-slate-800/90 hover:border-slate-700 cursor-grab active:cursor-grabbing`
@@ -2772,7 +2781,11 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           currentLesson={lesson}
                           allLessons={allLessons}
                           speechSpeed={currentSpeed}
-                          onAllMatched={() => markLessonCompleted()}
+                          onAllMatched={() => {
+                            recordLessonCorrectAnswer(lesson.id);
+                            markLessonCompleted();
+                          }}
+                          onWrongMatch={(word) => recordLessonMistake(lesson.id, word)}
                         />
                       ) : (
                         <>
@@ -2842,25 +2855,31 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           const userSel = selectedAnswers[qIdx];
                           const hasAnswered = userSel !== undefined;
                           const isCorrect = userSel === q.correctIndex;
+                          const isLocked = hasAnswered && isCorrect;
 
                           return (
                             <div key={q.id || qIdx} className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2">
-                              <div className="text-xs sm:text-sm font-black text-slate-100 leading-snug">
-                                {q.question}
+                              <div className="flex items-start gap-2 text-xs sm:text-sm font-black text-slate-100 leading-snug">
+                                <DualCodingIcon
+                                  text={lesson.english_sentence}
+                                  fallbackText={q.question}
+                                  size={16}
+                                  className="mt-0.5 shrink-0"
+                                />
+                                <span>{q.question}</span>
                               </div>
 
                               <div className="grid grid-cols-1 gap-1.5">
                                 {q.options.map((opt, optIdx) => {
-                                  const isShaking = wrongQuizShakeKey === `${qIdx}-${optIdx}`;
                                   let btnStyle = 'bg-slate-950 hover:bg-slate-800/90 border-slate-800 text-slate-200 hover:border-slate-700';
-                                  if (hasAnswered) {
+                                  if (isLocked) {
                                     if (optIdx === q.correctIndex) {
                                       btnStyle = 'bg-emerald-950/90 border-emerald-400 text-emerald-100 font-bold ring-2 ring-emerald-400/70';
-                                    } else if (optIdx === userSel && !isCorrect) {
-                                      btnStyle = `bg-rose-950/90 border-rose-500 text-rose-100 font-bold ring-1 ring-rose-400/80 ${isShaking ? 'animate-shake' : ''}`;
                                     } else {
                                       btnStyle = 'bg-slate-950/50 border-slate-900 text-slate-500 opacity-60';
                                     }
+                                  } else if (hasAnswered && optIdx === userSel && !isCorrect) {
+                                    btnStyle = 'bg-amber-950/50 border-amber-400/75 text-amber-100 font-bold ring-1 ring-amber-400/50';
                                   }
 
                                   const hasEnglishWords = /[a-zA-Z]{2,}/.test(opt);
@@ -2887,18 +2906,18 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                     <div
                                       key={optIdx}
                                       role="button"
-                                      tabIndex={hasAnswered ? -1 : 0}
-                                      aria-disabled={hasAnswered}
+                                      tabIndex={isLocked ? -1 : 0}
+                                      aria-disabled={isLocked}
                                       onClick={(e) => {
-                                        if (!hasAnswered) handleSelectAnswer(qIdx, optIdx, e.currentTarget);
+                                        if (!isLocked) handleSelectAnswer(qIdx, optIdx, e.currentTarget);
                                       }}
                                       onKeyDown={(e) => {
-                                        if (!hasAnswered && (e.key === 'Enter' || e.key === ' ')) {
+                                        if (!isLocked && (e.key === 'Enter' || e.key === ' ')) {
                                           e.preventDefault();
                                           handleSelectAnswer(qIdx, optIdx, e.currentTarget);
                                         }
                                       }}
-                                      className={`px-2.5 py-2 rounded-xl border text-xs sm:text-[13px] text-left transition-all flex items-center justify-between gap-2 min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${hasAnswered ? 'cursor-default' : 'cursor-pointer'} ${btnStyle}`}
+                                      className={`px-2.5 py-2 rounded-xl border text-xs sm:text-[13px] text-left transition-all flex items-center justify-between gap-2 min-h-[40px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${isLocked ? 'cursor-default' : 'cursor-pointer'} ${btnStyle}`}
                                     >
                                       <div className="flex items-start gap-2 flex-1 min-w-0">
                                         <span className="w-5 h-5 rounded-md bg-slate-800/90 border border-slate-700/80 flex items-center justify-center text-[10px] font-mono font-black text-amber-300 shrink-0 mt-0.5">
@@ -2927,20 +2946,17 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                             type="button"
                                             onClick={(e) => {
                                               e.stopPropagation();
-                                              speakEnglish(cleanOptEng, 0.78);
+                                              speakEnglish(cleanOptEng, 0.75);
                                             }}
-                                            title="聽選項英文慢速發音"
+                                            title="聽選項英文 0.75x 慢速發音"
                                             className="px-1.5 py-1 rounded-lg bg-slate-800/90 hover:bg-amber-400/20 text-amber-300 border border-slate-700 hover:border-amber-400/40 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                           >
                                             <Volume2 className="w-3 h-3" />
-                                            <span>聽發音</span>
+                                            <span>0.75x</span>
                                           </button>
                                         )}
-                                        {hasAnswered && optIdx === q.correctIndex && (
+                                        {isLocked && optIdx === q.correctIndex && (
                                           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                                        )}
-                                        {hasAnswered && optIdx === userSel && !isCorrect && (
-                                          <X className="w-4 h-4 text-rose-400 shrink-0" />
                                         )}
                                       </div>
                                     </div>
@@ -2952,12 +2968,24 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                 <div className={`p-2 rounded-xl text-xs font-medium leading-relaxed ${
                                   isCorrect
                                     ? 'bg-emerald-950/70 border border-emerald-800/80 text-emerald-300'
-                                    : 'bg-rose-950/70 border border-rose-800/80 text-rose-300'
+                                    : 'bg-amber-950/40 border border-amber-500/45 text-amber-200'
                                 }`}>
-                                  <div className="font-black flex items-center gap-1 mb-0.5">
-                                    {isCorrect ? '答對了！' : '正確解析：'}
+                                  <div className="flex items-center justify-between gap-2 mb-0.5 flex-wrap">
+                                    <span className="font-black">
+                                      {isCorrect ? '答對了！穩穩記起來了' : '差一點點！先聽一次 0.75x 再試，忘記 5 次是正常的'}
+                                    </span>
+                                    {!isCorrect && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleListenSpeech(0.75, undefined, true)}
+                                        className="px-2 py-0.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-100 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Volume2 className="w-3 h-3" />
+                                        <span>0.75x 慢聽</span>
+                                      </button>
+                                    )}
                                   </div>
-                                  <div>{q.explanation}</div>
+                                  <div className="text-slate-300/95">{q.explanation}</div>
                                 </div>
                               )}
                             </div>
@@ -3010,7 +3038,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       setIsPlaying(true);
                       try {
                         setEchoStage('listen');
-                        await globalAudioScheduler.enqueue(currentSentence.english, 'en-US', Math.max(0.85, currentSpeed), 180, isCancelled);
+                        await globalAudioScheduler.enqueue(currentSentence.english, 'en-US', 0.75, 180, isCancelled);
                         if (isCancelled()) return;
 
                         setEchoStage('echo');
@@ -3023,7 +3051,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         if (isCancelled()) return;
 
                         setEchoStage('confirm');
-                        await globalAudioScheduler.enqueue(currentSentence.english, 'en-US', Math.max(0.92, currentSpeed), 160, isCancelled);
+                        await globalAudioScheduler.enqueue(currentSentence.english, 'en-US', Math.max(0.9, currentSpeed), 160, isCancelled);
+                        if (!isCancelled()) {
+                          markLessonCompleted();
+                        }
                       } finally {
                         if (!isCancelled()) {
                           setEchoStage('idle');
@@ -3038,10 +3069,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         initial={{ opacity: 0, y: 4 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 0.14 }}
-                        className="flex flex-col gap-2.5 flex-1 min-h-0"
+                        className="flex flex-col gap-2.5 flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden"
                       >
                         {/* 4 大國際語言學學句法 + 回音替換 切換條 */}
-                        <div className="grid grid-cols-5 gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 shrink-0">
+                        <div className="grid grid-cols-5 gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 shrink-0 min-w-0 max-w-full">
                           {[
                             { id: 'backchaining' as const, label: '倒推連讀' },
                             { id: 'snowball' as const, label: '雪球擴句' },
@@ -3058,10 +3089,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                   playSnap();
                                   setFusionSubMode(m.id);
                                 }}
-                                className={`py-1.5 px-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap truncate ${
+                                className={`py-1.5 px-1 rounded-lg text-[11px] transition-colors duration-150 cursor-pointer whitespace-nowrap truncate min-w-0 ${
                                   isAct
-                                    ? 'bg-amber-400 text-slate-950 shadow-sm'
-                                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                                    ? 'bg-amber-400 text-slate-950 font-semibold shadow-sm'
+                                    : 'font-bold text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
                                 }`}
                               >
                                 {m.label}
@@ -3078,7 +3109,11 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                             components={activeComponents}
                             speechSpeed={currentSpeed}
                             activeMethod={fusionSubMode}
+                            onPracticeMistake={(word) => {
+                              recordLessonMistake(lesson.id, word);
+                            }}
                             onPracticeSuccess={(label, targetEl) => {
+                              recordLessonCorrectAnswer(lesson.id);
                               triggerFloatingFeedback({
                                 text: label,
                                 targetEl: targetEl ?? null,
@@ -3090,15 +3125,15 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         ) : (
                           <>
                             {/* 1. 回音法一鍵跟讀卡 (Echo Method) */}
-                            <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
-                              <div className="flex items-center justify-between gap-2">
+                            <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2 min-w-0 max-w-full overflow-x-hidden">
+                              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0 max-w-full">
                                 <div className="min-w-0">
                                   <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                                     <Headphones className="w-3.5 h-3.5 shrink-0" />
-                                    <span>回音法（聽 → 默唸 → 說）</span>
+                                    <span>回音法（0.75x 聽 → 氣音默唸 → 出聲）</span>
                                   </div>
                                   <p className="text-[11px] text-slate-400 mt-0.5">
-                                    聽原音後默唸 1 秒，再模仿語調開口。
+                                    先只聽 2 遍 → 用氣音只動嘴型跟唸 → 順了再出聲。
                                   </p>
                                 </div>
                                 <button
@@ -3457,39 +3492,42 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      {onGenerateDailyUnit && (
-                        <button
-                          type="button"
-                          disabled={isOffline || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
-                          onClick={() => {
-                            playSnap();
-                            onGenerateDailyUnit();
-                          }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black border transition-all whitespace-nowrap ${
-                            isOffline
-                              ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
-                              : isGeneratingDailyUnit || dailyGenerateCooldownSec > 0
-                              ? 'bg-amber-400/20 border-amber-400/40 text-amber-200 cursor-wait'
-                              : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer active:scale-[0.98]'
-                          }`}
-                          title={isOffline ? '離線模式中，連線後即可透過 Gemini 生成今日新單元' : '立即透過 Gemini 生成全新今日單元'}
-                        >
-                          {isGeneratingDailyUnit ? (
-                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                          ) : (
-                            <Sparkles className="w-3 h-3 shrink-0" />
-                          )}
-                          <span>
-                            {isOffline
-                              ? '連線後即可生成'
-                              : isGeneratingDailyUnit
-                              ? 'AI 生成中...'
-                              : dailyGenerateCooldownSec > 0
-                              ? `冷卻 (${dailyGenerateCooldownSec}s)`
-                              : '✨ 立即生成今日新單元'}
-                          </span>
-                        </button>
-                      )}
+                      {onGenerateDailyUnit && (() => {
+                        const trulyOffline = isOffline && typeof navigator !== 'undefined' && navigator.onLine === false;
+                        return (
+                          <button
+                            type="button"
+                            disabled={trulyOffline || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
+                            onClick={() => {
+                              playSnap();
+                              onGenerateDailyUnit();
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black border transition-all whitespace-nowrap ${
+                              trulyOffline
+                                ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                                : isGeneratingDailyUnit || dailyGenerateCooldownSec > 0
+                                ? 'bg-amber-400/20 border-amber-400/40 text-amber-200 cursor-wait'
+                                : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer active:scale-[0.98]'
+                            }`}
+                            title={trulyOffline ? '目前無網路連線，連線後即可透過 Gemini 生成今日新單元' : '立即透過 Gemini 生成全新今日單元'}
+                          >
+                            {isGeneratingDailyUnit ? (
+                              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                            ) : (
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                            )}
+                            <span>
+                              {trulyOffline
+                                ? '連線後即可生成'
+                                : isGeneratingDailyUnit
+                                ? 'AI 生成中...'
+                                : dailyGenerateCooldownSec > 0
+                                ? `冷卻 (${dailyGenerateCooldownSec}s)`
+                                : '✨ 立即生成今日新單元'}
+                            </span>
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => setIsLevelPickerOpen(false)}
@@ -3513,34 +3551,37 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       <p className="text-xs text-slate-400 max-w-sm">
                         每天首次開啟連線時會自動生成 1 題全新無塵室學習單元，也可立即手動生成並永久保存在本機歷史清單（最多保留最近 60 題）。
                       </p>
-                      {onGenerateDailyUnit && (
-                        <button
-                          type="button"
-                          disabled={isOffline || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
-                          onClick={() => {
-                            playSnap();
-                            onGenerateDailyUnit();
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
-                            isOffline
-                              ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
-                              : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer'
-                          }`}
-                        >
-                          {isGeneratingDailyUnit ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {isOffline
-                              ? '連線後即可生成'
-                              : isGeneratingDailyUnit
-                              ? 'AI 生成中...'
-                              : '✨ 立即生成今日新單元'}
-                          </span>
-                        </button>
-                      )}
+                      {onGenerateDailyUnit && (() => {
+                        const trulyOffline = isOffline && typeof navigator !== 'undefined' && navigator.onLine === false;
+                        return (
+                          <button
+                            type="button"
+                            disabled={trulyOffline || isGeneratingDailyUnit || dailyGenerateCooldownSec > 0}
+                            onClick={() => {
+                              playSnap();
+                              onGenerateDailyUnit();
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black border transition-all ${
+                              trulyOffline
+                                ? 'bg-slate-900 border-slate-700 text-slate-500 cursor-not-allowed'
+                                : 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950 cursor-pointer'
+                            }`}
+                          >
+                            {isGeneratingDailyUnit ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {trulyOffline
+                                ? '連線後即可生成'
+                                : isGeneratingDailyUnit
+                                ? 'AI 生成中...'
+                                : '✨ 立即生成今日新單元'}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 overflow-y-auto pr-1 flex-1">
@@ -3548,10 +3589,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         const isCur = idx === currentIndex;
                         const isDone = visitedLessonIds.includes(item.id);
                         const isAiUnit = Boolean(item.isAiDaily || item.category === 'ai-daily' || item.category === 'ai-daily-auto');
-                        const cleanTitle = (item.scenario || '')
+                        const cleanTitle = String(item.scenario ?? '')
+                          .trim()
+                          .replace(/^(單元\s*\d+\s*[·\-:：]\s*)+/g, '')
                           .replace(/^🎬\s*【[^】]+】\s*/, '')
                           .replace(/^🎬\s*情境：/, '')
-                          .replace(/^🎬\s*/, '');
+                          .replace(/^🎬\s*/, '')
+                          .replace(/^(單元\s*\d+\s*[·\-:：]\s*)+/g, '')
+                          .trim();
                         return (
                           <button
                             key={item.id || idx}

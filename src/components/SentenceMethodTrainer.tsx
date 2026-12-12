@@ -30,7 +30,8 @@ import {
   globalAudioScheduler,
   unlockAudioContext,
 } from '../utils/speech';
-import { playSnap, playSuccess, playError } from '../utils/uiSound';
+import { playSnap, playSuccess } from '../utils/uiSound';
+import { DualCodingIcon } from './DualCodingIcon';
 
 export type TrainingMethodId = 'backchaining' | 'snowball' | 'cloze' | 'context';
 
@@ -47,6 +48,7 @@ interface SentenceMethodTrainerProps {
   speechSpeed: number;
   activeMethod: TrainingMethodId;
   onPracticeSuccess?: (pointsLabel: string, targetEl?: HTMLElement | null) => void;
+  onPracticeMistake?: (word?: string) => void;
 }
 
 const normalizeWordKey = (token: string): string =>
@@ -60,6 +62,7 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
   speechSpeed,
   activeMethod,
   onPracticeSuccess,
+  onPracticeMistake,
 }) => {
   // === Mode 1: Backchaining ===
   const backchainSteps = useMemo(() => buildBackchainingSteps(sentence), [sentence]);
@@ -157,7 +160,7 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
         if (isCancelled()) return;
         setActiveBackStepIdx(i);
         setIsBackchainPausing(false);
-        const rate = i === backchainSteps.length - 1 ? Math.max(0.85, speechSpeed) : Math.max(0.76, speechSpeed - 0.06);
+        const rate = i === backchainSteps.length - 1 ? Math.max(0.85, speechSpeed) : 0.75;
         await globalAudioScheduler.enqueue(backchainSteps[i].fullText, 'en-US', rate, 120, isCancelled);
         if (isCancelled()) return;
 
@@ -228,7 +231,8 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
       onPracticeSuccess?.('+10 主動回憶', targetEl ?? null);
     } else {
       setClozeStatus('wrong');
-      playError();
+      playSnap();
+      onPracticeMistake?.(clozeExercise.answer);
     }
   };
 
@@ -273,14 +277,14 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
 
   if (activeMethod === 'backchaining') {
     return (
-      <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
-        <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
+      <div className="space-y-2.5 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-x-hidden">
+        <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-2 min-w-0 max-w-full">
           <div className="min-w-0">
             <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-              <span>倒推連讀法（Backchaining）</span>
+              <span>倒推連讀法（Backchaining · 0.75x）</span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              從句尾往回疊加，每步停頓 1.5 秒跟唸，徹底消除唸長句打結。
+              先只聽 2 遍 → 用氣音只動嘴型跟唸 → 順了再出聲（從句尾往回疊加，徹底不打結）。
             </p>
           </div>
           <button
@@ -375,8 +379,8 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
 
   if (activeMethod === 'snowball') {
     return (
-      <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
-        <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
+      <div className="space-y-2.5 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-x-hidden">
+        <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-2 min-w-0 max-w-full">
           <div className="min-w-0">
             <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
@@ -489,9 +493,9 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
         : '已揭曉答案';
 
     return (
-      <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
+      <div className="space-y-2.5 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-x-hidden">
         {/* Header + Target Toggle */}
-        <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+        <div className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2 flex-wrap min-w-0 max-w-full">
           <div className="min-w-0">
             <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
               <HelpCircle className="w-3.5 h-3.5 shrink-0" />
@@ -542,7 +546,7 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
                 clozeStatus === 'correct'
                   ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
                   : clozeStatus === 'wrong'
-                  ? 'bg-rose-500/15 border-rose-400 text-rose-300 animate-shake'
+                  ? 'bg-amber-500/15 border-amber-400 text-amber-200'
                   : 'bg-amber-400/10 border-amber-400/60 text-amber-300'
               }`}
             >
@@ -551,6 +555,22 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
             </span>
             {clozeExercise.afterBlank && <span>{clozeExercise.afterBlank}</span>}
           </div>
+
+          {clozeStatus === 'wrong' && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-amber-400/10 border border-amber-400/35 text-[11px] text-amber-200 flex flex-wrap items-center justify-between gap-2">
+              <span>差一點點！先聽一次 0.75x 再試，忘記 5 次是正常的</span>
+              <button
+                type="button"
+                onClick={() => {
+                  playSnap();
+                  speakEnglish(sentence, 0.75);
+                }}
+                className="px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 text-amber-200 font-mono font-bold text-[10px] cursor-pointer whitespace-nowrap"
+              >
+                0.75x 慢聽
+              </button>
+            </div>
+          )}
 
           <div className="text-xs text-slate-300 font-semibold flex items-center justify-between gap-2">
             <span>中文句意：{chinese}</span>
@@ -666,12 +686,13 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
 
   // === Mode 4: Context Trigger ===
   return (
-    <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
-      <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+    <div className="space-y-2.5 flex-1 flex flex-col min-h-0 min-w-0 max-w-full overflow-x-hidden">
+      <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2 min-w-0 max-w-full">
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <span className="font-black text-amber-300 flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
             <span>無塵室情境反射題（Context Trigger）</span>
+            <DualCodingIcon text={sentence} fallbackText={chinese} size={15} />
           </span>
           <span className="text-slate-400 font-semibold truncate">{contextPrompt.sceneBadge}</span>
         </div>

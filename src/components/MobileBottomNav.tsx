@@ -47,20 +47,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   playClickSound();
                   setActiveTab(tab.id as any);
                 }}
-                className={`relative flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-colors cursor-pointer min-w-0 select-none min-h-[50px] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`relative flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-colors duration-150 cursor-pointer min-w-0 select-none min-h-[50px] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                   isActive
-                    ? 'text-amber-300 font-black'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-amber-400/15 border border-amber-400/35 text-amber-300 font-black'
+                    : 'border border-transparent text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {isActive && (
-                  <motion.div
-                    layoutId="mobileActiveTabIndicator"
-                    className="absolute inset-0 bg-amber-400/12 rounded-xl border border-amber-400/30 z-0"
-                    transition={{ type: 'spring', stiffness: 500, damping: 35 }}
-                  />
-                )}
-
                 <div className="relative z-10 flex flex-col items-center gap-0.5">
                   <div
                     className={`p-1 rounded-lg transition-all ${

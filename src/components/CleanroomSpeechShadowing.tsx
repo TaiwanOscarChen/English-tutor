@@ -1192,18 +1192,13 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                 );
                 if (foundIdx !== -1) handleSelectScenario(foundIdx);
               }}
-              className={`relative min-h-[36px] px-2 py-1.5 rounded-lg font-mono text-[11px] sm:text-xs font-bold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-                isActive ? 'text-white font-black' : 'text-slate-400 hover:text-slate-100'
+              className={`relative min-h-[36px] px-2 py-1.5 rounded-lg font-mono text-[11px] sm:text-xs font-semibold transition-colors duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                isActive
+                  ? 'bg-amber-400 text-slate-950 font-semibold shadow-sm'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
               }`}
             >
-              {isActive && (
-                <motion.div
-                  layoutId="shadowingCatPill"
-                  className="absolute inset-0 bg-indigo-600 rounded-lg shadow-md shadow-indigo-600/30 ring-1 ring-indigo-400 z-0"
-                  transition={{ type: 'spring', stiffness: 480, damping: 35 }}
-                />
-              )}
-              <span className="relative z-10 truncate block">{cat.label}</span>
+              <span className="truncate block">{cat.label}</span>
             </button>
           );
         })}

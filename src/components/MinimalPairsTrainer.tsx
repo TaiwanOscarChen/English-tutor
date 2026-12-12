@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Volume2, CheckCircle2, XCircle, RotateCcw, Trophy, Zap, Clock, Ear, Lock } from 'lucide-react';
+import { Volume2, CheckCircle2, RotateCcw, Trophy, Zap, Ear, Lock, Sparkles } from 'lucide-react';
 import {
   speakSingleEnglishWord,
   beginSpeechSession,
   isSpeechSessionActive,
   stopAllSpeech,
 } from '../utils/speech';
-import { playSnap, playSuccess, playError } from '../utils/uiSound';
+import { playSnap, playSuccess } from '../utils/uiSound';
 import { GoldStarburst } from './GoldStarburst';
+import { DualCodingIcon } from './DualCodingIcon';
 
 export interface MinimalPairItem {
   id: string;
@@ -157,8 +158,6 @@ export const TAIWAN_FSE_MINIMAL_PAIRS: MinimalPairItem[] = [
   },
 ];
 
-const ROUND_TIME_SEC = 8;
-
 interface MinimalPairsTrainerProps {
   speechSpeed?: number;
 }
@@ -167,23 +166,19 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
   const [pairIdx, setPairIdx] = useState<number>(0);
   const [targetSide, setTargetSide] = useState<'A' | 'B'>(() => (Math.random() < 0.5 ? 'A' : 'B'));
   const [selectedSide, setSelectedSide] = useState<'A' | 'B' | null>(null);
-  const [timedOut, setTimedOut] = useState<boolean>(false);
-  const [timeLeft, setTimeLeft] = useState<number>(ROUND_TIME_SEC);
   const [isPlayingWord, setIsPlayingWord] = useState<'target' | 'A' | 'B' | null>(null);
   const [hasPlayedCurrentPrompt, setHasPlayedCurrentPrompt] = useState<boolean>(false);
   const [correctCount, setCorrectCount] = useState<number>(0);
   const [totalAnswered, setTotalAnswered] = useState<number>(0);
   const [streak, setStreak] = useState<number>(0);
   const [bestStreak, setBestStreak] = useState<number>(0);
-  const [isTimerActive, setIsTimerActive] = useState<boolean>(false);
   const [celebrationTick, setCelebrationTick] = useState<number>(0);
 
-  const timerRef = useRef<number | null>(null);
   const speechResetTimerRef = useRef<number | null>(null);
 
   const currentPair = TAIWAN_FSE_MINIMAL_PAIRS[pairIdx % TAIWAN_FSE_MINIMAL_PAIRS.length];
   const targetWord = targetSide === 'A' ? currentPair.wordA : currentPair.wordB;
-  const isAnswered = selectedSide !== null || timedOut;
+  const isAnswered = selectedSide !== null;
   const isCorrect = selectedSide === targetSide;
 
   const accuracy = useMemo(
@@ -204,14 +199,12 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     setIsPlayingWord(null);
   };
 
-  const playTargetAudio = (rate: number = speechSpeed, startClock: boolean = true) => {
+  const playTargetAudio = (rate: number = speechSpeed) => {
     clearSpeechResetTimer();
     const sid = beginSpeechSession();
     setIsPlayingWord('target');
     setHasPlayedCurrentPrompt(true);
-    if (startClock && !isAnswered) {
-      setIsTimerActive(true);
-    }
+
     // 3.5s safety reset in case browser SpeechSynthesis onend never fires
     speechResetTimerRef.current = window.setTimeout(() => {
       if (isSpeechSessionActive(sid)) {
@@ -228,7 +221,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     });
   };
 
-  const playSpecificSide = (side: 'A' | 'B', rate: number = speechSpeed) => {
+  const playSpecificSide = (side: 'A' | 'B', rate: number = 0.75) => {
     playSnap();
     clearSpeechResetTimer();
     const sid = beginSpeechSession();
@@ -250,51 +243,10 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     });
   };
 
-  // Countdown timer per question once started
-  useEffect(() => {
-    if (!isTimerActive || isAnswered) {
-      if (timerRef.current !== null) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      return;
-    }
-    timerRef.current = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          if (timerRef.current !== null) {
-            window.clearInterval(timerRef.current);
-            timerRef.current = null;
-          }
-          clearSpeechResetTimer();
-          stopAllSpeech();
-          setIsPlayingWord(null);
-          setTimedOut(true);
-          setIsTimerActive(false);
-          setTotalAnswered((t) => t + 1);
-          setStreak(0);
-          playError();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-  }, [isTimerActive, isAnswered]);
-
   useEffect(() => {
     return () => {
       clearSpeechResetTimer();
       stopAllSpeech();
-      if (timerRef.current !== null) {
-        window.clearInterval(timerRef.current);
-      }
     };
   }, []);
 
@@ -302,7 +254,6 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     if (isAnswered || !hasPlayedCurrentPrompt) return;
     resetAudioState();
     setSelectedSide(side);
-    setIsTimerActive(false);
     setTotalAnswered((t) => t + 1);
     if (side === targetSide) {
       playSuccess();
@@ -316,7 +267,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
         return next;
       });
     } else {
-      playError();
+      playSnap();
       setStreak(0);
     }
   };
@@ -335,10 +286,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     setPairIdx(nextIdx);
     setTargetSide(nextSide);
     setSelectedSide(null);
-    setTimedOut(false);
-    setTimeLeft(ROUND_TIME_SEC);
     setHasPlayedCurrentPrompt(true);
-    setIsTimerActive(true);
 
     const sid = beginSpeechSession();
     setIsPlayingWord('target');
@@ -349,7 +297,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
       speechResetTimerRef.current = null;
     }, 3500);
 
-    speakSingleEnglishWord(nextTarget.en, speechSpeed, () => {
+    speakSingleEnglishWord(nextTarget.en, 0.75, () => {
       if (isSpeechSessionActive(sid)) {
         clearSpeechResetTimer();
         setIsPlayingWord(null);
@@ -364,14 +312,10 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     setTotalAnswered(0);
     setStreak(0);
     setSelectedSide(null);
-    setTimedOut(false);
-    setTimeLeft(ROUND_TIME_SEC);
-    setIsTimerActive(false);
     setHasPlayedCurrentPrompt(false);
     setTargetSide(Math.random() < 0.5 ? 'A' : 'B');
   };
 
-  const timePercent = Math.round((timeLeft / ROUND_TIME_SEC) * 100);
   const optionsLocked = !hasPlayedCurrentPrompt && !isAnswered;
 
   const primaryAudioLabel =
@@ -379,7 +323,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
       ? '正在播放題目音...'
       : isAnswered || hasPlayedCurrentPrompt
       ? '重播題目音'
-      : '播放題目發音（開始計時）';
+      : '播放題目發音';
 
   return (
     <div className="w-full max-w-4xl mx-auto space-y-2.5">
@@ -389,10 +333,10 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
         <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2 text-sm font-black focus-en">
             <Ear className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>台灣工程師易混淆音 · 限時辨音特訓</span>
+            <span>台灣工程師易混淆音 · 安心辨音特訓</span>
           </div>
           <p className="text-xs focus-aux">
-            15 組晶圓廠最常聽錯發音，先播音聽題再二選一，即時看嘴型舌位拆解
+            15 組晶圓廠最常聽錯發音，不限時安心聽辨，可無限次點 0.75x 重聽後再選
           </p>
         </div>
 
@@ -402,7 +346,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
           </span>
           <span className="text-slate-700">·</span>
           <span className="focus-zh">
-            準確率 <strong className="text-emerald-300">{accuracy}%</strong>
+            熟練度 <strong className="text-emerald-300">{accuracy}%</strong>
           </span>
           <span className="text-slate-700">·</span>
           <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
@@ -424,7 +368,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
 
       {/* Main Listening Challenge Card */}
       <div className="bg-[#111827] border border-slate-800/90 rounded-2xl p-3 sm:p-3.5 space-y-3 shadow-xl">
-        {/* Category, Plain-Chinese Contrast Hint & Countdown Header */}
+        {/* Category, Plain-Chinese Contrast Hint & Relaxed Pace Header */}
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -435,29 +379,10 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
                 {currentPair.category}
               </span>
             </div>
-            <span
-              className={`font-mono font-bold tabular-nums inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                timeLeft <= 3 && isTimerActive ? 'text-rose-400' : 'text-slate-400'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              {isAnswered ? '已揭曉' : isTimerActive ? `剩餘 ${timeLeft}s` : '請先播音聽題'}
+            <span className="font-sans text-[11px] font-bold text-cyan-300/90 inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+              <Sparkles className="w-3 h-3 shrink-0" />
+              {isAnswered ? '可無限次對比重聽' : hasPlayedCurrentPrompt ? '不限時安心聽辨 · 隨時重聽' : '先聽清楚再選，不趕時間'}
             </span>
-          </div>
-
-          <div className="w-full h-1.5 bg-[#0B1120] rounded-full overflow-hidden border border-slate-800">
-            <div
-              className={`h-full transition-all duration-300 ${
-                isAnswered
-                  ? isCorrect
-                    ? 'bg-emerald-400'
-                    : 'bg-rose-400'
-                  : timeLeft <= 3
-                  ? 'bg-rose-400'
-                  : 'bg-amber-400'
-              }`}
-              style={{ width: `${isAnswered ? 100 : timePercent}%` }}
-            />
           </div>
         </div>
 
@@ -467,7 +392,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
             type="button"
             onClick={() => {
               playSnap();
-              playTargetAudio(speechSpeed, !isAnswered);
+              playTargetAudio(speechSpeed);
             }}
             className={`min-h-[44px] px-5 py-2.5 rounded-xl font-black text-sm flex items-center gap-2 transition-colors cursor-pointer shadow-md whitespace-nowrap ${
               isPlayingWord === 'target' && !isAnswered
@@ -483,11 +408,11 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
             type="button"
             onClick={() => {
               playSnap();
-              playTargetAudio(0.7, !isAnswered);
+              playTargetAudio(0.75);
             }}
-            className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B1120] hover:bg-slate-800 border border-slate-700 hover:border-amber-400/50 text-slate-200 text-xs font-mono font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+            className="min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B1120] hover:bg-slate-800 border border-slate-700 hover:border-amber-400/50 text-amber-200 text-xs font-mono font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums"
           >
-            0.7x 慢聽
+            0.75x 慢聽（不限次數）
           </button>
         </div>
 
@@ -495,7 +420,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
         {optionsLocked && (
           <div className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-200 text-xs font-bold">
             <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>請先點擊上方播音聽題，再選擇選項 A 或 B</span>
+            <span>先聽 1～2 次發音（可無限點 0.75x 慢聽），聽順再選 A 或 B</span>
           </div>
         )}
 
@@ -513,7 +438,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
               if (isTarget) {
                 cardStyle = 'bg-emerald-500/12 border-emerald-400 focus-en ring-1 ring-emerald-400/40';
               } else if (isPicked) {
-                cardStyle = 'bg-rose-500/12 border-rose-400 text-rose-100';
+                cardStyle = 'bg-amber-500/12 border-amber-400/75 text-amber-100';
               } else {
                 cardStyle = 'bg-[#0B1120]/60 border-slate-800/60 focus-meta';
               }
@@ -540,19 +465,21 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
                     {isAnswered && isTarget && (
                       <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-300">
                         <CheckCircle2 className="w-4 h-4" />
-                        正確答案
+                        正確發音
                       </span>
                     )}
                     {isAnswered && isPicked && !isTarget && (
-                      <span className="inline-flex items-center gap-1 text-xs font-black text-rose-300">
-                        <XCircle className="w-4 h-4" />
-                        你選了這個
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-300">
+                        剛選了這組（差一點點）
                       </span>
                     )}
                   </div>
 
-                  <div className="font-en study-en-hero text-2xl sm:text-3xl font-extrabold leading-tight">
-                    {option.en}
+                  <div className="flex items-center gap-2">
+                    <div className="font-en study-en-hero text-2xl sm:text-3xl font-extrabold leading-tight">
+                      {option.en}
+                    </div>
+                    <DualCodingIcon text={option.en} fallbackText={option.zh} size={18} />
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     <span className="font-phonetic study-phonetic text-amber-300 font-bold">{option.kk}</span>
@@ -565,7 +492,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
                   <div className="mt-2.5 pt-2 border-t border-slate-800/80">
                     <button
                       type="button"
-                      onClick={() => playSpecificSide(side, 0.8)}
+                      onClick={() => playSpecificSide(side, 0.75)}
                       className={`w-full py-1.5 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                         isPlayingWord === side
                           ? 'bg-amber-400 text-slate-950 border-amber-300'
@@ -573,7 +500,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
                       }`}
                     >
                       <Volume2 className="w-3.5 h-3.5" />
-                      <span className="font-en">對比聽 {option.en}</span>
+                      <span className="font-en">0.75x 對比聽 {option.en}</span>
                     </button>
                   </div>
                 )}
@@ -600,9 +527,9 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
                   </>
                 ) : (
                   <>
-                    <XCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
                     <span className="text-amber-200">
-                      {timedOut ? '時間到！' : '差一點！'}剛剛唸的是{' '}
+                      差一點點！先聽一次 0.75x 再試，忘記 5 次是正常的 · 剛剛唸的是{' '}
                       <strong className="font-en focus-en">{targetWord.en}</strong>{' '}
                       <span className="font-phonetic text-amber-300">({targetWord.kk})</span>
                     </span>

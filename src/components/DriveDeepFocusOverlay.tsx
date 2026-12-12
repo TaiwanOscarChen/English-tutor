@@ -665,7 +665,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22 }}
-          className="fixed inset-0 z-[90] bg-black text-slate-100 select-none overflow-hidden flex flex-col h-dvh"
+          className="fixed inset-0 z-[100] bg-black text-slate-100 select-none overflow-hidden flex flex-col h-dvh"
         >
           {/* Low-glare Ambient Waveform Background */}
           <canvas
@@ -679,7 +679,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="relative z-30 flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-2.5 border-b border-slate-900/90 bg-black/75 shrink-0"
+            className="relative z-30 flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-2.5 border-b border-slate-900 bg-black shrink-0"
           >
             <div className="min-w-0 flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-400 tabular-nums overflow-hidden">
               <span className="text-amber-300/95 font-bold whitespace-nowrap">行車安全 HUD</span>
@@ -828,7 +828,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               onPointerCancel={handleLeftZonePointerCancel}
               onPointerLeave={handleLeftZonePointerCancel}
               aria-label="重播本句，長按或雙擊回上一句"
-              className="h-full min-h-[140px] rounded-3xl bg-slate-950/70 hover:bg-slate-900/80 active:bg-slate-800/90 border border-slate-800/90 hover:border-amber-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
+              className="h-full min-h-[140px] rounded-3xl bg-[#050811] hover:bg-slate-900 active:bg-slate-800 border border-slate-800 hover:border-amber-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
             >
               <RotateCcw className="w-9 h-9 sm:w-12 sm:h-12 text-amber-300/90 shrink-0" />
               <div className="text-base sm:text-xl font-black text-slate-100">
@@ -922,7 +922,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 showWhisper('⏭ 已切換至下一句');
               }}
               aria-label="下一句"
-              className="h-full min-h-[140px] rounded-3xl bg-slate-950/70 hover:bg-slate-900/80 active:bg-slate-800/90 border border-slate-800/90 hover:border-cyan-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
+              className="h-full min-h-[140px] rounded-3xl bg-[#050811] hover:bg-slate-900 active:bg-slate-800 border border-slate-800 hover:border-cyan-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
             >
               <SkipForward className="w-9 h-9 sm:w-12 sm:h-12 text-cyan-300/90 shrink-0" />
               <div className="text-base sm:text-xl font-black text-slate-100">
@@ -942,8 +942,8 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               onClick={handleMarkReviewTap}
               className={`w-full min-h-[68px] sm:min-h-[76px] rounded-2xl border-2 font-black text-base sm:text-xl flex items-center justify-center gap-2.5 transition-colors cursor-pointer touch-manipulation ${
                 reviewJustMarked || isMarkedForReview
-                  ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                  : 'bg-slate-950/90 hover:bg-slate-900 active:bg-amber-500/20 border-amber-500/40 text-amber-300'
+                  ? 'bg-[#1f1705] border-amber-400 text-amber-200'
+                  : 'bg-[#050811] hover:bg-slate-900 active:bg-[#1f1705] border-amber-500/40 text-amber-300'
               }`}
             >
               <Star
@@ -969,7 +969,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="fixed inset-0 z-40 flex flex-col justify-end sm:justify-center items-center bg-black/80 backdrop-blur-sm p-0 sm:p-6"
+                className="fixed inset-0 z-[110] flex flex-col justify-end sm:justify-center items-center bg-black p-0 sm:p-6"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) closeFlashcards();
                 }}
