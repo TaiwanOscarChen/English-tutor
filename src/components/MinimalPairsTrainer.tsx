@@ -9,6 +9,7 @@ import {
 import { playSnap, playSuccess } from '../utils/uiSound';
 import { GoldStarburst } from './GoldStarburst';
 import { DualCodingIcon } from './DualCodingIcon';
+import { DailyPack, getDailyPackSignature, seededShuffle } from '../utils/dailySyncHub';
 
 export interface MinimalPairItem {
   id: string;
@@ -160,9 +161,34 @@ export const TAIWAN_FSE_MINIMAL_PAIRS: MinimalPairItem[] = [
 
 interface MinimalPairsTrainerProps {
   speechSpeed?: number;
+  dailyPack?: DailyPack;
 }
 
-export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speechSpeed = 0.85 }) => {
+export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speechSpeed = 0.85, dailyPack }) => {
+  const orderedPairs = useMemo(() => {
+    if (!dailyPack || !dailyPack.minimalPairFocusIds || dailyPack.minimalPairFocusIds.length === 0) {
+      return TAIWAN_FSE_MINIMAL_PAIRS;
+    }
+    const byId = new Map(TAIWAN_FSE_MINIMAL_PAIRS.map((p) => [p.id, p]));
+    const pinned: MinimalPairItem[] = [];
+    const pinnedSet = new Set<string>();
+    for (const id of dailyPack.minimalPairFocusIds) {
+      const found = byId.get(id);
+      if (found && !pinnedSet.has(found.id)) {
+        pinned.push(found);
+        pinnedSet.add(found.id);
+      }
+    }
+    const rest = TAIWAN_FSE_MINIMAL_PAIRS.filter((p) => !pinnedSet.has(p.id));
+    const shuffledRest = seededShuffle(rest, dailyPack.seed, 'minimal-pairs-rest');
+    return [...pinned, ...shuffledRest];
+  }, [dailyPack]);
+
+  const focusIdSet = useMemo(
+    () => new Set(dailyPack?.minimalPairFocusIds || []),
+    [dailyPack]
+  );
+
   const [pairIdx, setPairIdx] = useState<number>(0);
   const [targetSide, setTargetSide] = useState<'A' | 'B'>(() => (Math.random() < 0.5 ? 'A' : 'B'));
   const [selectedSide, setSelectedSide] = useState<'A' | 'B' | null>(null);
@@ -176,7 +202,19 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
 
   const speechResetTimerRef = useRef<number | null>(null);
 
-  const currentPair = TAIWAN_FSE_MINIMAL_PAIRS[pairIdx % TAIWAN_FSE_MINIMAL_PAIRS.length];
+  const dailyPackSig = dailyPack ? getDailyPackSignature(dailyPack) : '';
+  const prevDailyPackSigRef = useRef<string>(dailyPackSig);
+  useEffect(() => {
+    if (!dailyPackSig || prevDailyPackSigRef.current === dailyPackSig) return;
+    prevDailyPackSigRef.current = dailyPackSig;
+    setPairIdx(0);
+    setSelectedSide(null);
+    setHasPlayedCurrentPrompt(false);
+    setTargetSide(Math.random() < 0.5 ? 'A' : 'B');
+  }, [dailyPackSig]);
+
+  const currentPair = orderedPairs[pairIdx % orderedPairs.length] || TAIWAN_FSE_MINIMAL_PAIRS[0];
+  const isTodayFocus = focusIdSet.has(currentPair.id);
   const targetWord = targetSide === 'A' ? currentPair.wordA : currentPair.wordB;
   const isAnswered = selectedSide !== null;
   const isCorrect = selectedSide === targetSide;
@@ -278,9 +316,9 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
     const nextIdx =
       typeof targetIndex === 'number'
         ? targetIndex
-        : (pairIdx + 1) % TAIWAN_FSE_MINIMAL_PAIRS.length;
+        : (pairIdx + 1) % orderedPairs.length;
     const nextSide: 'A' | 'B' = Math.random() < 0.5 ? 'A' : 'B';
-    const nextPair = TAIWAN_FSE_MINIMAL_PAIRS[nextIdx];
+    const nextPair = orderedPairs[nextIdx] || orderedPairs[0];
     const nextTarget = nextSide === 'A' ? nextPair.wordA : nextPair.wordB;
 
     setPairIdx(nextIdx);
@@ -342,7 +380,7 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
 
         <div className="flex items-center gap-3 text-xs font-mono tabular-nums shrink-0">
           <span className="focus-zh">
-            第 <strong className="text-amber-300">{pairIdx + 1}</strong>/{TAIWAN_FSE_MINIMAL_PAIRS.length} 組
+            第 <strong className="text-amber-300">{pairIdx + 1}</strong>/{orderedPairs.length} 組
           </span>
           <span className="text-slate-700">·</span>
           <span className="focus-zh">
@@ -372,6 +410,11 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
+              {isTodayFocus && (
+                <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/45 text-cyan-200 font-black whitespace-nowrap">
+                  📅 今日焦點辨音 {pairIdx < 5 ? `${pairIdx + 1}/5` : ''}
+                </span>
+              )}
               <span className="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-300 font-black whitespace-nowrap">
                 {currentPair.plainHint}
               </span>
@@ -553,22 +596,29 @@ export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speech
 
         {/* Quick 15-Pair Jump Selector */}
         <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
-          <div className="text-[11px] font-mono focus-aux">快速切換 15 組易混淆音：</div>
+          <div className="text-[11px] font-mono focus-aux">
+            快速切換 15 組易混淆音（前 5 組為 📅 今日焦點辨音 · {dailyPack?.mmdd || '每日輪替'}）：
+          </div>
           <div className="flex flex-wrap gap-1.5">
-            {TAIWAN_FSE_MINIMAL_PAIRS.map((p, idx) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handleNextPair(idx)}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-en font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  idx === pairIdx
-                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                    : 'bg-[#0B1120] hover:bg-slate-800 text-slate-300 border-slate-800 hover:border-amber-400/40'
-                }`}
-              >
-                {p.wordA.en} / {p.wordB.en}
-              </button>
-            ))}
+            {orderedPairs.map((p, idx) => {
+              const isFocus = focusIdSet.has(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleNextPair(idx)}
+                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-en font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    idx === pairIdx
+                      ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                      : isFocus
+                      ? 'bg-cyan-950/40 hover:bg-slate-800 text-cyan-200 border-cyan-500/40 hover:border-amber-400/50'
+                      : 'bg-[#0B1120] hover:bg-slate-800 text-slate-300 border-slate-800 hover:border-amber-400/40'
+                  }`}
+                >
+                  {isFocus ? '📅 ' : ''}{p.wordA.en} / {p.wordB.en}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

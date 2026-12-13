@@ -28,6 +28,7 @@ import {
 } from '../utils/audioEffects';
 import { playSnap, playSuccess, playError } from '../utils/uiSound';
 import { GoldStarburst } from './GoldStarburst';
+import { DailyPack, seededShuffle } from '../utils/dailySyncHub';
 
 interface SpeedDrillModalProps {
   isOpen: boolean;
@@ -36,6 +37,7 @@ interface SpeedDrillModalProps {
   visitedLessonIds: string[];
   onMarkNeedsReview?: (lessonId: string) => void;
   speechSpeed?: number;
+  dailyPack?: DailyPack;
 }
 
 type DrillDirection = 'listen-zh' | 'listen-en';
@@ -78,7 +80,8 @@ export const SpeedDrillModal: React.FC<SpeedDrillModalProps> = ({
   lessons,
   visitedLessonIds,
   onMarkNeedsReview,
-  speechSpeed = 0.9
+  speechSpeed = 0.9,
+  dailyPack,
 }) => {
   const [phase, setPhase] = useState<DrillPhase>('ready');
   const [direction, setDirection] = useState<DrillDirection>('listen-zh');
@@ -100,6 +103,7 @@ export const SpeedDrillModal: React.FC<SpeedDrillModalProps> = ({
   const nextTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endTimeRef = useRef<number>(0);
   const lastTargetIdRef = useRef<string | null>(null);
+  const dailyQueueRef = useRef<DrillCardItem[]>([]);
   const onCloseRef = useRef(onClose);
   const backdropMouseDownRef = useRef(false);
 
@@ -107,34 +111,72 @@ export const SpeedDrillModal: React.FC<SpeedDrillModalProps> = ({
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  // 動態彙整已學關卡（不足時自動補上教材庫）+ 晶圓廠核心單字庫
-  const cardPool = useMemo<DrillCardItem[]>(() => {
+  // 動態彙整今日新句 + 今日核心單字 + 已學關卡 + 晶圓廠核心單字庫
+  const { cardPool, dailyPriorityCards } = useMemo<{ cardPool: DrillCardItem[]; dailyPriorityCards: DrillCardItem[] }>(() => {
     const visitedSet = new Set(visitedLessonIds);
-    const learnedLessons = lessons.filter((l) => visitedSet.has(l.id));
-    const sourceLessons = learnedLessons.length >= 6 ? learnedLessons : lessons.slice(0, 30);
+    const dailyLessonIdSet = new Set(dailyPack?.driveLessonIds || []);
+    const dailyCoreWordSet = new Set(
+      (dailyPack?.coreVocabWords || []).map((w) => String(w ?? '').toLowerCase())
+    );
+    const lessonById = new Map(lessons.map((l) => [l.id, l]));
 
     const seenEnglish = new Set<string>();
     const items: DrillCardItem[] = [];
+    const priorityItems: DrillCardItem[] = [];
 
-    for (const l of sourceLessons) {
-      const en = cleanEnglishText(l.english_sentence || '');
-      const zh = (l.chinese_translation || '').trim();
-      if (!en || !zh) continue;
+    const pushLesson = (l: Lesson, label: string, isPriority: boolean) => {
+      const en = cleanEnglishText(String(l.english_sentence ?? ''));
+      const zh = String(l.chinese_translation ?? '').trim();
+      if (!en || !zh) return;
       const key = en.toLowerCase();
-      if (seenEnglish.has(key)) continue;
+      if (seenEnglish.has(key)) return;
       seenEnglish.add(key);
-      items.push({
+      const card: DrillCardItem = {
         id: `lesson-${l.id}`,
         english: en,
         chinese: zh,
-        sourceLabel: visitedSet.has(l.id) ? '已學關卡' : '每日特訓',
+        sourceLabel: label,
         lessonId: l.id,
-      });
+      };
+      items.push(card);
+      if (isPriority) priorityItems.push(card);
+    };
+
+    // 1) 今日 DailyPack 精選 5 句最優先
+    for (const id of dailyPack?.driveLessonIds || []) {
+      const l = lessonById.get(id);
+      if (l) pushLesson(l, `📅 今日精選 (${dailyPack?.mmdd || '今日'})`, true);
     }
 
+    // 2) 今日核心單字優先
     for (const v of FAB_VOCAB) {
-      const en = cleanEnglishText(v.word || '');
-      const zh = (v.translation || '').trim();
+      const en = cleanEnglishText(String(v.word ?? ''));
+      const zh = String(v.translation ?? '').trim();
+      if (!en || !zh) continue;
+      const key = en.toLowerCase();
+      if (!dailyCoreWordSet.has(key) || seenEnglish.has(key)) continue;
+      seenEnglish.add(key);
+      const card: DrillCardItem = {
+        id: `vocab-${v.id}`,
+        english: en,
+        chinese: zh,
+        sourceLabel: '📅 今日單字',
+      };
+      items.push(card);
+      priorityItems.push(card);
+    }
+
+    // 3) 已學關卡（不足補教材庫）
+    const learnedLessons = lessons.filter((l) => visitedSet.has(l.id) && !dailyLessonIdSet.has(l.id));
+    const sourceLessons = learnedLessons.length >= 6 ? learnedLessons : lessons.slice(0, 30);
+    for (const l of sourceLessons) {
+      pushLesson(l, visitedSet.has(l.id) ? '已學關卡' : '每日特訓', false);
+    }
+
+    // 4) 其餘晶圓詞庫
+    for (const v of FAB_VOCAB) {
+      const en = cleanEnglishText(String(v.word ?? ''));
+      const zh = String(v.translation ?? '').trim();
       if (!en || !zh) continue;
       const key = en.toLowerCase();
       if (seenEnglish.has(key)) continue;
@@ -147,8 +189,13 @@ export const SpeedDrillModal: React.FC<SpeedDrillModalProps> = ({
       });
     }
 
-    return items;
-  }, [lessons, visitedLessonIds]);
+    return {
+      cardPool: items,
+      dailyPriorityCards: dailyPack
+        ? seededShuffle(priorityItems, dailyPack.seed, 'speed-drill-daily')
+        : priorityItems,
+    };
+  }, [lessons, visitedLessonIds, dailyPack]);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -174,9 +221,18 @@ export const SpeedDrillModal: React.FC<SpeedDrillModalProps> = ({
   const pickNextQuestion = useCallback(
     (autoPlay: boolean = true) => {
       if (cardPool.length < 4) return;
-      const candidates = cardPool.filter((c) => c.id !== lastTargetIdRef.current);
-      const poolToUse = candidates.length > 0 ? candidates : cardPool;
-      const target = poolToUse[Math.floor(Math.random() * poolToUse.length)];
+      let target: DrillCardItem | undefined;
+      while (dailyQueueRef.current.length > 0 && !target) {
+        const nextDaily = dailyQueueRef.current.shift();
+        if (nextDaily && nextDaily.id !== lastTargetIdRef.current) {
+          target = nextDaily;
+        }
+      }
+      if (!target) {
+        const candidates = cardPool.filter((c) => c.id !== lastTargetIdRef.current);
+        const poolToUse = candidates.length > 0 ? candidates : cardPool;
+        target = poolToUse[Math.floor(Math.random() * poolToUse.length)];
+      }
       lastTargetIdRef.current = target.id;
 
       const distractors = shuffleArray(cardPool.filter((c) => c.id !== target.id)).slice(0, 3);
@@ -208,6 +264,7 @@ export const SpeedDrillModal: React.FC<SpeedDrillModalProps> = ({
     setTimeLeftMs(DRILL_DURATION_MS);
     setPhase('playing');
 
+    dailyQueueRef.current = [...dailyPriorityCards];
     endTimeRef.current = Date.now() + DRILL_DURATION_MS;
     pickNextQuestion(true);
 

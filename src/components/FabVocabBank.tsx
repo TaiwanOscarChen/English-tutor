@@ -17,6 +17,7 @@ import { LaserMatchGame } from './LaserMatchGame';
 import { InteractiveSentenceViewer } from './InteractiveSentenceViewer';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { mergeDedupedVocab } from '../utils/vocabMerge';
+import { DailyPack } from '../utils/dailySyncHub';
 
 interface FabVocabBankProps {
   speechSpeed: number;
@@ -25,6 +26,7 @@ interface FabVocabBankProps {
   autoVocab?: VocabItem[];
   importedVocab?: VocabItem[];
   onOpenMediaImportModal?: () => void;
+  dailyPack?: DailyPack;
 }
 
 interface QuestionItem {
@@ -53,7 +55,8 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
   onUpdateDiagnostics,
   autoVocab,
   importedVocab = [],
-  onOpenMediaImportModal
+  onOpenMediaImportModal,
+  dailyPack,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -248,28 +251,56 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
     });
   };
 
-  const filteredVocab = allVocabList.filter((item) => {
-    const exZh = item.exampleTranslation || item.exampleSentenceZh || '';
-    const matchesSearch =
-      item.word.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.translation.includes(searchTerm) ||
-      item.taiwanPhonetic.includes(searchTerm) ||
-      (item.exampleSentence && item.exampleSentence.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (exZh && exZh.includes(searchTerm)) ||
-      (userNotes[item.id] && userNotes[item.id].toLowerCase().includes(searchTerm.toLowerCase()));
+  const dailyCoreWordSet = React.useMemo(
+    () => new Set((dailyPack?.coreVocabWords || []).map((w) => String(w ?? '').toLowerCase())),
+    [dailyPack]
+  );
 
-    const matchesCategory =
-      selectedCategory === 'all' ||
-      (selectedCategory === 'imported' ? Boolean(item.isImported || item.category === 'imported') : item.category === selectedCategory);
+  const isDailyCoreItem = React.useCallback(
+    (item: VocabItem) => {
+      if (dailyCoreWordSet.size === 0) return false;
+      const cleanWord = String(item.word ?? '').replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim().toLowerCase();
+      return dailyCoreWordSet.has(cleanWord);
+    },
+    [dailyCoreWordSet]
+  );
 
-    const isMastered = masteredIds.includes(item.id);
-    const matchesMastery =
-      masteryFilter === 'all' ||
-      (masteryFilter === 'mastered' && isMastered) ||
-      (masteryFilter === 'pending' && !isMastered);
+  const dailyCoreVocabItems = React.useMemo(() => {
+    if (dailyCoreWordSet.size === 0) return [];
+    const matched = allVocabList.filter((item) => isDailyCoreItem(item));
+    return matched.slice(0, 8);
+  }, [allVocabList, dailyCoreWordSet, isDailyCoreItem]);
 
-    return matchesSearch && matchesCategory && matchesMastery;
-  });
+  const filteredVocab = React.useMemo(() => {
+    const qLower = String(searchTerm ?? '').toLowerCase();
+    const list = allVocabList.filter((item) => {
+      const exZh = String(item.exampleTranslation || item.exampleSentenceZh || '');
+      const matchesSearch =
+        !qLower ||
+        String(item.word ?? '').toLowerCase().includes(qLower) ||
+        String(item.translation ?? '').toLowerCase().includes(qLower) ||
+        String(item.taiwanPhonetic ?? '').toLowerCase().includes(qLower) ||
+        String(item.exampleSentence ?? '').toLowerCase().includes(qLower) ||
+        exZh.toLowerCase().includes(qLower) ||
+        String(userNotes[item.id] ?? '').toLowerCase().includes(qLower);
+
+      const matchesCategory =
+        selectedCategory === 'all' ||
+        (selectedCategory === 'imported' ? Boolean(item.isImported || item.category === 'imported') : item.category === selectedCategory);
+
+      const isMastered = masteredIds.includes(item.id);
+      const matchesMastery =
+        masteryFilter === 'all' ||
+        (masteryFilter === 'mastered' && isMastered) ||
+        (masteryFilter === 'pending' && !isMastered);
+
+      return matchesSearch && matchesCategory && matchesMastery;
+    });
+    if (dailyCoreWordSet.size === 0) return list;
+    const pinned = list.filter((it) => isDailyCoreItem(it));
+    const others = list.filter((it) => !isDailyCoreItem(it));
+    return [...pinned, ...others];
+  }, [allVocabList, searchTerm, selectedCategory, masteryFilter, masteredIds, userNotes, dailyCoreWordSet, isDailyCoreItem]);
 
   // Generate Flash Challenge Quiz Questions
   const generateQuestions = (pool: VocabItem[]): QuestionItem[] => {
@@ -698,6 +729,45 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
         </div>
       </div>
 
+      {/* 📅 今日核心單字置頂列（隨全站每日中樞同步自動更新） */}
+      {dailyCoreVocabItems.length > 0 && (
+        <div className="bg-amber-950/20 border border-amber-400/35 rounded-2xl p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black text-amber-300">
+              <span>📅 今日核心單字 ({dailyPack?.mmdd || '今日'})</span>
+              <span className="text-[11px] font-normal text-slate-400">
+                同步自今日 5 句特訓 · 點擊立刻朗讀
+              </span>
+            </div>
+            <span className="text-[11px] font-mono text-amber-200/80 tabular-nums">
+              {dailyCoreVocabItems.length} 詞置頂
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {dailyCoreVocabItems.map((v) => {
+              const cleanEn = String(v.word ?? '').replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim();
+              const cleanZh = String(v.translation ?? '').replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim();
+              return (
+                <button
+                  key={`today-core-${v.id}`}
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    speakEnglish(cleanEn, 0.8);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-900/95 hover:bg-slate-800 border border-amber-400/35 hover:border-amber-300 text-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                  title={`點擊朗讀 ${cleanEn}（${cleanZh}）`}
+                >
+                  <Volume2 className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span className="font-mono font-black text-cyan-200">{cleanEn}</span>
+                  <span className="text-slate-400 text-[11px]">{cleanZh}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Vocab Cards Grid: Balanced 2-column or 3-column layout */}
       <motion.div
         layout
@@ -710,6 +780,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
         <AnimatePresence mode="popLayout">
           {filteredVocab.map((item, idx) => {
             const hasUserNote = Boolean(userNotes[item.id]);
+            const isTodayCore = isDailyCoreItem(item);
             const isCopied = copiedId === item.id;
             const kkPhonetic = item.kkPhonetic || getWordKKPhonetic(item.word, item.ipa);
             const cleanTranslation = item.translation.replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim() || item.translation;
@@ -735,6 +806,8 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                 className={`bg-slate-900/95 border rounded-2xl p-3.5 pb-0 space-y-2.5 transition-all shadow-md flex flex-col justify-between backdrop-blur-sm group hover:shadow-cyan-950/20 relative cursor-pointer overflow-hidden ${
                   hasUserNote
                     ? 'border-amber-400/60 hover:border-amber-300'
+                    : isTodayCore
+                    ? 'border-amber-500/40 hover:border-amber-400/70'
                     : 'border-slate-800 hover:border-cyan-500/50'
                 }`}
               >
@@ -743,6 +816,11 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                   <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2">
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-baseline gap-2 flex-wrap">
+                        {isTodayCore && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-300 text-[10px] font-black self-center">
+                            📅 今日
+                          </span>
+                        )}
                         <h3 className="text-base sm:text-lg font-black text-cyan-300 font-mono tracking-tight group-hover:text-cyan-200 transition-colors">
                           {item.word.replace(/\s*[\(（][^\)）]*[\)）]/g, '')}
                         </h3>
@@ -1158,6 +1236,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
         onClose={() => setIsMatchGameOpen(false)}
         vocabPool={filteredVocab.length >= 6 ? filteredVocab : FAB_VOCAB}
         speechSpeed={speechSpeed}
+        dailyPack={dailyPack}
         onCompletedGame={(gameScore, matchCount) => {
           if (diagnostics && onUpdateDiagnostics) {
             const updatedDiagnostics: UserDiagnostics = {
@@ -1485,6 +1564,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
               <LaserMatchGame
                 vocabList={filteredVocab.length >= 4 ? filteredVocab : allVocabList}
                 speechSpeed={speechSpeed}
+                dailyPack={dailyPack}
               />
             </div>
           </div>

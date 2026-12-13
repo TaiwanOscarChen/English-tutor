@@ -7,6 +7,7 @@ import { playSnap, playSuccess } from '../utils/uiSound';
 import { RippleButton } from './RippleButton';
 import { triggerFloatingFeedback } from './FloatingFeedback';
 import { DualCodingIcon } from './DualCodingIcon';
+import { DailyPack } from '../utils/dailySyncHub';
 
 interface MatchPair {
   id: string;
@@ -28,6 +29,7 @@ interface LaserMatchGameProps {
   allLessons?: Lesson[];
   vocabList?: VocabItem[];
   speechSpeed?: number;
+  dailyPack?: DailyPack;
   onAllMatched?: () => void;
   onWrongMatch?: (word?: string) => void;
 }
@@ -96,6 +98,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
   allLessons = [],
   vocabList,
   speechSpeed = 0.85,
+  dailyPack,
   onAllMatched,
   onWrongMatch,
 }) => {
@@ -129,16 +132,41 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
       pool.push(p);
     };
 
+    const dailySeedOffset = dailyPack ? (dailyPack.seed % 10000) : 0;
+
     if (vocabList && vocabList.length > 0) {
+      const coreSet = new Set(
+        (dailyPack?.coreVocabWords || []).map((w) => String(w ?? '').toLowerCase())
+      );
+      const priorityPool: MatchPair[] = [];
+      const normalPool: MatchPair[] = [];
+
       for (const v of vocabList) {
-        const en = (v.word || '').trim();
-        const zh = cleanShortChinese(v.translation || '');
+        const en = String(v.word ?? '').trim();
+        const zh = cleanShortChinese(String(v.translation ?? ''));
         if (!en || !zh || zh.length > 14) continue;
-        addUnique({ id: `v-${v.id}`, en, zh });
+        const enKey = en.toLowerCase();
+        if (seenEn.has(enKey) || seenZh.has(zh)) continue;
+        seenEn.add(enKey);
+        seenZh.add(zh);
+        const pair: MatchPair = { id: `v-${v.id}`, en, zh };
+        if (coreSet.has(enKey)) {
+          priorityPool.push(pair);
+        } else {
+          normalPool.push(pair);
+        }
       }
-      FALLBACK_FAB_PAIRS.forEach(addUnique);
-      const baseSeed = roundSeed * 41 + vocabList.length * 7;
-      return deterministicShuffle(pool, baseSeed).slice(0, 4);
+      FALLBACK_FAB_PAIRS.forEach((p) => {
+        const enKey = p.en.toLowerCase();
+        if (seenEn.has(enKey) || seenZh.has(p.zh)) return;
+        seenEn.add(enKey);
+        seenZh.add(p.zh);
+        normalPool.push(p);
+      });
+      const baseSeed = roundSeed * 41 + vocabList.length * 7 + dailySeedOffset;
+      const shuffledPriority = deterministicShuffle(priorityPool, baseSeed);
+      const shuffledNormal = deterministicShuffle(normalPool, baseSeed + 19);
+      return (roundSeed === 1 ? [...shuffledPriority, ...shuffledNormal] : deterministicShuffle([...shuffledPriority, ...shuffledNormal], baseSeed + 37)).slice(0, 4);
     }
 
     const lessonPairs = currentLesson ? extractLessonPairs(currentLesson) : [];
@@ -155,12 +183,12 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
     FALLBACK_FAB_PAIRS.forEach(addUnique);
 
     const baseSeed =
-      sourceKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) + roundSeed * 31;
+      sourceKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0) + roundSeed * 31 + dailySeedOffset;
     const currentLessonCount = Math.min(2, lessonPairs.length);
     const mustInclude = pool.slice(0, currentLessonCount);
     const rest = deterministicShuffle(pool.slice(currentLessonCount), baseSeed);
     return [...mustInclude, ...rest].slice(0, 4);
-  }, [currentLesson, allLessons, vocabList, sourceKey, roundSeed]);
+  }, [currentLesson, allLessons, vocabList, sourceKey, roundSeed, dailyPack]);
 
   const shuffledRightPairs = useMemo(() => {
     const seed = roundSeed * 53 + pairs.length * 13;

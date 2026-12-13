@@ -143,6 +143,16 @@ import {
   DAILY_MISSION_TARGET_COUNT,
   DAILY_MICRO_GOAL_COUNT,
 } from './utils/dailyEngine';
+import {
+  DailyPack,
+  FSE_DAILY_DRILL_SYNCED_KEY,
+  buildOrLoadDailyPack,
+  injectAiLessonIntoDailyPack,
+  pruneAiDailyUnitsSafely,
+  hasViewSyncedForDailyPack,
+  markViewSyncedForDailyPack,
+  getDailyPackSignature,
+} from './utils/dailySyncHub';
 import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2, Calendar, Loader2, X } from 'lucide-react';
 
 function loadInitialImportedVocab(): VocabItem[] {
@@ -1078,10 +1088,43 @@ export default function App() {
     return deduped;
   }, [aiDailyLessons, importedLessons, threeDayBundle, activePresetLessons]);
 
-  // Engine B: Taiwan-date locked Daily 5-Sentence Mission (synchronous initialization, zero flash)
-  const [dailyEngineState, setDailyEngineState] = useState<DailyEngineState>(() =>
-    buildOrLoadDailyMission(baseLessons, srsMap, visitedLessonIds, aiDailyLessons)
+  const allMergedVocab = React.useMemo(
+    () => mergeDedupedVocab(FAB_VOCAB, threeDayBundle?.vocab, importedVocab),
+    [threeDayBundle?.vocab, importedVocab]
   );
+  const allMergedVocabRef = useRef<VocabItem[]>(allMergedVocab);
+  allMergedVocabRef.current = allMergedVocab;
+
+  const bookmarkedLessonsRef = useRef<Lesson[]>(bookmarkedLessons);
+  bookmarkedLessonsRef.current = bookmarkedLessons;
+
+  // Site-wide Unified Daily Sync Hub (synchronous initialization, zero flash)
+  const [dailyPack, setDailyPack] = useState<DailyPack>(() =>
+    buildOrLoadDailyPack({
+      allLessons: baseLessons,
+      srsMap,
+      visitedLessonIds,
+      aiDailyUnits: aiDailyLessons,
+      allVocab: allMergedVocab,
+    }).pack
+  );
+  const dailyPackRef = useRef<DailyPack>(dailyPack);
+  dailyPackRef.current = dailyPack;
+
+  // Engine B: Taiwan-date locked Daily 5-Sentence Mission (synced with DailyPack)
+  const [dailyEngineState, setDailyEngineState] = useState<DailyEngineState>(() => {
+    const initialEngine = buildOrLoadDailyMission(baseLessons, srsMap, visitedLessonIds, aiDailyLessons);
+    if (dailyPack.driveLessonIds.length > 0) {
+      const synced: DailyEngineState = {
+        ...initialEngine,
+        lastDailyDate: dailyPack.dateStr,
+        missionLessonIds: dailyPack.driveLessonIds,
+      };
+      saveDailyEngineState(synced);
+      return synced;
+    }
+    return initialEngine;
+  });
   const aiDailyLessonsRef = useRef<Lesson[]>(aiDailyLessons);
   aiDailyLessonsRef.current = aiDailyLessons;
 
@@ -1089,19 +1132,30 @@ export default function App() {
     (unit: Lesson, options?: { jumpToUnit?: boolean; showBanner?: boolean }) => {
       setAiDailyLessons((prev) => {
         const merged = [unit, ...prev.filter((u) => u.id !== unit.id && u.english_sentence !== unit.english_sentence)];
-        return saveStoredAiDailyUnits(merged);
+        const bookmarkedIds = bookmarkedLessonsRef.current.map((b) => b.id);
+        return pruneAiDailyUnitsSafely(merged, bookmarkedIds);
       });
+
+      const nextBaseLessons = [unit, ...baseLessonsRef.current.filter((l) => l.id !== unit.id)];
+      const updatedPack = injectAiLessonIntoDailyPack(
+        dailyPackRef.current,
+        unit,
+        nextBaseLessons,
+        allMergedVocabRef.current,
+        loadSrsMap()
+      );
+      dailyPackRef.current = updatedPack;
+      setDailyPack(updatedPack);
 
       setDailyEngineState((prev) => {
         const today = getTaiwanDateString();
-        const existingMission = prev.lastDailyDate === today ? prev.missionLessonIds : [];
-        const withoutNew = existingMission.filter((id) => id !== unit.id);
-        const nextMission = [unit.id, ...withoutNew].slice(0, DAILY_MISSION_TARGET_COUNT);
         const nextState: DailyEngineState = {
           lastDailyDate: today,
           aiAutoRunDate: today,
           todayAiLessonId: unit.id,
-          missionLessonIds: nextMission,
+          missionLessonIds: updatedPack.driveLessonIds.length > 0
+            ? updatedPack.driveLessonIds
+            : [unit.id, ...prev.missionLessonIds.filter((id) => id !== unit.id)].slice(0, DAILY_MISSION_TARGET_COUNT),
           completedMissionIds: prev.lastDailyDate === today ? prev.completedMissionIds : [],
           manualGeneratedAt: Date.now(),
         };
@@ -1129,6 +1183,51 @@ export default function App() {
     [setCurrentDailyIndex]
   );
 
+  // Manual 「🔄 立即換一批今日新句」: refreshes all 5 tabs simultaneously
+  const handleRefreshDailyPack = useCallback(() => {
+    playSuccessChime();
+    const freshSrs = loadSrsMap();
+    const { pack: nextPack } = buildOrLoadDailyPack({
+      allLessons: baseLessonsRef.current,
+      srsMap: freshSrs,
+      visitedLessonIds,
+      aiDailyUnits: aiDailyLessonsRef.current,
+      allVocab: allMergedVocabRef.current,
+      forceRefresh: true,
+    });
+    dailyPackRef.current = nextPack;
+    setDailyPack(nextPack);
+
+    setDailyEngineState((prev) => {
+      const nextState: DailyEngineState = {
+        ...prev,
+        lastDailyDate: nextPack.dateStr,
+        missionLessonIds: nextPack.driveLessonIds,
+        completedMissionIds: prev.lastDailyDate === nextPack.dateStr ? prev.completedMissionIds : [],
+      };
+      saveDailyEngineState(nextState);
+      return nextState;
+    });
+
+    if (nextPack.firstNewLessonId) {
+      const idx = baseLessonsRef.current.findIndex((l) => l.id === nextPack.firstNewLessonId);
+      if (idx >= 0) {
+        pendingRestoreUnitIdRef.current = null;
+        hasUserNavigatedDailyRef.current = true;
+        setShowOnlyDueLessons(false);
+        setShowOnlyImportedLessons(false);
+        setShowOnlyDailyMission(false);
+        setSelectedShift('all');
+        setCurrentDailyIndexState(idx);
+        try {
+          localStorage.setItem('fse_daily_current_index', String(idx));
+          localStorage.setItem('fse_daily_current_unit_id', nextPack.firstNewLessonId);
+        } catch {}
+        markViewSyncedForDailyPack(FSE_DAILY_DRILL_SYNCED_KEY, nextPack);
+      }
+    }
+  }, [visitedLessonIds]);
+
   // Anti-spam cooldown countdown for manual AI daily unit generation
   useEffect(() => {
     if (dailyGenerateCooldownSec <= 0) return;
@@ -1146,11 +1245,34 @@ export default function App() {
     const checkRolloverAndRunEngineA = () => {
       const today = getTaiwanDateString();
 
-      // Reconcile Engine B mission if Taiwan calendar date rolled over
-      setDailyEngineState((prev) => {
-        if (prev.lastDailyDate === today && prev.missionLessonIds.length > 0) return prev;
-        return buildOrLoadDailyMission(baseLessonsRef.current, loadSrsMap(), visitedLessonIds, aiDailyLessonsRef.current, today);
-      });
+      // Reconcile unified DailyPack + Engine B mission if Taiwan calendar date rolled over
+      if (dailyPackRef.current.dateStr !== today) {
+        const { pack: rolledPack } = buildOrLoadDailyPack({
+          allLessons: baseLessonsRef.current,
+          srsMap: loadSrsMap(),
+          visitedLessonIds,
+          aiDailyUnits: aiDailyLessonsRef.current,
+          allVocab: allMergedVocabRef.current,
+          dateStr: today,
+        });
+        dailyPackRef.current = rolledPack;
+        setDailyPack(rolledPack);
+        setDailyEngineState((prev) => {
+          const nextState: DailyEngineState = {
+            ...prev,
+            lastDailyDate: today,
+            missionLessonIds: rolledPack.driveLessonIds,
+            completedMissionIds: [],
+          };
+          saveDailyEngineState(nextState);
+          return nextState;
+        });
+      } else {
+        setDailyEngineState((prev) => {
+          if (prev.lastDailyDate === today && prev.missionLessonIds.length > 0) return prev;
+          return buildOrLoadDailyMission(baseLessonsRef.current, loadSrsMap(), visitedLessonIds, aiDailyLessonsRef.current, today);
+        });
+      }
 
       const isOfflineNow =
         offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -1188,6 +1310,28 @@ export default function App() {
       clearInterval(midnightTimer);
     };
   }, [offlineStatus.isOffline, registerGeneratedDailyUnit, visitedLessonIds]);
+
+  // 跨日首次開啟自動跳至今日第 1 句新句（同日重整保留使用者上次停下的關卡）
+  const dailyPackSig = getDailyPackSignature(dailyPack);
+  useEffect(() => {
+    if (!dailyPack.firstNewLessonId || baseLessons.length === 0) return;
+    if (hasViewSyncedForDailyPack(FSE_DAILY_DRILL_SYNCED_KEY, dailyPack)) return;
+    markViewSyncedForDailyPack(FSE_DAILY_DRILL_SYNCED_KEY, dailyPack);
+    const targetIdx = baseLessons.findIndex((l) => l.id === dailyPack.firstNewLessonId);
+    if (targetIdx >= 0) {
+      pendingRestoreUnitIdRef.current = null;
+      hasUserNavigatedDailyRef.current = true;
+      setShowOnlyDueLessons(false);
+      setShowOnlyImportedLessons(false);
+      setShowOnlyDailyMission(false);
+      setSelectedShift('all');
+      setCurrentDailyIndexState(targetIdx);
+      try {
+        localStorage.setItem('fse_daily_current_index', String(targetIdx));
+        localStorage.setItem('fse_daily_current_unit_id', dailyPack.firstNewLessonId);
+      } catch {}
+    }
+  }, [dailyPackSig, dailyPack, baseLessons]);
 
   const handleManualGenerateDailyUnit = useCallback(
     async (options?: { jumpToUnit?: boolean }) => {
@@ -1236,11 +1380,12 @@ export default function App() {
 
   const dailyMissionLessons = React.useMemo(() => {
     const byId = new Map(baseLessons.map((l) => [l.id, l]));
-    const resolved = dailyEngineState.missionLessonIds
+    const sourceIds = dailyPack.driveLessonIds.length > 0 ? dailyPack.driveLessonIds : dailyEngineState.missionLessonIds;
+    const resolved = sourceIds
       .map((id) => byId.get(id))
       .filter((l): l is Lesson => Boolean(l));
     return resolved.length > 0 ? resolved : baseLessons.slice(0, DAILY_MISSION_TARGET_COUNT);
-  }, [baseLessons, dailyEngineState.missionLessonIds]);
+  }, [baseLessons, dailyPack.driveLessonIds, dailyEngineState.missionLessonIds]);
 
   const dailyMissionDoneCount = React.useMemo(() => {
     const missionSet = new Set(dailyMissionLessons.map((l) => l.id));
@@ -1864,6 +2009,22 @@ export default function App() {
                 cancelSpeech();
                 setIsStoryLearningModalOpen(true);
               }}
+              dailyPack={dailyPack}
+              dailyPackLessons={dailyMissionLessons}
+              onRefreshDailyPack={handleRefreshDailyPack}
+              onGenerateDailyUnit={() => handleManualGenerateDailyUnit({ jumpToUnit: true })}
+              isGeneratingDailyUnit={isGeneratingDailyUnit}
+              onJumpToLesson={(lessonId) => {
+                const idx = baseLessons.findIndex((l) => l.id === lessonId);
+                if (idx >= 0) {
+                  setShowOnlyDueLessons(false);
+                  setShowOnlyImportedLessons(false);
+                  setShowOnlyDailyMission(false);
+                  setSelectedShift('all');
+                  setCurrentDailyIndex(idx);
+                }
+                handleSetActiveTab('daily');
+              }}
               onOpenErrorCodeModal={() => setIsErrorCodeModalOpen(true)}
               onOpenMatchGameModal={() => setIsMatchGameModalOpen(true)}
               onOpenBeginnerGuide={() => setIsBeginnerGuideOpen(true)}
@@ -2437,7 +2598,11 @@ export default function App() {
                   ) : (
                     /* Lesson Card */
                     <LessonCard
-                      lesson={currentDailyLesson}
+                      lesson={
+                        currentDailyLesson && !currentDailyLesson.dailyTag && dailyPack.newLessonIds.includes(currentDailyLesson.id)
+                          ? { ...currentDailyLesson, dailyTag: `✨ 今日新句 (${dailyPack.mmdd})` }
+                          : currentDailyLesson
+                      }
                       speechSpeed={speechSpeed}
                       isBookmarked={isDailyBookmarked}
                       onToggleBookmark={handleToggleBookmark}
@@ -2605,6 +2770,7 @@ export default function App() {
                 <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入口說跟讀演練模組...</div>}>
                   <CleanroomSpeechShadowing
                     lessons={displayedLessons}
+                    dailyPack={dailyPack}
                     onShadowingScored={({ score: scoredValue, averageScore }) => {
                       if (diagnostics) {
                         const updatedDiag = {
@@ -2633,7 +2799,8 @@ export default function App() {
                     bookmarkedLessons={bookmarkedLessons}
                     onToggleBookmark={handleToggleBookmark}
                     currentDailyLessonId={currentDailyLesson?.id}
-                    dailyMissionLessonIds={dailyEngineState.missionLessonIds}
+                    dailyMissionLessonIds={dailyPack.driveLessonIds}
+                    dailyPack={dailyPack}
                   />
                 </Suspense>
               </div>
@@ -2712,6 +2879,7 @@ export default function App() {
                         diagnostics={diagnostics}
                         autoVocab={threeDayBundle?.vocab}
                         importedVocab={importedVocab}
+                        dailyPack={dailyPack}
                         onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
                         onUpdateDiagnostics={(nextDiag) => {
                           setDiagnostics(nextDiag);
@@ -2799,6 +2967,7 @@ export default function App() {
                       <AiTutorChat
                         speechSpeed={speechSpeed}
                         isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
+                        dailyPack={dailyPack}
                         onDecomposePhrase={(phrase) => {
                           setDecomposerInitialSentence(phrase);
                           setIsDecomposerModalOpen(true);
@@ -2895,6 +3064,7 @@ export default function App() {
             visitedLessonIds={visitedLessonIds}
             onMarkNeedsReview={(lessonId) => handleRateMemory(lessonId, 'hard')}
             speechSpeed={speechSpeed}
+            dailyPack={dailyPack}
           />
         )}
 
@@ -3079,8 +3249,9 @@ export default function App() {
           <VocabMatchGameModal
             isOpen={isMatchGameModalOpen}
             onClose={() => setIsMatchGameModalOpen(false)}
-            vocabPool={FAB_VOCAB}
+            vocabPool={allMergedVocab}
             speechSpeed={speechSpeed}
+            dailyPack={dailyPack}
             onCompletedGame={(_score, _matchCount) => handleGoalCompleted()}
           />
         )}

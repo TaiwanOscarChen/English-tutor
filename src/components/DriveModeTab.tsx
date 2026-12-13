@@ -111,6 +111,13 @@ import { globalOfflineSpeechPlaylist } from '../utils/offlineSpeechPlaylist';
 import { loadSrsMap, isLessonDueForReview, getDueLessonsCount, getHighPriorityLessonIds, isHighPriorityLesson, rateLessonMemory, formatNextReviewLabel, SrsCardState, MemoryRating } from '../utils/srsScheduler';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { DAILY_MISSION_CHANGED_EVENT, getTodayDailyMissionLessonIds } from '../utils/dailyEngine';
+import {
+  DailyPack,
+  FSE_DAILY_DRIVE_SYNCED_KEY,
+  getDailyPackSignature,
+  hasViewSyncedForDailyPack,
+  markViewSyncedForDailyPack,
+} from '../utils/dailySyncHub';
 
 interface DriveModeTabProps {
   lessons: Lesson[];
@@ -120,6 +127,7 @@ interface DriveModeTabProps {
   onToggleBookmark?: (lesson: Lesson) => void;
   currentDailyLessonId?: string;
   dailyMissionLessonIds?: string[];
+  dailyPack?: DailyPack;
 }
 
 type PacingMode = 'compact' | 'standard' | 'relaxed';
@@ -361,19 +369,24 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   onToggleBookmark,
   currentDailyLessonId,
   dailyMissionLessonIds,
+  dailyPack,
 }) => {
   const initialPrefs = useMemo(() => loadDrivePrefs(), []);
   const [storedDailyMissionIds, setStoredDailyMissionIds] = useState<string[]>(() =>
-    dailyMissionLessonIds && dailyMissionLessonIds.length > 0
+    dailyPack?.driveLessonIds && dailyPack.driveLessonIds.length > 0
+      ? dailyPack.driveLessonIds
+      : dailyMissionLessonIds && dailyMissionLessonIds.length > 0
       ? dailyMissionLessonIds
       : getTodayDailyMissionLessonIds()
   );
 
   useEffect(() => {
-    if (dailyMissionLessonIds && dailyMissionLessonIds.length > 0) {
+    if (dailyPack?.driveLessonIds && dailyPack.driveLessonIds.length > 0) {
+      setStoredDailyMissionIds(dailyPack.driveLessonIds);
+    } else if (dailyMissionLessonIds && dailyMissionLessonIds.length > 0) {
       setStoredDailyMissionIds(dailyMissionLessonIds);
     }
-  }, [dailyMissionLessonIds]);
+  }, [dailyPack, dailyMissionLessonIds]);
 
   useEffect(() => {
     const refreshMission = () => {
@@ -388,8 +401,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   }, []);
 
   const effectiveDailyMissionIds = useMemo(
-    () => (dailyMissionLessonIds && dailyMissionLessonIds.length > 0 ? dailyMissionLessonIds : storedDailyMissionIds),
-    [dailyMissionLessonIds, storedDailyMissionIds]
+    () =>
+      dailyPack?.driveLessonIds && dailyPack.driveLessonIds.length > 0
+        ? dailyPack.driveLessonIds
+        : dailyMissionLessonIds && dailyMissionLessonIds.length > 0
+        ? dailyMissionLessonIds
+        : storedDailyMissionIds,
+    [dailyPack, dailyMissionLessonIds, storedDailyMissionIds]
   );
 
   // Player Configuration State (Default: 故事學習模式 story_mode)
@@ -424,10 +442,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   );
   const [selectedCategory, setSelectedCategory] = useState<string>(() => {
     const normalizeCat = (cat?: string) => {
-      if (!cat) return 'all';
-      if (['all', 'aoi', 'machine', 'due', 'bookmarks', 'micro3'].includes(cat)) return cat;
+      if (!cat) return 'today_pack';
+      if (['today_pack', 'all', 'aoi', 'machine', 'due', 'bookmarks', 'micro3'].includes(cat)) return cat;
       if (['foup', 'vacuum', 'rf', 'mfc', 'alarm'].includes(cat)) return 'machine';
-      return 'all';
+      return 'today_pack';
     };
     try {
       const pending = localStorage.getItem('fse_drive_pending_category');
@@ -436,6 +454,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         return normalizeCat(pending);
       }
     } catch {}
+    if (dailyPack && !hasViewSyncedForDailyPack(FSE_DAILY_DRIVE_SYNCED_KEY, dailyPack)) {
+      return 'today_pack';
+    }
     return normalizeCat(initialPrefs.selectedCategory);
   });
   const [includeChineseCue, setIncludeChineseCue] = useState<boolean>(() => {
@@ -692,7 +713,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     return buildDrivePlaylist(lessons);
   }, [lessons]);
 
-  // Filter playlist by commute routine lock, micro3 lock, category, due review status, or bookmarks
+  // Filter playlist by commute routine lock, today_pack, micro3 lock, category, due review status, or bookmarks
   const playlist: PlaylistItem[] = useMemo(() => {
     if (activeCommute && activeCommute.lockedLessonIds.length > 0) {
       const byId = new Map(allPlaylistItems.map((it) => [it.lessonId, it]));
@@ -700,6 +721,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         .map((id) => byId.get(id))
         .filter((it): it is PlaylistItem => Boolean(it));
       if (locked.length > 0) return locked;
+    }
+    if (selectedCategory === 'today_pack') {
+      const byId = new Map(allPlaylistItems.map((it) => [it.lessonId, it]));
+      const ordered = effectiveDailyMissionIds
+        .map((id) => byId.get(id))
+        .filter((it): it is PlaylistItem => Boolean(it));
+      if (ordered.length > 0) return ordered;
+      return pickLockedMicroItems(allPlaylistItems, srsMap, 2, 3, 0, effectiveDailyMissionIds);
     }
     if (selectedCategory === 'micro3') {
       return pickLockedMicroItems(allPlaylistItems, srsMap, 2, 1, micro3BatchIndex, effectiveDailyMissionIds);
@@ -729,6 +758,25 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
   const playlistRef = useRef<PlaylistItem[]>(playlist);
   playlistRef.current = playlist;
+
+  // 跨日或使用者點擊「🔄 立即換一批今日新句」時，自動切回「📅 今日隨車精選」第 1 句（當日內仍保留使用者手動切換的分類）
+  const dailyPackSignature = dailyPack ? getDailyPackSignature(dailyPack) : '';
+  useEffect(() => {
+    if (!dailyPack) return;
+    if (hasViewSyncedForDailyPack(FSE_DAILY_DRIVE_SYNCED_KEY, dailyPack)) return;
+    markViewSyncedForDailyPack(FSE_DAILY_DRIVE_SYNCED_KEY, dailyPack);
+    const wasPlaying = isPlayingRef.current;
+    activeCommuteRef.current = null;
+    setActiveCommute(null);
+    setCommuteBatchIndex(0);
+    setMicro3BatchIndex(0);
+    setSelectedCategory('today_pack');
+    currentIndexRef.current = 0;
+    setCurrentIndex(0);
+    if (wasPlaying) {
+      stopPlaybackRef.current();
+    }
+  }, [dailyPackSignature, dailyPack]);
 
   // 通勤課表倒數計時器與多階段自動無縫切換（絕不在句子講到一半硬切音訊）
   useEffect(() => {
@@ -2743,6 +2791,34 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       >
         <div className="flex items-center gap-1.5 shrink-0">
           <button
+            id="drive-btn-today-pack"
+            type="button"
+            onClick={() => {
+              playClickSound();
+              const wasPlaying = isPlayingRef.current || isPlaying;
+              activeCommuteRef.current = null;
+              setActiveCommute(null);
+              pendingStageAnnouncementRef.current = null;
+              recentQuizBatchRef.current = [];
+              setSelectedCategory('today_pack');
+              currentIndexRef.current = 0;
+              setCurrentIndex(0);
+              if (wasPlaying) {
+                stopPlayback();
+                scheduleDelayedStart(0);
+              }
+            }}
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              !activeCommute && selectedCategory === 'today_pack'
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/20'
+                : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-500/40'
+            }`}
+            title="今日精選 3 句新句＋2 句到期複習，每天 00:00 自動換新"
+          >
+            <span>📅 今日隨車精選 ({dailyPack?.mmdd || '今日'})</span>
+          </button>
+
+          <button
             id="drive-btn-commute-10"
             type="button"
             onClick={() => handleStartCommuteRoutine('commute10')}
@@ -3040,6 +3116,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 <div className="text-[11px] font-mono font-bold text-slate-400">播放清單主題</div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
                   {[
+                    { id: 'today_pack', label: `📅 今日隨車精選 (${effectiveDailyMissionIds.length || 5})` },
                     { id: 'all', label: `全部 (${lessons.length})` },
                     { id: 'micro3', label: '🎯 單趟 3 句' },
                     { id: 'aoi', label: 'AOI 光學' },

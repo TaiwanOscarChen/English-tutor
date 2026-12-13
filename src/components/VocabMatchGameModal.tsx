@@ -6,12 +6,14 @@ import { speakEnglish, cancelSpeech } from '../utils/speech';
 import { playClickSound, playSuccessChime, playWaferSnapSound } from '../utils/audioEffects';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import confetti from 'canvas-confetti';
+import { DailyPack, seededShuffle } from '../utils/dailySyncHub';
 
 interface VocabMatchGameModalProps {
   isOpen: boolean;
   onClose: () => void;
   vocabPool: VocabItem[];
   speechSpeed: number;
+  dailyPack?: DailyPack;
   onCompletedGame?: (score: number, matchCount: number) => void;
 }
 
@@ -36,6 +38,7 @@ export const VocabMatchGameModal: React.FC<VocabMatchGameModalProps> = ({
   onClose,
   vocabPool,
   speechSpeed,
+  dailyPack,
   onCompletedGame
 }) => {
   const [cards, setCards] = useState<MatchCard[]>([]);
@@ -62,6 +65,7 @@ export const VocabMatchGameModal: React.FC<VocabMatchGameModalProps> = ({
   });
   const [isNewRecord, setIsNewRecord] = useState<boolean>(false);
   const matchTimerRef = useRef<number | null>(null);
+  const roundCounterRef = useRef<number>(0);
 
   const clearMatchTimer = () => {
     if (matchTimerRef.current !== null) {
@@ -94,8 +98,25 @@ export const VocabMatchGameModal: React.FC<VocabMatchGameModalProps> = ({
         }
       } catch {}
     }
-    const shuffledSource = [...pool].sort(() => 0.5 - Math.random());
-    const selectedVocab = shuffledSource.slice(0, Math.min(targetPairs, pool.length));
+    const roundOffset = roundCounterRef.current++;
+    const coreWordSet = new Set(
+      (dailyPack?.coreVocabWords || []).map((w) => String(w ?? '').toLowerCase())
+    );
+    const seedBase = (dailyPack?.seed ?? Date.now()) + roundOffset * 131;
+
+    const prioritized = pool.filter((v) =>
+      coreWordSet.has(String(v.word ?? '').toLowerCase().replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim())
+    );
+    const remaining = pool.filter(
+      (v) => !coreWordSet.has(String(v.word ?? '').toLowerCase().replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim())
+    );
+    const shuffledPriority = seededShuffle(prioritized, seedBase, 'match-core');
+    const shuffledRemaining = seededShuffle(remaining, seedBase, 'match-rest');
+    const orderedPool = roundOffset === 0
+      ? [...shuffledPriority, ...shuffledRemaining]
+      : seededShuffle([...shuffledPriority, ...shuffledRemaining], seedBase + 19, 'match-replay');
+
+    const selectedVocab = orderedPool.slice(0, Math.min(targetPairs, pool.length));
     const pairCount = selectedVocab.length;
     setTotalPairs(pairCount);
 
@@ -120,8 +141,8 @@ export const VocabMatchGameModal: React.FC<VocabMatchGameModalProps> = ({
       });
     });
 
-    // Shuffle all 12 cards
-    setCards(generatedCards.sort(() => 0.5 - Math.random()));
+    // Shuffle all cards
+    setCards(seededShuffle(generatedCards, seedBase + 73, 'match-board'));
     setSelectedCards([]);
     setMismatchedCardIds([]);
     setIsProcessing(false);

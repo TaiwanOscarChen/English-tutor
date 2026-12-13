@@ -4,6 +4,7 @@ import { speakEnglish, cancelSpeech } from '../utils/speech';
 import { sanitizeTextToPublicSafe } from '../utils/pipSanitizer';
 import { motion, AnimatePresence } from 'motion/react';
 import { FseRolePlaySimulator } from './FseRolePlaySimulator';
+import { DailyPack, getDailyAiCoachTheme } from '../utils/dailySyncHub';
 
 interface WordBreakdownChunk {
   part: string;
@@ -40,6 +41,7 @@ interface AiTutorChatProps {
   speechSpeed: number;
   onDecomposePhrase?: (sentence: string) => void;
   isOffline?: boolean;
+  dailyPack?: DailyPack;
 }
 
 const CHAT_STORAGE_KEY = 'fse_ai_tutor_messages';
@@ -205,7 +207,12 @@ function renderStructuredContent(content: string): React.ReactNode {
   );
 }
 
-export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecomposePhrase, isOffline = false }) => {
+export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecomposePhrase, isOffline = false, dailyPack }) => {
+  const todayTheme = useMemo(
+    () => dailyPack?.aiCoachTheme || getDailyAiCoachTheme(),
+    [dailyPack]
+  );
+  const dailyQuickChips = todayTheme.quickChips?.length ? todayTheme.quickChips : CATEGORIZED_QUESTIONS;
   const [messages, setMessages] = useState<Message[]>(() => loadPersistedMessages());
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -710,15 +717,36 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
         })}
       </div>
 
-      {/* Suggested Quick Questions (Concise 2-char chips with full prompt tooltip) */}
+      {/* 📅 今日實戰情境模擬（依星期自動輪替，與全站每日同步中樞一致） */}
+      <div className="px-3 py-2 bg-amber-950/20 border-b border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-300 font-black whitespace-nowrap shrink-0">
+            📅 今日實戰情境模擬
+          </span>
+          <span className="text-slate-200 font-bold truncate">
+            {todayTheme.weekdayLabel} · {todayTheme.scenarioTitle}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => handleSend(todayTheme.quickPrompt)}
+          disabled={isLoading}
+          className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+          title={todayTheme.quickPrompt}
+        >
+          開始今日模擬 →
+        </button>
+      </div>
+
+      {/* Suggested Quick Questions (Daily Theme Matched Chips) */}
       <div className="px-3 py-2 bg-slate-950/40 border-b border-slate-800/60 flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
         <span className="text-amber-400 font-extrabold shrink-0 flex items-center gap-1 whitespace-nowrap">
           <Sparkles className="w-3 h-3 text-amber-400" />
-          快問：
+          今日快問：
         </span>
-        {CATEGORIZED_QUESTIONS.map((q, idx) => (
+        {dailyQuickChips.map((q, idx) => (
           <button
-            key={idx}
+            key={`${todayTheme.weekday}-${idx}`}
             type="button"
             onClick={() => handleSend(q.text)}
             disabled={isLoading}

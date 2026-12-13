@@ -37,6 +37,7 @@ import { playClickSound, playSuccessChime } from '../utils/audioEffects';
 import { playSnap, playSuccess } from '../utils/uiSound';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { Lesson } from '../types';
+import { DailyPack, getDailyPackSignature, seededShuffle } from '../utils/dailySyncHub';
 
 const SHADOWING_SCORES_KEY = 'fse_shadowing_scores_v1';
 
@@ -70,6 +71,7 @@ export interface ShadowingScenario {
   fabKeywords: string[];
   tips: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
+  isToday?: boolean;
 }
 
 export const SHADOWING_SCENARIOS: ShadowingScenario[] = [
@@ -209,10 +211,11 @@ export const SHADOWING_SCENARIOS: ShadowingScenario[] = [
 
 interface CleanroomSpeechShadowingProps {
   lessons?: Lesson[];
+  dailyPack?: DailyPack;
   onShadowingScored?: (payload: { scenarioId: string; score: number; averageScore: number; masteredCount: number }) => void;
 }
 
-export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> = ({ lessons = [], onShadowingScored }) => {
+export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> = ({ lessons = [], dailyPack, onShadowingScored }) => {
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [bestScores, setBestScores] = useState<Record<string, number>>(() => loadShadowingScores());
   const [isRecording, setIsRecording] = useState<boolean>(false);
@@ -270,18 +273,19 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   const recordedWaveEnvelopeRef = useRef<number[]>([]);
 
   const allScenarios: ShadowingScenario[] = useMemo(() => {
-    const builtInLower = new Set(SHADOWING_SCENARIOS.map((s) => cleanEnglishText(s.targetEnglish).toLowerCase()));
-    const dynamicScenarios: ShadowingScenario[] = [];
-    for (const l of lessons) {
+    const lessonToScenario = (l: Lesson, isToday: boolean): ShadowingScenario | null => {
       const cleanEn = cleanEnglishText(l.english_sentence || '');
-      if (!cleanEn || builtInLower.has(cleanEn.toLowerCase())) continue;
-      builtInLower.add(cleanEn.toLowerCase());
+      if (!cleanEn) return null;
       const words = cleanEn.replace(/[^a-zA-Z0-9\s-]/g, '').split(/\s+/).filter((w) => w.length >= 3);
       const keywords = words.slice(-Math.min(2, words.length));
-      dynamicScenarios.push({
+      return {
         id: `sh-lesson-${l.id}`,
         category: 'daily',
-        categoryLabel: l.isImported || l.category === 'custom-imported' ? '自訂導入句型' : '每日精選句型',
+        categoryLabel: isToday
+          ? `今日精選 (${dailyPack?.mmdd || '今日'})`
+          : l.isImported || l.category === 'custom-imported'
+          ? '自訂導入句型'
+          : '每日精選句型',
         title: (l.scenario || '晶圓廠實戰句型').replace(/^🎬\s*(情境[:：]?)?\s*/, '').replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim(),
         targetEnglish: cleanEn,
         chinese: l.chinese_translation || '晶圓廠工程實戰句型',
@@ -289,10 +293,62 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         fabKeywords: keywords.length > 0 ? keywords : [cleanEn],
         tips: l.memory_trick || '注意核心動詞與晶圓廠機台受詞的重音節奏。',
         difficulty: cleanEn.split(/\s+/).length > 6 ? 'Medium' : 'Easy',
-      });
+        isToday,
+      };
+    };
+
+    const lessonById = new Map(lessons.map((l) => [l.id, l]));
+    const pinnedTopIds = dailyPack?.shadowingTopLessonIds || [];
+    const seenLower = new Set<string>();
+    const pinnedScenarios: ShadowingScenario[] = [];
+
+    for (const id of pinnedTopIds) {
+      const l = lessonById.get(id);
+      if (!l) continue;
+      const sc = lessonToScenario(l, true);
+      if (!sc) continue;
+      const key = sc.targetEnglish.toLowerCase();
+      if (seenLower.has(key)) continue;
+      seenLower.add(key);
+      pinnedScenarios.push(sc);
     }
-    return [...dynamicScenarios, ...SHADOWING_SCENARIOS];
-  }, [lessons]);
+
+    const restScenarios: ShadowingScenario[] = [];
+    for (const l of lessons) {
+      const sc = lessonToScenario(l, false);
+      if (!sc) continue;
+      const key = sc.targetEnglish.toLowerCase();
+      if (seenLower.has(key)) continue;
+      seenLower.add(key);
+      restScenarios.push(sc);
+    }
+    for (const builtIn of SHADOWING_SCENARIOS) {
+      const key = cleanEnglishText(builtIn.targetEnglish).toLowerCase();
+      if (seenLower.has(key)) continue;
+      seenLower.add(key);
+      restScenarios.push(builtIn);
+    }
+
+    const orderedRest = dailyPack
+      ? seededShuffle(restScenarios, dailyPack.seed, 'shadowing-rest-order')
+      : restScenarios;
+
+    return [...pinnedScenarios, ...orderedRest];
+  }, [lessons, dailyPack]);
+
+  const dailyPackSig = dailyPack ? getDailyPackSignature(dailyPack) : '';
+  const prevDailyPackSigRef = useRef<string>(dailyPackSig);
+  useEffect(() => {
+    if (!dailyPackSig || prevDailyPackSigRef.current === dailyPackSig) return;
+    prevDailyPackSigRef.current = dailyPackSig;
+    setActiveCategory('all');
+    setSelectedIdx(0);
+    setScore(null);
+    setTranscript('');
+    setWordAnalysis([]);
+    setGuidedCheckPending(false);
+    setGuidedSelfStatus(null);
+  }, [dailyPackSig]);
 
   const [celebrationTick, setCelebrationTick] = useState<number>(0);
 
@@ -1162,7 +1218,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
       </div>
 
       {activeSubMode === 'minimal_pairs' ? (
-        <MinimalPairsTrainer />
+        <MinimalPairsTrainer dailyPack={dailyPack} />
       ) : (
         <>
 
@@ -1221,6 +1277,11 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
             {/* Header info of current scenario */}
             <div className="flex items-center justify-between pb-2.5 border-b border-slate-800 gap-2">
               <div className="flex items-center gap-2 flex-wrap">
+                {currentScenario.isToday && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/50 text-amber-300 font-mono text-[11px] font-black">
+                    ✨ 今日
+                  </span>
+                )}
                 <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-mono text-[11px] font-bold">
                   {currentScenario.categoryLabel}
                 </span>
@@ -1838,7 +1899,14 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                           : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-transparent'
                       }`}
                     >
-                      <span className="break-words text-left flex-1 leading-snug">{item.title}</span>
+                      <span className="break-words text-left flex-1 leading-snug flex items-center gap-1.5">
+                        {item.isToday && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[10px] font-black shrink-0">
+                            ✨ 今日
+                          </span>
+                        )}
+                        <span>{item.title}</span>
+                      </span>
                       {typeof bestScore === 'number' ? (
                         <span className={`text-[10px] font-bold tabular-nums shrink-0 ${
                           bestScore >= 80 ? 'text-emerald-400' : 'text-amber-300'

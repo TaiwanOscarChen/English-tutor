@@ -28,11 +28,14 @@ import {
   Gamepad2,
   EyeOff,
   ArrowLeft,
-  Settings
+  Settings,
+  RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { playSnap } from '../utils/uiSound';
 import { FseLogo } from './FseLogo';
+import { Lesson } from '../types';
+import { DailyPack } from '../utils/dailySyncHub';
 
 interface HeaderProps {
   activeTab: 'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge';
@@ -76,6 +79,12 @@ interface HeaderProps {
   onOpenMatchGameModal?: () => void;
   onOpenSpeedDrill?: () => void;
   onOpenPreferences?: () => void;
+  dailyPack?: DailyPack;
+  dailyPackLessons?: Lesson[];
+  onRefreshDailyPack?: () => void;
+  onGenerateDailyUnit?: () => void;
+  isGeneratingDailyUnit?: boolean;
+  onJumpToLesson?: (lessonId: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -118,24 +127,36 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenErrorCodeModal,
   onOpenMatchGameModal,
   onOpenSpeedDrill,
-  onOpenPreferences
+  onOpenPreferences,
+  dailyPack,
+  dailyPackLessons = [],
+  onRefreshDailyPack,
+  onGenerateDailyUnit,
+  isGeneratingDailyUnit = false,
+  onJumpToLesson,
 }) => {
   const [isHamburgerOpen, setIsHamburgerOpen] = useState(false);
+  const [isDailySummaryOpen, setIsDailySummaryOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setIsHamburgerOpen(false);
+    setIsDailySummaryOpen(false);
   }, [activeTab]);
 
   useEffect(() => {
-    if (!isHamburgerOpen) return;
+    if (!isHamburgerOpen && !isDailySummaryOpen) return;
     const handleOutside = (e: MouseEvent) => {
       if (drawerRef.current && !drawerRef.current.contains(e.target as Node)) {
         setIsHamburgerOpen(false);
+        setIsDailySummaryOpen(false);
       }
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsHamburgerOpen(false);
+      if (e.key === 'Escape') {
+        setIsHamburgerOpen(false);
+        setIsDailySummaryOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', handleEsc);
@@ -143,7 +164,7 @@ export const Header: React.FC<HeaderProps> = ({
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleEsc);
     };
-  }, [isHamburgerOpen]);
+  }, [isHamburgerOpen, isDailySummaryOpen]);
 
   const navTabs = [
     { id: 'daily', label: '每日特訓', desc: 'SVO 拆解與發音', icon: Sparkles },
@@ -312,8 +333,31 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* Right Action Bar: Search + Preferences Drawer (⚙) + Hamburger Menu */}
+          {/* Right Action Bar: Daily Sync Badge + Search + Preferences Drawer (⚙) + Hamburger Menu */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {dailyPack && (
+              <button
+                id="header-daily-sync-badge"
+                type="button"
+                aria-expanded={isDailySummaryOpen}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  playSnap();
+                  setIsHamburgerOpen(false);
+                  setIsDailySummaryOpen((prev) => !prev);
+                }}
+                className={`min-h-[32px] px-2 sm:px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  isDailySummaryOpen
+                    ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                    : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-400/45'
+                }`}
+                title="查看今日全站自動更新摘要，或一鍵換一批今日新句"
+              >
+                <span>✨ {dailyPack.mmdd}</span>
+                <span className="hidden sm:inline">今日已更新</span>
+              </button>
+            )}
+
             {onOpenSearchModal && (
               <button
                 type="button"
@@ -321,6 +365,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   playSnap();
                   setIsHamburgerOpen(false);
+                  setIsDailySummaryOpen(false);
                   onOpenSearchModal();
                 }}
                 className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-amber-200 border border-slate-700/80 hover:border-amber-400/50 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
@@ -352,6 +397,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => {
                 playSnap();
+                setIsDailySummaryOpen(false);
                 setIsHamburgerOpen((prev) => !prev);
               }}
               aria-expanded={isHamburgerOpen}
@@ -523,6 +569,145 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Daily Sync Hub Summary Popover (Solid bg-slate-950, simultaneous 5-tab refresh) */}
+        <AnimatePresence>
+          {isDailySummaryOpen && dailyPack && (
+            <motion.div
+              role="dialog"
+              aria-label="今日全站自動更新摘要"
+              initial={{ y: -4, opacity: 0.85 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -4, opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="absolute right-3 sm:right-5 top-12 w-[calc(100vw-24px)] sm:w-[400px] bg-slate-950 border border-amber-400/45 rounded-2xl shadow-2xl shadow-black/95 p-3.5 z-50 space-y-3"
+            >
+              <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-800">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-amber-300 flex items-center gap-1.5 flex-wrap">
+                    <span>✨ {dailyPack.mmdd} 今日全站已同步</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-cyan-300 font-mono">
+                      {dailyPack.source === 'ai+seeded' ? 'AI 新句＋自動輪替' : '台灣跨日自動輪替'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                    {dailyPack.weekdayTheme.weekdayLabel}主題：{dailyPack.weekdayTheme.themeTitle}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsDailySummaryOpen(false)}
+                  aria-label="關閉今日摘要"
+                  className="p-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* 5-Tab Sync Snapshot */}
+              <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-300">
+                  <span className="text-amber-300 font-bold block">🚗 駕車＆每日特訓</span>
+                  <span className="text-[10px] text-slate-400">
+                    {dailyPack.newLessonIds.length} 句新句 ＋ {dailyPack.reviewLessonIds.length} 句到期複習
+                  </span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-300">
+                  <span className="text-cyan-300 font-bold block">🎙️ 跟讀＆辨音</span>
+                  <span className="text-[10px] text-slate-400">
+                    置頂 {dailyPack.shadowingTopLessonIds.length} 句 · 焦點辨音 {dailyPack.minimalPairFocusIds.length} 組
+                  </span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-300">
+                  <span className="text-emerald-300 font-bold block">📚 單字與小遊戲</span>
+                  <span className="text-[10px] text-slate-400">
+                    今日核心 {dailyPack.coreVocabWords.length} 詞置頂＋同步出題
+                  </span>
+                </div>
+                <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-slate-300">
+                  <span className="text-indigo-300 font-bold block">🤖 AI 教練情境</span>
+                  <span className="text-[10px] text-slate-400 truncate block">
+                    {dailyPack.aiCoachTheme.scenarioTitle}
+                  </span>
+                </div>
+              </div>
+
+              {/* Today's 5 Synced Sentences Preview */}
+              {dailyPackLessons.length > 0 && (
+                <div className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                  <div className="text-[10px] font-mono font-bold text-slate-400 uppercase">
+                    今日精選 5 句（點擊直跳每日特訓）
+                  </div>
+                  {dailyPackLessons.map((lesson) => {
+                    const isNew = dailyPack.newLessonIds.includes(lesson.id);
+                    return (
+                      <button
+                        key={lesson.id}
+                        type="button"
+                        onClick={() => {
+                          playSnap();
+                          setIsDailySummaryOpen(false);
+                          if (onJumpToLesson) onJumpToLesson(lesson.id);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-amber-400/45 transition-colors cursor-pointer flex items-center gap-2"
+                      >
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                            isNew
+                              ? 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
+                              : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/35'
+                          }`}
+                        >
+                          {isNew ? '新句' : '複習'}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-mono font-bold text-slate-100 truncate">
+                            {lesson.english_sentence}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {lesson.chinese_translation}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Actions: Immediate 5-tab batch refresh + Optional AI Generate */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-800">
+                {onRefreshDailyPack && (
+                  <button
+                    id="btn-refresh-daily-pack"
+                    type="button"
+                    onClick={() => {
+                      playSnap();
+                      onRefreshDailyPack();
+                    }}
+                    className="flex-1 min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    <span>🔄 立即換一批今日新句</span>
+                  </button>
+                )}
+                {onGenerateDailyUnit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSnap();
+                      onGenerateDailyUnit();
+                    }}
+                    disabled={isGeneratingDailyUnit}
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-cyan-400/45 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                    <span>{isGeneratingDailyUnit ? '生成中...' : 'AI 新單元'}</span>
+                  </button>
+                )}
               </div>
             </motion.div>
           )}
