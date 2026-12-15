@@ -26,6 +26,7 @@ import {
 } from '../utils/uiSound';
 import { TiltCard } from './TiltCard';
 import { DualCodingIcon } from './DualCodingIcon';
+import { buildCodeSwitchingBridge, getDualWorldWordUsage } from '../utils/bilingualBridgeEngine';
 
 export type AnnotationLevel = 'full' | 'kk' | 'raw';
 
@@ -86,6 +87,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
   const [isFlipped, setIsFlipped] = useState<boolean>(false);
   const [wordFlipMode, setWordFlipMode] = useState<boolean>(false);
   const [flippedWordIndices, setFlippedWordIndices] = useState<Record<number, boolean>>({});
+  const [showCodeSwitchBridge, setShowCodeSwitchBridge] = useState<boolean>(false);
   const [rippleState, setRippleState] = useState<{ index: number; seq: number } | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const rippleTimerRef = useRef<number | null>(null);
@@ -744,25 +746,97 @@ export const InteractiveSentenceViewer = React.forwardRef<
         </div>
 
         {/* 中文翻譯直接置於英文主句正下方（確保一屏模式完整可見、絕不被裁切） */}
-        {showInlineChinese && chinese && !isFlipped && (
-          <button
-            type="button"
-            onClick={() => {
-              playSnap();
-              speakChinese(chinese, 1.0);
-            }}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/85 hover:bg-slate-900 border border-slate-800/90 flex items-center gap-2 text-left cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-            title="點擊朗讀中文句意"
-          >
-            <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-sans font-black shrink-0 border border-amber-400/35 leading-none flex items-center gap-1 whitespace-nowrap">
-              <Volume2 className="w-2.5 h-2.5 text-amber-300" />
-              <span>中文</span>
-            </span>
-            <span className="focus-zh study-zh font-semibold text-slate-100 leading-snug break-words min-w-0 flex-1">
-              {chinese}
-            </span>
-          </button>
-        )}
+        {showInlineChinese && chinese && !isFlipped && (() => {
+          const codeSwitch = buildCodeSwitchingBridge(sentence, chinese, components);
+          return (
+            <div className="w-full space-y-1.5 min-w-0 max-w-full">
+              <button
+                type="button"
+                onClick={() => {
+                  playSnap();
+                  speakChinese(chinese, 1.0);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/85 hover:bg-slate-900 border border-slate-800/90 flex items-center gap-2 text-left cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                title="點擊朗讀中文句意"
+              >
+                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-sans font-black shrink-0 border border-amber-400/35 leading-none flex items-center gap-1 whitespace-nowrap">
+                  <Volume2 className="w-2.5 h-2.5 text-amber-300" />
+                  <span>中文</span>
+                </span>
+                <span className="focus-zh study-zh font-semibold text-slate-100 leading-snug break-words min-w-0 flex-1">
+                  {chinese}
+                </span>
+              </button>
+
+              {/* 💬 中英混血過渡句（Code-Switching Bridge：中文 → 工程師日常混講 → 全英文） */}
+              <div
+                id="code-switching-bridge-bar"
+                className="w-full rounded-lg bg-slate-900/70 border border-cyan-500/25 overflow-hidden min-w-0 max-w-full"
+              >
+                <button
+                  type="button"
+                  aria-expanded={showCodeSwitchBridge}
+                  onClick={() => {
+                    playSnap();
+                    setShowCodeSwitchBridge((prev) => !prev);
+                  }}
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/90 transition-colors cursor-pointer min-w-0"
+                  title="展開中文 → 日常混講 → 全英文三階段無痛過渡"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <span className="text-[10px] font-black text-cyan-300 whitespace-nowrap shrink-0">
+                      💬 工程師日常過渡法
+                    </span>
+                    <span className="text-[11px] text-slate-300 truncate min-w-0">
+                      {codeSwitch.hybrid}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-cyan-300/90 whitespace-nowrap shrink-0">
+                    {showCodeSwitchBridge ? '收合 ▴' : '三階橋接 ▾'}
+                  </span>
+                </button>
+
+                {showCodeSwitchBridge && (
+                  <div className="px-2.5 pb-2 pt-1.5 border-t border-slate-800/80 bg-slate-950/75 space-y-1 text-[11px] min-w-0">
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-bold shrink-0 whitespace-nowrap">
+                        1. 中文
+                      </span>
+                      <span className="text-slate-300 break-words min-w-0 flex-1">{codeSwitch.zh}</span>
+                    </div>
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-400/35 text-cyan-200 text-[10px] font-bold shrink-0 whitespace-nowrap">
+                        2. 混講
+                      </span>
+                      <span className="text-cyan-100 font-semibold break-words min-w-0 flex-1">
+                        {codeSwitch.hybrid}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSnap();
+                        speakEnglish(codeSwitch.en, speechSpeed);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/35 text-left transition-colors cursor-pointer min-w-0"
+                      title="點擊朗讀全英文版"
+                    >
+                      <div className="flex items-baseline gap-1.5 min-w-0 flex-1">
+                        <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black shrink-0 whitespace-nowrap">
+                          3. 全英
+                        </span>
+                        <span className="font-en font-extrabold text-amber-200 break-words min-w-0 flex-1">
+                          {codeSwitch.en}
+                        </span>
+                      </div>
+                      <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 單字卡模式微切換列（可切 3D 翻牌自測模式） */}
         {tokens.length > 0 && (
@@ -1266,6 +1340,74 @@ export const InteractiveSentenceViewer = React.forwardRef<
                   <span>{selectedWord.memoryTrick}</span>
                 </div>
               )}
+
+              {/* 🏭 一字雙世界活用（廠區用法 ＋ ☕ 生活用法對照） */}
+              {(() => {
+                const dualWorld = getDualWorldWordUsage(selectedWord.word);
+                if (!dualWorld) return null;
+                return (
+                  <div
+                    id="word-dual-world-usage"
+                    className="p-2.5 rounded-xl bg-slate-950/90 border border-cyan-500/30 space-y-1.5 min-w-0 max-w-full"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-black text-cyan-300">
+                        一字雙世界活用（{dualWorld.word} · {dualWorld.zhCore}）
+                      </span>
+                      <span className="text-[10px] text-slate-500">點擊例句發音</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSnap();
+                          isStartingStepRef.current = true;
+                          try {
+                            speakEnglish(dualWorld.fab.en, speechSpeed);
+                          } finally {
+                            isStartingStepRef.current = false;
+                          }
+                        }}
+                        className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-amber-500/30 text-left transition-colors cursor-pointer space-y-0.5 min-w-0"
+                        title="朗讀廠區實戰用法"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-black text-amber-300">🏭 廠區用法</span>
+                          <Volume2 className="w-3 h-3 text-amber-300 shrink-0" />
+                        </div>
+                        <div className="font-en text-xs font-extrabold text-slate-100 break-words">
+                          {dualWorld.fab.en}
+                        </div>
+                        <div className="text-[11px] text-slate-300 break-words">{dualWorld.fab.zh}</div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSnap();
+                          isStartingStepRef.current = true;
+                          try {
+                            speakEnglish(dualWorld.life.en, speechSpeed);
+                          } finally {
+                            isStartingStepRef.current = false;
+                          }
+                        }}
+                        className="p-2 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/30 text-left transition-colors cursor-pointer space-y-0.5 min-w-0"
+                        title="朗讀日常生活用法"
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[10px] font-black text-emerald-300">☕ 生活用法</span>
+                          <Volume2 className="w-3 h-3 text-emerald-300 shrink-0" />
+                        </div>
+                        <div className="font-en text-xs font-extrabold text-slate-100 break-words">
+                          {dualWorld.life.en}
+                        </div>
+                        <div className="text-[11px] text-slate-300 break-words">{dualWorld.life.zh}</div>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 外部免費權威詞典與真人影音發音快連 */}
               <div className="pt-2 mt-1 border-t border-slate-800/80 flex flex-wrap items-center gap-2">

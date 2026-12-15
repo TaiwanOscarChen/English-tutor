@@ -30,6 +30,7 @@ export interface LessonSentencePattern {
   phonetic: string;
   mandarinPhonetic?: string;
   memoryTrick?: string;
+  microStory?: string;
   components?: Components;
 }
 
@@ -43,6 +44,7 @@ export interface Lesson {
   mandarin_phonetic?: string;
   chinese_phonetic?: string;
   memory_trick: string;
+  micro_story?: string;
   additional_context?: string;
   category?: string;
   isImported?: boolean;
@@ -54,6 +56,46 @@ export interface Lesson {
   sentencePatterns?: LessonSentencePattern[];
   wordDetails?: LessonWordDetail[];
   practiceQuestions?: LessonQuizQuestion[];
+}
+
+export type DriveMiniStoryTheme = 'cleanroom' | 'workplace' | 'daily' | 'moto';
+export type DriveMiniStoryProtagonist = 'original' | 'I' | 'We';
+export type DriveMiniStorySpeakerRole = 'protagonist' | 'partner';
+export type StoryBatchTopicId =
+  | 'cleanroom_fun'
+  | 'machine_rescue'
+  | 'foreign_boss'
+  | 'moto_ride'
+  | 'abroad_travel'
+  | 'food_life';
+
+export interface DriveMiniStoryScene {
+  sceneIndex: number; // 1..4
+  keywordZh?: string; // Single concise Chinese retell keyword (e.g. "真空計")
+  narrationZh: string; // 1-2 vivid Chinese storytelling sentences
+  english: string; // 4-7 word practical English sentence
+  chinese: string; // Clear Traditional Chinese translation
+  phonetic: string; // Taiwan phonetic / homophone guide
+  zhuyin?: string; // Zhuyin guide auto-generated from phonetic
+  stressText?: string; // Stress syllable guide (e.g. CHECK the VAC-uum GAUGE)
+  kk?: string; // KK phonetic
+  speakerRole?: DriveMiniStorySpeakerRole; // For dual-voice radio pitch differentiation
+}
+
+export interface DriveMiniStory {
+  id: string;
+  title: string;
+  theme: DriveMiniStoryTheme;
+  themeLabel: string;
+  durationLabel: string; // e.g. "約 2.5 分鐘"
+  summaryZh: string;
+  keywordsZh?: string[]; // 4 Chinese retell keywords (e.g. ['真空計', '洩漏', '閥門', '就緒'])
+  scenes: DriveMiniStoryScene[];
+  isDailyAi?: boolean;
+  isDailyFeatured?: boolean;
+  dailyDate?: string;
+  dailyTag?: string;
+  createdAt?: number;
 }
 
 export interface SingleSoundSyllable {

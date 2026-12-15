@@ -407,6 +407,8 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
       safeLower(l?.scenario).includes(query) ||
       safeLower(l?.phonetic_taiwan).includes(query) ||
       safeLower(l?.memory_trick).includes(query) ||
+      safeLower(l?.micro_story).includes(query) ||
+      safeLower(l?.category).includes(query) ||
       safeLower(l?.dailyTag).includes(query) ||
       safeLower(l?.weekdayTheme).includes(query) ||
       safeLower(l?._sourceTag).includes(query) ||

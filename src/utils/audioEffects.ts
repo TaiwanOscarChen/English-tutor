@@ -1,4 +1,5 @@
 // Web Audio API Sound Effects Synthesizer for High-Tech Cleanroom Interactive UI
+import { getCarAudioOutputNode, isDriveModeAudioActive } from './carAudioBooster';
 
 export type AmbientSoundType = 'fan' | 'alarm' | 'silent';
 
@@ -96,6 +97,9 @@ export async function ensureSharedAudioContextRunning(timeoutMs: number = 900): 
 export const getSharedAudioContext = getAudioContext;
 
 function getMasterAudioDestination(ctx: AudioContext): AudioNode {
+  if (isDriveModeAudioActive()) {
+    return getCarAudioOutputNode(ctx);
+  }
   if (masterCompressorNode && masterCompressorNode.context === ctx) return masterCompressorNode;
   return ctx.destination;
 }

@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Lesson } from '../types';
+import {
+  Lesson,
+  DriveMiniStory,
+  DriveMiniStoryProtagonist,
+  DriveMiniStoryTheme,
+  StoryBatchTopicId,
+} from '../types';
 import {
   Car,
+  Headphones,
   Play,
   Pause,
   SkipForward,
@@ -45,7 +52,8 @@ import {
   Maximize2,
   Layers,
   Globe,
-  Route
+  Route,
+  Music,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { VoiceToneSelector } from './VoiceToneSelector';
@@ -93,6 +101,25 @@ import {
   playDriveStepEndCue,
   playDriveMarkReviewCue
 } from '../utils/audioEffects';
+import {
+  CAR_BOOST_PRESETS,
+  CarBoostPreset,
+  CAR_AUDIO_CHANGED_EVENT,
+  cycleCarBoostPreset,
+  getCarBoostPreset,
+  setCarBoostPreset,
+  setDriveModeAudioActive,
+} from '../utils/carAudioBooster';
+import {
+  LOFI_BED_CHANGED_EVENT,
+  RADIO_VOICE_PITCH,
+  isLoFiRadioBedEnabled,
+  playRadioOpeningJingle,
+  playRadioSceneTransitionCue,
+  setLoFiRadioBedEnabled,
+  startLoFiRadioBed,
+  stopLoFiRadioBed,
+} from '../utils/carRadioEngine';
 import { prefetchSpeechText, prefetchCloudAudioBatch, CloudAudioBatchProgress } from '../utils/speechPrefetcher';
 import {
   startAudioKeepAlive,
@@ -103,7 +130,18 @@ import {
 } from '../utils/audioKeepAlive';
 import { VoiceSettingsModal } from './VoiceSettingsModal';
 import { DriveTutorialModal } from './DriveTutorialModal';
-import { DriveDeepFocusOverlay, HudCoPilotQuizState } from './DriveDeepFocusOverlay';
+import { DriveDeepFocusOverlay, HudCoPilotQuizState, HudMiniStoryState } from './DriveDeepFocusOverlay';
+import { DriveMiniStoryPanel } from './DriveMiniStoryPanel';
+import {
+  adaptMiniStorySentence,
+  getMergedMiniStories,
+  loadStoredAiMiniStories,
+  saveStoredAiMiniStories,
+  requestDailyAiMiniStory,
+  requestBatchAiMiniStories,
+  STORY_BATCH_TOPICS,
+  MINI_STORIES_UPDATED_EVENT,
+} from '../data/driveMiniStories';
 import { getSentenceKKPhonetic, getWordKKPhonetic, lookupWordDefinition } from '../utils/wordDictionary';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { buildBackchainingSteps } from '../utils/sentenceTrainingEngine';
@@ -414,6 +452,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const [playbackMode, setPlaybackMode] = useState<AudioPlaybackMode>(() => {
     const visibleModes: AudioPlaybackMode[] = [
       'story_mode',
+      'radio_mix',
       'pimsleur_recall',
       'backchain_drive',
       'dual_speed_shock',
@@ -443,7 +482,24 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>(() => {
     const normalizeCat = (cat?: string) => {
       if (!cat) return 'today_pack';
-      if (['today_pack', 'all', 'aoi', 'machine', 'due', 'bookmarks', 'micro3'].includes(cat)) return cat;
+      if (
+        [
+          'today_pack',
+          'long30',
+          'all',
+          'aoi',
+          'machine',
+          'drive-alarm',
+          'drive-handover',
+          'drive-vendor',
+          'drive-daily',
+          'due',
+          'bookmarks',
+          'micro3',
+        ].includes(cat)
+      ) {
+        return cat;
+      }
       if (['foup', 'vacuum', 'rf', 'mfc', 'alarm'].includes(cat)) return 'machine';
       return 'today_pack';
     };
@@ -536,6 +592,109 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const [driveThreeSpeedCountdown, setDriveThreeSpeedCountdown] = useState<number | null>(null);
   const driveThreeSpeedSessionRef = useRef<number>(0);
 
+  // 🔊 車載廣播級響度增幅 & 📻 Lo-Fi 電台氛圍底音狀態
+  const [carBoostPreset, setCarBoostPresetState] = useState<CarBoostPreset>(() => getCarBoostPreset());
+  const [lofiRadioEnabled, setLofiRadioEnabledState] = useState<boolean>(() => isLoFiRadioBedEnabled());
+  const [isRadioMixMode, setIsRadioMixMode] = useState<boolean>(false);
+  const [radioSegmentLabel, setRadioSegmentLabel] = useState<string>('');
+  const isRadioMixModeRef = useRef<boolean>(false);
+  isRadioMixModeRef.current = isRadioMixMode;
+
+  const handleChangeCarBoostPreset = useCallback((preset: CarBoostPreset) => {
+    setCarBoostPreset(preset);
+    setCarBoostPresetState(preset);
+  }, []);
+
+  const handleToggleLofiRadioBed = useCallback(() => {
+    const next = !isLoFiRadioBedEnabled();
+    setLoFiRadioBedEnabled(next);
+    setLofiRadioEnabledState(next);
+    if (!next) {
+      stopLoFiRadioBed();
+    }
+  }, []);
+
+  // 進入駕車隨身聽即自動啟用車載響度增益管線（預設 1.5x 車載宏亮 + Web Speech 1.0 鎖定）
+  useEffect(() => {
+    setDriveModeAudioActive(true);
+    const syncBoost = () => setCarBoostPresetState(getCarBoostPreset());
+    const syncLofi = () => setLofiRadioEnabledState(isLoFiRadioBedEnabled());
+    window.addEventListener(CAR_AUDIO_CHANGED_EVENT, syncBoost);
+    window.addEventListener(LOFI_BED_CHANGED_EVENT, syncLofi);
+    return () => {
+      setDriveModeAudioActive(false);
+      stopLoFiRadioBed();
+      window.removeEventListener(CAR_AUDIO_CHANGED_EVENT, syncBoost);
+      window.removeEventListener(LOFI_BED_CHANGED_EVENT, syncLofi);
+    };
+  }, []);
+
+  // 🎧 有聲迷你故事館狀態（30 篇內建每日輪換＋無限續寫預載＋6 題材批次連生 3 篇）
+  const [isMiniStoryMode, setIsMiniStoryMode] = useState<boolean>(false);
+  const [miniStories, setMiniStories] = useState<DriveMiniStory[]>(() =>
+    getMergedMiniStories(undefined, dailyPack?.dateStr)
+  );
+  const [activeStoryIndex, setActiveStoryIndex] = useState<number>(0);
+  const [isMiniStoryPlaying, setIsMiniStoryPlaying] = useState<boolean>(false);
+  const [miniStoryRound, setMiniStoryRound] = useState<1 | 2>(1);
+  const [miniStorySceneIndex, setMiniStorySceneIndex] = useState<number>(0);
+  const [miniStoryStepPrompt, setMiniStoryStepPrompt] = useState<string>(
+    '🎬 雙輪「過電影」電台就緒：第 1 輪雙聲線說書＋2.5s 跟說，第 2 輪閉眼過電影純英連播'
+  );
+  const [miniStoryCountdown, setMiniStoryCountdown] = useState<number | null>(null);
+  const [storyProtagonist, setStoryProtagonist] = useState<DriveMiniStoryProtagonist>('original');
+  const [isStoryBedtimeMode, setIsStoryBedtimeMode] = useState<boolean>(false);
+  const [selectedStoryGenTheme, setSelectedStoryGenTheme] = useState<DriveMiniStoryTheme>('cleanroom');
+  const [isGeneratingMiniStory, setIsGeneratingMiniStory] = useState<boolean>(false);
+  const [miniStoryGenMessage, setMiniStoryGenMessage] = useState<string | null>(null);
+  const [infiniteStoryMode, setInfiniteStoryMode] = useState<boolean>(true);
+  const [isPreloadingNextStory, setIsPreloadingNextStory] = useState<boolean>(false);
+  const [preloadedNextTitle, setPreloadedNextTitle] = useState<string | null>(null);
+  const [selectedBatchTopic, setSelectedBatchTopic] = useState<StoryBatchTopicId>('cleanroom_fun');
+  const [isGeneratingBatch, setIsGeneratingBatch] = useState<boolean>(false);
+  const isMiniStoryModeRef = useRef<boolean>(false);
+  isMiniStoryModeRef.current = isMiniStoryMode;
+  const isMiniStoryPlayingRef = useRef<boolean>(false);
+  isMiniStoryPlayingRef.current = isMiniStoryPlaying;
+  const miniStoriesRef = useRef<DriveMiniStory[]>(miniStories);
+  miniStoriesRef.current = miniStories;
+  const activeStoryIndexRef = useRef<number>(activeStoryIndex);
+  activeStoryIndexRef.current = activeStoryIndex;
+  const storyProtagonistRef = useRef<DriveMiniStoryProtagonist>(storyProtagonist);
+  storyProtagonistRef.current = storyProtagonist;
+  const isStoryBedtimeModeRef = useRef<boolean>(isStoryBedtimeMode);
+  isStoryBedtimeModeRef.current = isStoryBedtimeMode;
+  const infiniteStoryModeRef = useRef<boolean>(infiniteStoryMode);
+  infiniteStoryModeRef.current = infiniteStoryMode;
+  const preloadedNextStoryIdRef = useRef<string | null>(null);
+  const preloadStoryInFlightRef = useRef<boolean>(false);
+  const miniStorySessionRef = useRef<number>(0);
+
+  // Lo-Fi 電台氛圍底音自動跟隨播放狀態啟動與關閉（睡前模式自動靜音）
+  useEffect(() => {
+    const anyPlaying = isPlaying || isMiniStoryPlaying;
+    if (anyPlaying && lofiRadioEnabled && !isStoryBedtimeMode) {
+      startLoFiRadioBed();
+    } else {
+      stopLoFiRadioBed();
+    }
+  }, [isPlaying, isMiniStoryPlaying, lofiRadioEnabled, isStoryBedtimeMode]);
+
+  // 同步背景生成的今日 AI 新故事與跨日輪換
+  useEffect(() => {
+    const syncMiniStories = () => {
+      setMiniStories(getMergedMiniStories(undefined, dailyPack?.dateStr));
+    };
+    syncMiniStories();
+    window.addEventListener(MINI_STORIES_UPDATED_EVENT, syncMiniStories);
+    window.addEventListener('storage', syncMiniStories);
+    return () => {
+      window.removeEventListener(MINI_STORIES_UPDATED_EVENT, syncMiniStories);
+      window.removeEventListener('storage', syncMiniStories);
+      miniStorySessionRef.current += 1;
+    };
+  }, [dailyPack?.dateStr]);
+
   // IndexedDB Cache State
   const [cachedSnippetsCount, setCachedSnippetsCount] = useState<number>(0);
   const [playableBlobCount, setPlayableBlobCount] = useState<number>(0);
@@ -625,18 +784,19 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     } catch {}
   }, [playbackMode, repeatMode, singleRepeatCount, speedMultiplier, pacingMode, selectedCategory, includeChineseCue, blindMode, currentIndex, elementarySimpleMode, autoDeepFocusMask, shadowPauseSec, audioCueBeepsEnabled, coPilotQuizEnabled, dualAccentEnabled]);
 
-  // 所有聆聽模式皆支援行車安全 HUD 遮罩（若使用者開啟「播放時自動進入 HUD」才自動彈出）
+  // 所有聆聽模式（含迷你故事館）皆支援行車安全 HUD 遮罩（若使用者開啟「播放時自動進入 HUD」才自動彈出）
   useEffect(() => {
-    if (isPlaying) {
+    const anyPlaying = isPlaying || isMiniStoryPlaying;
+    if (anyPlaying) {
       if (autoDeepFocusMask && !deepFocusDismissedRef.current) {
         setShowDriveConfig(false);
         setIsTracklistOpen(false);
         setIsDeepFocusOpen(true);
       }
-    } else if (!isPlaying && !isDeepFocusOpen) {
+    } else if (!anyPlaying && !isDeepFocusOpen) {
       deepFocusDismissedRef.current = false;
     }
-  }, [isPlaying, autoDeepFocusMask, isDeepFocusOpen]);
+  }, [isPlaying, isMiniStoryPlaying, autoDeepFocusMask, isDeepFocusOpen]);
 
   // Listen for voice engine changes and external category jumps
   useEffect(() => {
@@ -728,7 +888,33 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         .map((id) => byId.get(id))
         .filter((it): it is PlaylistItem => Boolean(it));
       if (ordered.length > 0) return ordered;
-      return pickLockedMicroItems(allPlaylistItems, srsMap, 2, 3, 0, effectiveDailyMissionIds);
+      return pickLockedMicroItems(allPlaylistItems, srsMap, 5, 5, 0, effectiveDailyMissionIds);
+    }
+    if (selectedCategory === 'long30') {
+      const byId = new Map(allPlaylistItems.map((it) => [it.lessonId, it]));
+      const targetIds = dailyPack?.longDriveLessonIds && dailyPack.longDriveLessonIds.length > 0
+        ? dailyPack.longDriveLessonIds
+        : effectiveDailyMissionIds;
+      const picked: PlaylistItem[] = [];
+      const seen = new Set<string>();
+      for (const id of targetIds) {
+        const it = byId.get(id);
+        if (it && !seen.has(it.lessonId)) {
+          seen.add(it.lessonId);
+          picked.push(it);
+        }
+        if (picked.length >= 30) break;
+      }
+      if (picked.length < 30) {
+        for (const it of allPlaylistItems) {
+          if (!seen.has(it.lessonId)) {
+            seen.add(it.lessonId);
+            picked.push(it);
+          }
+          if (picked.length >= 30) break;
+        }
+      }
+      return picked;
     }
     if (selectedCategory === 'micro3') {
       return pickLockedMicroItems(allPlaylistItems, srsMap, 2, 1, micro3BatchIndex, effectiveDailyMissionIds);
@@ -744,7 +930,20 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       return allPlaylistItems;
     }
     return allPlaylistItems.filter((item) => {
-      const text = `${item.scenario} ${item.english} ${item.chinese}`.toLowerCase();
+      const rawCat = String(item.rawLesson?.category ?? '').toLowerCase();
+      const text = `${String(item.scenario ?? '')} ${String(item.english ?? '')} ${String(item.chinese ?? '')}`.toLowerCase();
+      if (selectedCategory === 'drive-alarm') {
+        return rawCat === 'drive-alarm' || text.includes('alarm') || text.includes('error') || text.includes('pump') || text.includes('filter') || text.includes('valve') || text.includes('sensor') || text.includes('leak') || text.includes('警報') || text.includes('除錯');
+      }
+      if (selectedCategory === 'drive-handover') {
+        return rawCat === 'drive-handover' || text.includes('shift') || text.includes('hand over') || text.includes('qa') || text.includes('hold') || text.includes('lot') || text.includes('senior') || text.includes('交接') || text.includes('輪班');
+      }
+      if (selectedCategory === 'drive-vendor') {
+        return rawCat === 'drive-vendor' || text.includes('slowly') || text.includes('log file') || text.includes('spec') || text.includes('spare part') || text.includes('quick help') || text.includes('vendor') || text.includes('原廠') || text.includes('客戶');
+      }
+      if (selectedCategory === 'drive-daily') {
+        return rawCat === 'drive-daily' || text.includes('coffee') || text.includes('traffic') || text.includes('break') || text.includes('trip home') || text.includes('lunch') || text.includes('通勤') || text.includes('日常');
+      }
       if (selectedCategory === 'aoi') return text.includes('aoi') || text.includes('substrate') || text.includes('bump') || text.includes('underfill') || text.includes('golden sample') || text.includes('sucker') || text.includes('roller') || text.includes('jig') || text.includes('ocv') || text.includes('ocr') || text.includes('光學') || text.includes('基板') || text.includes('錫球') || text.includes('公開單元');
       if (selectedCategory === 'machine') return text.includes('foup') || text.includes('arm') || text.includes('robot') || text.includes('vacuum') || text.includes('chamber') || text.includes('rf') || text.includes('plasma') || text.includes('mfc') || text.includes('gas') || text.includes('valve') || text.includes('alarm') || text.includes('error') || text.includes('sensor') || text.includes('motor') || text.includes('腔體') || text.includes('手臂') || text.includes('閥門') || text.includes('警報');
       if (selectedCategory === 'foup') return text.includes('foup') || text.includes('arm') || text.includes('robot') || text.includes('傳送') || text.includes('晶圓');
@@ -754,7 +953,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       if (selectedCategory === 'alarm') return text.includes('alarm') || text.includes('error') || text.includes('hold') || text.includes('report') || text.includes('警報') || text.includes('交接');
       return true;
     });
-  }, [allPlaylistItems, selectedCategory, bookmarkedLessons, srsMap, micro3BatchIndex, activeCommute, effectiveDailyMissionIds]);
+  }, [allPlaylistItems, selectedCategory, bookmarkedLessons, srsMap, micro3BatchIndex, activeCommute, effectiveDailyMissionIds, dailyPack]);
 
   const playlistRef = useRef<PlaylistItem[]>(playlist);
   playlistRef.current = playlist;
@@ -890,6 +1089,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     const matchIdx = allPlaylistItems.findIndex((item) => item.lessonId === currentDailyLessonId);
     if (matchIdx < 0) return;
     const wasPlaying = isPlayingRef.current || isPlaying;
+    miniStorySessionRef.current += 1;
+    isMiniStoryPlayingRef.current = false;
+    setIsMiniStoryPlaying(false);
+    setMiniStoryCountdown(null);
+    setIsMiniStoryMode(false);
     stopPlaybackRef.current();
     activeCommuteRef.current = null;
     setActiveCommute(null);
@@ -1090,7 +1294,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     return () => clearTimeout(statsTimer);
   }, [safeCurrentIndex, playlist, speedMultiplier, playbackMode, includeChineseCue]);
 
-  // Screen WakeLock handling (+ automatic re-acquire on visibility return while playing)
+  // Screen WakeLock handling (+ automatic re-acquire on visibility return while playing sentences OR mini stories)
+  const anyDriveAudioPlaying = isPlaying || isMiniStoryPlaying;
   useEffect(() => {
     const requestWakeLock = async () => {
       try {
@@ -1109,12 +1314,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     };
 
     const handleVisibilityWakeLock = () => {
-      if (document.visibilityState === 'visible' && isPlayingRef.current) {
+      if (document.visibilityState === 'visible' && (isPlayingRef.current || isMiniStoryPlayingRef.current)) {
         requestWakeLock();
       }
     };
 
-    if (isPlaying) {
+    if (anyDriveAudioPlaying) {
       requestWakeLock();
       document.addEventListener('visibilitychange', handleVisibilityWakeLock);
     } else if (wakeLockRef.current) {
@@ -1129,11 +1334,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         wakeLockRef.current = null;
       }
     };
-  }, [isPlaying]);
+  }, [anyDriveAudioPlaying]);
 
-  // Sleep timer countdown (pure state tick)
+  // Sleep timer countdown (applies cleanly to both sentence playback and mini stories)
   useEffect(() => {
-    if (remainingSleepSeconds === null || remainingSleepSeconds <= 0 || !isPlaying) return;
+    if (remainingSleepSeconds === null || remainingSleepSeconds <= 0 || !anyDriveAudioPlaying) return;
     const interval = setInterval(() => {
       setRemainingSleepSeconds((prev) => {
         if (prev === null || prev <= 1) return 0;
@@ -1141,16 +1346,20 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [remainingSleepSeconds !== null && remainingSleepSeconds > 0, isPlaying]);
+  }, [remainingSleepSeconds !== null && remainingSleepSeconds > 0, anyDriveAudioPlaying]);
 
   // Trigger stop cleanly when sleep timer hits 0 (no side effects inside state updater)
   useEffect(() => {
-    if (remainingSleepSeconds === 0 && isPlaying) {
-      stopPlayback();
+    if (remainingSleepSeconds === 0 && anyDriveAudioPlaying) {
+      stopPlaybackRef.current();
+      miniStorySessionRef.current += 1;
+      isMiniStoryPlayingRef.current = false;
+      setIsMiniStoryPlaying(false);
+      setMiniStoryCountdown(null);
       setSleepTimerMinutes(null);
       setRemainingSleepSeconds(null);
     }
-  }, [remainingSleepSeconds, isPlaying]);
+  }, [remainingSleepSeconds, anyDriveAudioPlaying]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -1782,7 +1991,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       setIsRecallEnglishHidden(true);
       setCurrentStepPrompt(`🎙️ 副駕抽考：「${displayZh}」英文怎麼說？`);
 
-      await speakAsync(speakZhPrompt, 'zh-TW', 1.0, isCancelled, 220);
+      await speakAsync(speakZhPrompt, 'zh-TW', 1.0, isCancelled, 220, RADIO_VOICE_PITCH.host);
       if (isCancelled()) return false;
 
       // 叮！3 秒靜音倒數讓駕駛開口作答
@@ -1823,12 +2032,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
       setCurrentAccent('en-US');
       setCurrentStepPrompt(`✓ 抽考解答 (1/2)：${quizEn}`);
-      await speakAsync(quizEn, 'en-US', rate, isCancelled, 420);
+      await speakAsync(quizEn, 'en-US', rate, isCancelled, 420, RADIO_VOICE_PITCH.protagonist);
       if (isCancelled()) return false;
 
       setCurrentAccent(secondLang);
       setCurrentStepPrompt(`✓ 抽考解答 (2/2${secondLang === 'en-GB' ? ' · 🇬🇧 UK' : ''})：${quizEn}`);
-      await speakAsync(quizEn, secondLang, rate, isCancelled, 520);
+      await speakAsync(quizEn, secondLang, rate, isCancelled, 520, RADIO_VOICE_PITCH.partner);
       if (isCancelled()) return false;
 
       return true;
@@ -2355,7 +2564,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const handleManualResetEngine = () => {
     playClickSound();
     sessionCounterRef.current++;
+    miniStorySessionRef.current++;
     isPlayingRef.current = false;
+    isMiniStoryPlayingRef.current = false;
+    isStoryBedtimeModeRef.current = false;
     isEchoWaitingRef.current = false;
     autoRecoveryAttemptsRef.current = 0;
     if (transitionTimerRef.current) {
@@ -2368,9 +2580,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     primeMobileSpeechEngine();
     clearSpeechQueue();
     setIsPlaying(false);
+    setIsMiniStoryPlaying(false);
+    setIsStoryBedtimeMode(false);
     setIsEchoCountdown(null);
+    setMiniStoryCountdown(null);
     setCurrentStepIndex(0);
     setCurrentStepPrompt('語音引擎與手機音訊通道已重新解鎖校準');
+    setMiniStoryStepPrompt('語音引擎與手機音訊通道已重新解鎖校準');
     setEngineHealthError(null);
     refreshCacheStats();
     playSuccessChime();
@@ -2473,21 +2689,702 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     }
   };
 
+  // =========================================================================
+  // 🎧 有聲迷你故事館 & 📻 電台綜合模式（雙聲線＋Lo-Fi 底音自動閃避＋無限續寫預載）
+  // =========================================================================
+  const stopMiniStoryPlayback = useCallback(() => {
+    miniStorySessionRef.current += 1;
+    isMiniStoryPlayingRef.current = false;
+    isEchoWaitingRef.current = false;
+    clearSpeechQueue();
+    stopAudioKeepAlive();
+    stopLoFiRadioBed();
+    pauseCarMediaSession();
+    setIsMiniStoryPlaying(false);
+    setMiniStoryCountdown(null);
+    setCoPilotQuizState(null);
+    setRadioSegmentLabel('');
+  }, []);
+
+  // ♾️ 無限故事背景預載器（播放到第 3 幕時靜默生成下一篇全新故事存入本機）
+  const triggerInfiniteNextStoryPreload = useCallback(
+    async (currentTheme: DriveMiniStoryTheme) => {
+      if (
+        !infiniteStoryModeRef.current ||
+        isStoryBedtimeModeRef.current ||
+        preloadStoryInFlightRef.current ||
+        preloadedNextStoryIdRef.current
+      ) {
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      preloadStoryInFlightRef.current = true;
+      setIsPreloadingNextStory(true);
+      try {
+        const themeRotation: DriveMiniStoryTheme[] = ['cleanroom', 'workplace', 'daily', 'moto'];
+        const nextThemeIdx = (themeRotation.indexOf(currentTheme) + 1) % themeRotation.length;
+        const nextTheme = themeRotation[nextThemeIdx];
+        const existingTitles = miniStoriesRef.current.map((s) => s.title);
+        const existingSentences = miniStoriesRef.current
+          .slice(0, 12)
+          .flatMap((s) => s.scenes.map((sc) => sc.english))
+          .filter(Boolean);
+        const seedSentences = playlistRef.current
+          .slice(0, 5)
+          .map((it) => it.english)
+          .filter(Boolean);
+
+        const res = await requestDailyAiMiniStory({
+          theme: nextTheme,
+          seedSentences,
+          existingTitles,
+          existingSentences,
+        });
+
+        if (res.ok && res.story) {
+          const existingAi = loadStoredAiMiniStories();
+          const updatedAi = saveStoredAiMiniStories([res.story, ...existingAi]);
+          const merged = getMergedMiniStories(updatedAi, dailyPack?.dateStr);
+          // 保持目前正在播放的故事索引不跳動（因新故事插在 index 0）
+          const playingStory = miniStoriesRef.current[activeStoryIndexRef.current];
+          setMiniStories(merged);
+          miniStoriesRef.current = merged;
+          if (playingStory) {
+            const shiftedIdx = merged.findIndex((s) => s.id === playingStory.id);
+            if (shiftedIdx >= 0) {
+              activeStoryIndexRef.current = shiftedIdx;
+              setActiveStoryIndex(shiftedIdx);
+            }
+          }
+          preloadedNextStoryIdRef.current = res.story.id;
+          setPreloadedNextTitle(res.story.title);
+        }
+      } finally {
+        preloadStoryInFlightRef.current = false;
+        setIsPreloadingNextStory(false);
+      }
+    },
+    [dailyPack?.dateStr]
+  );
+
+  const startMiniStoryPlayback = useCallback(
+    async (storyIdx: number, startSceneIdx: number = 0) => {
+      const list = miniStoriesRef.current;
+      if (list.length === 0) return;
+      const safeIdx = ((storyIdx % list.length) + list.length) % list.length;
+      const story = list[safeIdx];
+      if (!story || !story.scenes || story.scenes.length === 0) return;
+
+      // 若本次播放的正是剛預載好的故事，清除預載標記讓下一篇繼續自動預載
+      if (preloadedNextStoryIdRef.current === story.id) {
+        preloadedNextStoryIdRef.current = null;
+        setPreloadedNextTitle(null);
+      }
+
+      // 確保一般隨車句庫先安全停止，避免雙音軌重疊
+      stopPlaybackRef.current();
+      unlockAudioContext();
+      primeMobileSpeechEngine();
+      startAudioKeepAlive();
+
+      const mySession = ++miniStorySessionRef.current;
+      const audioSessionId = beginSpeechSession();
+      const isCancelled = () =>
+        miniStorySessionRef.current !== mySession ||
+        !isMiniStoryPlayingRef.current ||
+        !isSpeechSessionActive(audioSessionId);
+
+      activeStoryIndexRef.current = safeIdx;
+      setActiveStoryIndex(safeIdx);
+      isMiniStoryPlayingRef.current = true;
+      setIsMiniStoryPlaying(true);
+      setMiniStoryRound(1);
+      setMiniStorySceneIndex(Math.max(0, Math.min(startSceneIdx, story.scenes.length - 1)));
+      setMiniStoryCountdown(null);
+      setCoPilotQuizState(null);
+
+      try {
+        const startBedtime = isStoryBedtimeModeRef.current;
+        if (isRadioMixModeRef.current && !startBedtime) {
+          setRadioSegmentLabel(`故事劇場：《${story.title}》`);
+        }
+
+        // 電台開播柔暖開場音效（睡前模式靜音）
+        if (!startBedtime && startSceneIdx === 0 && audioCueBeepsEnabledRef.current) {
+          playRadioOpeningJingle();
+          await sleepWithCancel(460, isCancelled);
+          if (isCancelled()) return;
+        }
+
+        // 第 1 輪：雙聲線情境旁白 (0.95) → 0.85x 角色英文 (1.06/0.88) → 叮！靜默 2.5 秒主角開口跟說 → 1.0x 原速
+        for (let sIdx = Math.max(0, startSceneIdx); sIdx < story.scenes.length; sIdx++) {
+          if (isCancelled()) return;
+          const scene = story.scenes[sIdx];
+          const bedtime = isStoryBedtimeModeRef.current;
+          const spokenEnglish = adaptMiniStorySentence(scene.english, storyProtagonistRef.current);
+          const zhRate = bedtime ? 0.9 : 1.0;
+          const enNormalRate = bedtime ? 0.85 : 1.0;
+          const rolePitch =
+            scene.speakerRole === 'partner'
+              ? RADIO_VOICE_PITCH.partner
+              : RADIO_VOICE_PITCH.protagonist;
+
+          // ♾️ 播到第 3 幕（index 2）自動於背景靜默預載下一篇全新故事
+          if (sIdx === 2 && infiniteStoryModeRef.current && !bedtime) {
+            void triggerInfiniteNextStoryPreload(story.theme);
+          }
+
+          // 幕與幕之間播放 0.4 秒柔和三音過場音效（營造英文電台節奏感）
+          if (sIdx > startSceneIdx && !bedtime && audioCueBeepsEnabledRef.current) {
+            playRadioSceneTransitionCue();
+            await sleepWithCancel(420, isCancelled);
+            if (isCancelled()) return;
+          }
+
+          setMiniStoryRound(1);
+          setMiniStorySceneIndex(sIdx);
+          setMiniStoryCountdown(null);
+          setMiniStoryStepPrompt(
+            bedtime
+              ? `🌙 睡前柔聲 · 第 ${sIdx + 1}/${story.scenes.length} 幕說書旁白`
+              : `📻 第 ${sIdx + 1}/${story.scenes.length} 幕：主持人旁白`
+          );
+
+          if (scene.narrationZh) {
+            await speakAsync(
+              scene.narrationZh,
+              'zh-TW',
+              zhRate,
+              isCancelled,
+              220,
+              RADIO_VOICE_PITCH.host
+            );
+            if (isCancelled()) return;
+          }
+
+          setMiniStoryStepPrompt(
+            `📻 第 ${sIdx + 1} 幕：${scene.speakerRole === 'partner' ? '搭檔' : '主角'} 0.85x 清晰示範`
+          );
+          await speakAsync(spokenEnglish, 'en-US', 0.85, isCancelled, 180, rolePitch);
+          if (isCancelled()) return;
+
+          if (!bedtime && audioCueBeepsEnabledRef.current) {
+            playDriveSpeakStartCue();
+          }
+
+          // 精準 2.5 秒靜默跟讀停頓（此時 Lo-Fi 底音柔和上浮至 50%）
+          isEchoWaitingRef.current = true;
+          setEchoTotalSeconds(2.5);
+          try {
+            setMiniStoryStepPrompt(
+              bedtime
+                ? '🌙 輕聲默念或放鬆回味（2.5 秒）'
+                : '叮！換你化身主角開口說這句（2.5 秒）'
+            );
+            setMiniStoryCountdown(3);
+            await sleepWithCancel(500, isCancelled);
+            if (isCancelled()) return;
+            setMiniStoryCountdown(2);
+            await sleepWithCancel(1000, isCancelled);
+            if (isCancelled()) return;
+            setMiniStoryCountdown(1);
+            await sleepWithCancel(1000, isCancelled);
+            if (isCancelled()) return;
+          } finally {
+            isEchoWaitingRef.current = false;
+            setMiniStoryCountdown(null);
+          }
+
+          setMiniStoryStepPrompt(
+            bedtime
+              ? `🌙 睡前柔聲 · 第 ${sIdx + 1} 幕 0.85x 溫柔重播`
+              : `📻 第 ${sIdx + 1} 幕：1.0x 原速印證`
+          );
+          await speakAsync(spokenEnglish, 'en-US', enNormalRate, isCancelled, 180, rolePitch);
+          if (isCancelled()) return;
+
+          await sleepWithCancel(bedtime ? 650 : 420, isCancelled);
+        }
+
+        if (isCancelled()) return;
+
+        // 第 2 輪：全句串聯純英複習（🎬 閉眼過電影，你一定全聽得懂）
+        const bedtimeRound2 = isStoryBedtimeModeRef.current;
+        if (!bedtimeRound2 && audioCueBeepsEnabledRef.current) {
+          playRadioSceneTransitionCue();
+          await sleepWithCancel(420, isCancelled);
+          if (isCancelled()) return;
+        }
+
+        setMiniStoryRound(2);
+        setMiniStorySceneIndex(0);
+        setMiniStoryStepPrompt('🎬 閉眼過電影，你一定全聽得懂 — 4 句純英串聯播放');
+        await speakAsync(
+          bedtimeRound2
+            ? '閉眼過電影，你一定全聽得懂。現在輕鬆把這四句英文連起來聽一次。'
+            : '太棒了！閉眼過電影，你一定全聽得懂！現在把剛剛四句英文連起來聽一次。',
+          'zh-TW',
+          bedtimeRound2 ? 0.9 : 1.0,
+          isCancelled,
+          220,
+          RADIO_VOICE_PITCH.host
+        );
+        if (isCancelled()) return;
+
+        for (let sIdx = 0; sIdx < story.scenes.length; sIdx++) {
+          if (isCancelled()) return;
+          const scene = story.scenes[sIdx];
+          const bedtimeNow = isStoryBedtimeModeRef.current;
+          const spokenEnglish = adaptMiniStorySentence(scene.english, storyProtagonistRef.current);
+          const rolePitch =
+            scene.speakerRole === 'partner'
+              ? RADIO_VOICE_PITCH.partner
+              : RADIO_VOICE_PITCH.protagonist;
+          setMiniStoryRound(2);
+          setMiniStorySceneIndex(sIdx);
+          setMiniStoryStepPrompt(
+            `🎬 閉眼過電影 · 純英串聯 (${sIdx + 1}/${story.scenes.length})`
+          );
+          await speakAsync(
+            spokenEnglish,
+            'en-US',
+            bedtimeNow ? 0.85 : 1.0,
+            isCancelled,
+            200,
+            rolePitch
+          );
+          if (isCancelled()) return;
+          await sleepWithCancel(bedtimeNow ? 850 : 620, isCancelled);
+        }
+
+        if (isCancelled()) return;
+
+        // 🌙 睡前 3 分鐘助眠模式：播完今日這 1 篇即自動靜音停止，絕不接續或響提示音
+        if (isStoryBedtimeModeRef.current) {
+          stopMiniStoryPlayback();
+          setIsStoryBedtimeMode(false);
+          isStoryBedtimeModeRef.current = false;
+          setMiniStoryStepPrompt(`🌙 睡前 3 分鐘《${story.title}》已播畢，自動靜音停止，祝好夢晚安`);
+          return;
+        }
+
+        // =====================================================================
+        // 📻 電台綜合模式插播單元：2 題快問快答抽考 → 雙速聽力衝擊 → 下一篇故事
+        // =====================================================================
+        if (isRadioMixModeRef.current) {
+          // 單元 A：2 題快問快答抽考
+          if (audioCueBeepsEnabledRef.current) {
+            playRadioSceneTransitionCue();
+            await sleepWithCancel(420, isCancelled);
+            if (isCancelled()) return;
+          }
+          setRadioSegmentLabel('快問快答抽考 (2 題)');
+          setMiniStoryStepPrompt('📻 電台快問快答時間！現學現賣 2 題反射抽考');
+          await speakAsync(
+            '進入電台快問快答時間！剛才的故事裡有兩句超實用短句，聽完中文直接說出英文。',
+            'zh-TW',
+            1.0,
+            isCancelled,
+            200,
+            RADIO_VOICE_PITCH.host
+          );
+          if (isCancelled()) return;
+
+          const quizIndices = [0, 2];
+          for (let q = 0; q < quizIndices.length; q++) {
+            if (isCancelled()) return;
+            const sc = story.scenes[quizIndices[q]] || story.scenes[0];
+            const ansEn = adaptMiniStorySentence(sc.english, storyProtagonistRef.current);
+            setCoPilotQuizState({
+              active: true,
+              promptZh: sc.chinese,
+              answerEn: ansEn,
+              revealed: false,
+            });
+            setMiniStoryStepPrompt(`📻 快問快答 (${q + 1}/2)：「${sc.chinese}」英文怎麼說？`);
+            await speakAsync(
+              `第 ${q + 1} 題，${sc.chinese}，英文怎麼說？`,
+              'zh-TW',
+              1.0,
+              isCancelled,
+              200,
+              RADIO_VOICE_PITCH.host
+            );
+            if (isCancelled()) return;
+
+            if (audioCueBeepsEnabledRef.current) playDriveSpeakStartCue();
+            isEchoWaitingRef.current = true;
+            setEchoTotalSeconds(3);
+            try {
+              for (let sec = 3; sec >= 1; sec--) {
+                if (isCancelled()) return;
+                setMiniStoryCountdown(sec);
+                await sleepWithCancel(1000, isCancelled);
+              }
+            } finally {
+              isEchoWaitingRef.current = false;
+              setMiniStoryCountdown(null);
+            }
+            if (isCancelled()) return;
+
+            setCoPilotQuizState({
+              active: true,
+              promptZh: sc.chinese,
+              answerEn: ansEn,
+              revealed: true,
+            });
+            setMiniStoryStepPrompt(`✓ 正解 (${q + 1}/2)：${ansEn}`);
+            await speakAsync(ansEn, 'en-US', 0.92, isCancelled, 240, RADIO_VOICE_PITCH.protagonist);
+            if (isCancelled()) return;
+            await speakAsync(ansEn, 'en-US', 1.0, isCancelled, 360, RADIO_VOICE_PITCH.partner);
+            if (isCancelled()) return;
+          }
+          setCoPilotQuizState(null);
+
+          // 單元 B：雙速聽力衝擊（抽取今日隨車清單 2 句：1.2x → 0.85x → 跟說 → 1.0x）
+          const shockPool = playlistRef.current.slice(0, 10);
+          if (shockPool.length > 0 && !isCancelled()) {
+            if (audioCueBeepsEnabledRef.current) {
+              playRadioSceneTransitionCue();
+              await sleepWithCancel(420, isCancelled);
+              if (isCancelled()) return;
+            }
+            setRadioSegmentLabel('雙速聽力衝擊 (2 句)');
+            setMiniStoryStepPrompt('⚡ 電台雙速聽力衝擊：1.2x 快速刺激 → 0.85x 清晰拆音');
+            await speakAsync(
+              '接著是雙速聽力衝擊，先用一點二倍速聽一遍，再放慢拆音跟讀。',
+              'zh-TW',
+              1.0,
+              isCancelled,
+              200,
+              RADIO_VOICE_PITCH.host
+            );
+            if (isCancelled()) return;
+
+            const startOffset = (safeIdx * 2) % shockPool.length;
+            for (let k = 0; k < Math.min(2, shockPool.length); k++) {
+              if (isCancelled()) return;
+              const item = shockPool[(startOffset + k) % shockPool.length];
+              const seg = getCleanSpeechSegments(item);
+              setMiniStoryStepPrompt(`⚡ 雙速衝擊 (${k + 1}/2) · 1.2x 快速：${seg.english}`);
+              await speakAsync(seg.english, 'en-US', 1.2, isCancelled, 240, RADIO_VOICE_PITCH.partner);
+              if (isCancelled()) return;
+              await sleepWithCancel(750, isCancelled);
+              if (isCancelled()) return;
+
+              setMiniStoryStepPrompt(`⚡ 雙速衝擊 (${k + 1}/2) · 0.85x 清晰：${seg.english}`);
+              await speakAsync(seg.english, 'en-US', 0.85, isCancelled, 200, RADIO_VOICE_PITCH.protagonist);
+              if (isCancelled()) return;
+
+              if (audioCueBeepsEnabledRef.current) playDriveSpeakStartCue();
+              isEchoWaitingRef.current = true;
+              setEchoTotalSeconds(2.5);
+              try {
+                setMiniStoryCountdown(2);
+                await sleepWithCancel(1250, isCancelled);
+                if (isCancelled()) return;
+                setMiniStoryCountdown(1);
+                await sleepWithCancel(1250, isCancelled);
+                if (isCancelled()) return;
+              } finally {
+                isEchoWaitingRef.current = false;
+                setMiniStoryCountdown(null);
+              }
+              if (isCancelled()) return;
+
+              setMiniStoryStepPrompt(`✓ 1.0x 原速定型：${seg.english}（${item.chinese || seg.chinese}）`);
+              await speakAsync(seg.english, 'en-US', 1.0, isCancelled, 360, RADIO_VOICE_PITCH.protagonist);
+              if (isCancelled()) return;
+            }
+          }
+        }
+
+        if (isCancelled()) return;
+
+        playSuccessChime();
+        setMiniStoryStepPrompt(`✓ 已聽完《${story.title}》！即將接續下一篇故事`);
+        await sleepWithCancel(1100, isCancelled);
+        if (isCancelled()) return;
+
+        // ♾️ 若無限續寫已經預載好全新下一篇，無縫優先播放該篇！
+        let nextIdx =
+          repeatModeRef.current === 'one'
+            ? safeIdx
+            : (activeStoryIndexRef.current + 1) % Math.max(1, miniStoriesRef.current.length);
+        if (preloadedNextStoryIdRef.current && repeatModeRef.current !== 'one') {
+          const preloadedIdx = miniStoriesRef.current.findIndex(
+            (s) => s.id === preloadedNextStoryIdRef.current
+          );
+          if (preloadedIdx >= 0) {
+            nextIdx = preloadedIdx;
+          }
+        }
+        void startMiniStoryPlayback(nextIdx, 0);
+      } catch {
+        if (miniStorySessionRef.current === mySession) {
+          isMiniStoryPlayingRef.current = false;
+          setIsMiniStoryPlaying(false);
+          setMiniStoryCountdown(null);
+          setCoPilotQuizState(null);
+        }
+      }
+    },
+    [stopMiniStoryPlayback, triggerInfiniteNextStoryPreload]
+  );
+
+  const toggleMiniStoryPlayPause = useCallback(() => {
+    playWaferSnapSound();
+    if (isMiniStoryPlayingRef.current) {
+      stopMiniStoryPlayback();
+      setMiniStoryStepPrompt('故事已暫停，點擊播放鍵即可繼續');
+    } else {
+      void startMiniStoryPlayback(activeStoryIndexRef.current, miniStorySceneIndex);
+    }
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback, miniStorySceneIndex]);
+
+  const handleToggleRadioMixMode = useCallback(() => {
+    playClickSound();
+    const next = !isRadioMixModeRef.current;
+    isRadioMixModeRef.current = next;
+    setIsRadioMixMode(next);
+    if (next) {
+      stopPlaybackRef.current();
+      activeCommuteRef.current = null;
+      setActiveCommute(null);
+      setIsStoryBedtimeMode(false);
+      isStoryBedtimeModeRef.current = false;
+      setIsMiniStoryMode(true);
+      playbackModeRef.current = 'radio_mix';
+      setPlaybackMode('radio_mix');
+      setRadioSegmentLabel('準備開播…');
+      setMiniStoryStepPrompt('📻 FSE 英文電台綜合模式開播：故事 → 2 題快問快答 → 雙速衝擊 → 下一篇');
+      stopMiniStoryPlayback();
+      setTimeout(() => void startMiniStoryPlayback(activeStoryIndexRef.current, 0), 60);
+    } else {
+      setRadioSegmentLabel('');
+      setMiniStoryStepPrompt('已切換回標準雙輪有聲迷你故事連播');
+    }
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
+
+  const handleNextMiniStory = useCallback(() => {
+    const list = miniStoriesRef.current;
+    if (list.length === 0) return;
+    playClickSound();
+    const wasPlaying = isMiniStoryPlayingRef.current;
+    const nextIdx = (activeStoryIndexRef.current + 1) % list.length;
+    stopMiniStoryPlayback();
+    activeStoryIndexRef.current = nextIdx;
+    setActiveStoryIndex(nextIdx);
+    setMiniStoryRound(1);
+    setMiniStorySceneIndex(0);
+    if (wasPlaying) {
+      setTimeout(() => void startMiniStoryPlayback(nextIdx, 0), 60);
+    }
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
+
+  const handlePrevMiniStory = useCallback(() => {
+    const list = miniStoriesRef.current;
+    if (list.length === 0) return;
+    playClickSound();
+    const wasPlaying = isMiniStoryPlayingRef.current;
+    const prevIdx = (activeStoryIndexRef.current - 1 + list.length) % list.length;
+    stopMiniStoryPlayback();
+    activeStoryIndexRef.current = prevIdx;
+    setActiveStoryIndex(prevIdx);
+    setMiniStoryRound(1);
+    setMiniStorySceneIndex(0);
+    if (wasPlaying) {
+      setTimeout(() => void startMiniStoryPlayback(prevIdx, 0), 60);
+    }
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
+
+  const handleReplayMiniStory = useCallback(() => {
+    playClickSound();
+    stopMiniStoryPlayback();
+    setMiniStoryRound(1);
+    setMiniStorySceneIndex(0);
+    setTimeout(() => void startMiniStoryPlayback(activeStoryIndexRef.current, 0), 60);
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
+
+  const handleSelectMiniStory = useCallback(
+    (index: number, autoPlay: boolean = true) => {
+      const list = miniStoriesRef.current;
+      if (index < 0 || index >= list.length) return;
+      stopMiniStoryPlayback();
+      activeStoryIndexRef.current = index;
+      setActiveStoryIndex(index);
+      setMiniStoryRound(1);
+      setMiniStorySceneIndex(0);
+      if (autoPlay) {
+        setTimeout(() => void startMiniStoryPlayback(index, 0), 60);
+      }
+    },
+    [stopMiniStoryPlayback, startMiniStoryPlayback]
+  );
+
+  const handleJumpToMiniStoryScene = useCallback(
+    (sceneIdx: number) => {
+      stopMiniStoryPlayback();
+      setMiniStoryRound(1);
+      setMiniStorySceneIndex(sceneIdx);
+      setTimeout(() => void startMiniStoryPlayback(activeStoryIndexRef.current, sceneIdx), 60);
+    },
+    [stopMiniStoryPlayback, startMiniStoryPlayback]
+  );
+
+  const handleGenerateNewAiStory = useCallback(async () => {
+    if (isGeneratingMiniStory) return;
+    playClickSound();
+    setIsGeneratingMiniStory(true);
+    setMiniStoryGenMessage(null);
+    try {
+      const seedSentences = playlist
+        .slice(0, 6)
+        .map((it) => it.english)
+        .filter(Boolean);
+      const existingTitles = miniStoriesRef.current.map((s) => s.title);
+      const existingSentences = miniStoriesRef.current
+        .slice(0, 10)
+        .flatMap((s) => s.scenes.map((sc) => sc.english))
+        .filter(Boolean);
+      const res = await requestDailyAiMiniStory({
+        theme: selectedStoryGenTheme,
+        seedSentences,
+        existingTitles,
+        existingSentences,
+      });
+      if (res.ok === false) {
+        setMiniStoryGenMessage(res.error);
+        return;
+      }
+      const existing = loadStoredAiMiniStories();
+      const updatedAi = saveStoredAiMiniStories([res.story, ...existing]);
+      const merged = getMergedMiniStories(updatedAi, dailyPack?.dateStr);
+      setMiniStories(merged);
+      miniStoriesRef.current = merged;
+      activeStoryIndexRef.current = 0;
+      setActiveStoryIndex(0);
+      setMiniStoryRound(1);
+      setMiniStorySceneIndex(0);
+      playSuccessChime();
+      setMiniStoryGenMessage(`✨ 已為你寫好新故事《${res.story.title}》並置頂！點擊播放立刻收聽`);
+    } finally {
+      setIsGeneratingMiniStory(false);
+    }
+  }, [isGeneratingMiniStory, playlist, selectedStoryGenTheme, dailyPack?.dateStr]);
+
+  const handleGenerateBatch3Stories = useCallback(async () => {
+    if (isGeneratingBatch) return;
+    playClickSound();
+    setIsGeneratingBatch(true);
+    const topicMeta =
+      STORY_BATCH_TOPICS.find((t) => t.id === selectedBatchTopic) || STORY_BATCH_TOPICS[0];
+    setMiniStoryGenMessage(`🎲 正在依「${topicMeta.label}」一次連寫 3 篇全新雙語故事，請稍候…`);
+    try {
+      const existingTitles = miniStoriesRef.current.map((s) => s.title);
+      const existingSentences = miniStoriesRef.current
+        .slice(0, 12)
+        .flatMap((s) => s.scenes.map((sc) => sc.english))
+        .filter(Boolean);
+      const res = await requestBatchAiMiniStories({
+        topicId: selectedBatchTopic,
+        existingTitles,
+        existingSentences,
+        dateStr: dailyPack?.dateStr,
+      });
+      if (res.ok === false) {
+        setMiniStoryGenMessage(res.error);
+        return;
+      }
+      const existing = loadStoredAiMiniStories();
+      const updatedAi = saveStoredAiMiniStories([...res.stories, ...existing]);
+      const merged = getMergedMiniStories(updatedAi, dailyPack?.dateStr);
+      setMiniStories(merged);
+      miniStoriesRef.current = merged;
+      activeStoryIndexRef.current = 0;
+      setActiveStoryIndex(0);
+      setMiniStoryRound(1);
+      setMiniStorySceneIndex(0);
+      playSuccessChime();
+      const titlesStr = res.stories.map((s) => `《${s.title}》`).join('、');
+      setMiniStoryGenMessage(
+        `🎉 已一次生成 ${res.stories.length} 篇「${topicMeta.label}」新故事並存入本機離線館：${titlesStr}`
+      );
+    } finally {
+      setIsGeneratingBatch(false);
+    }
+  }, [isGeneratingBatch, selectedBatchTopic, dailyPack?.dateStr]);
+
+  const handleToggleStoryBedtimeMode = useCallback(() => {
+    const next = !isStoryBedtimeModeRef.current;
+    isStoryBedtimeModeRef.current = next;
+    setIsStoryBedtimeMode(next);
+    if (next) {
+      // 睡前 3 分鐘助眠模式：不播點擊音效，關閉電台綜合插播與 Lo-Fi，柔聲 0.85x 播完本篇即停
+      isRadioMixModeRef.current = false;
+      setIsRadioMixMode(false);
+      stopMiniStoryPlayback();
+      setIsMiniStoryMode(true);
+      const targetIdx = activeStoryIndexRef.current;
+      setMiniStoryRound(1);
+      setMiniStorySceneIndex(0);
+      setMiniStoryStepPrompt('🌙 睡前 3 分鐘模式啟動：0.85x 柔聲、無提示音，播完本篇即自動靜音停止');
+      setTimeout(() => void startMiniStoryPlayback(targetIdx, 0), 60);
+    } else {
+      playClickSound();
+      setMiniStoryStepPrompt('已結束睡前 3 分鐘模式，恢復一般雙輪連播');
+    }
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
+
+  const activeMiniStoryHud: HudMiniStoryState | null = useMemo(() => {
+    if (!isMiniStoryMode) return null;
+    const safeIdx = miniStories.length > 0 ? Math.min(activeStoryIndex, miniStories.length - 1) : 0;
+    const story = miniStories[safeIdx];
+    if (!story) return null;
+    const scene = story.scenes[miniStorySceneIndex] || story.scenes[0];
+    if (!scene) return null;
+    const adaptedEn = adaptMiniStorySentence(scene.english, storyProtagonist);
+    return {
+      active: true,
+      title: story.title,
+      themeLabel: story.themeLabel,
+      round: miniStoryRound,
+      sceneIndex: miniStorySceneIndex,
+      totalScenes: story.scenes.length,
+      narrationZh: scene.narrationZh,
+      english: adaptedEn,
+      chinese: scene.chinese,
+      isDailyAi: story.isDailyAi,
+      isBedtimeMode: isStoryBedtimeMode,
+      protagonistLabel:
+        storyProtagonist === 'I' ? 'I 我' : storyProtagonist === 'We' ? 'We 我們' : undefined,
+    };
+  }, [
+    isMiniStoryMode,
+    miniStories,
+    activeStoryIndex,
+    miniStoryRound,
+    miniStorySceneIndex,
+    storyProtagonist,
+    isStoryBedtimeMode,
+  ]);
+
   const keyActionsRef = useRef({
-    togglePlayPause,
-    stopPlayback,
-    handleNextTrack,
-    handlePrevTrack,
-    handleReplayCurrent,
-    handleToggleBookmarkCurrent
+    togglePlayPause: () => {},
+    stopPlayback: () => {},
+    handleNextTrack: () => {},
+    handlePrevTrack: () => {},
+    handleReplayCurrent: () => {},
+    handleToggleBookmarkCurrent: () => {},
   });
   keyActionsRef.current = {
-    togglePlayPause,
-    stopPlayback,
-    handleNextTrack,
-    handlePrevTrack,
-    handleReplayCurrent,
-    handleToggleBookmarkCurrent
+    togglePlayPause: isMiniStoryMode ? toggleMiniStoryPlayPause : togglePlayPause,
+    stopPlayback: isMiniStoryMode ? stopMiniStoryPlayback : stopPlayback,
+    handleNextTrack: isMiniStoryMode ? handleNextMiniStory : handleNextTrack,
+    handlePrevTrack: isMiniStoryMode ? handlePrevMiniStory : handlePrevTrack,
+    handleReplayCurrent: isMiniStoryMode ? handleReplayMiniStory : handleReplayCurrent,
+    handleToggleBookmarkCurrent,
   };
 
   // Step names synced dynamically with current mode, shadow pause & Chinese cue setting
@@ -2497,6 +3394,31 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
   const handleSelectPlaybackMode = useCallback((nextMode: AudioPlaybackMode) => {
     playClickSound();
+    if (nextMode === 'radio_mix') {
+      stopPlaybackRef.current();
+      activeCommuteRef.current = null;
+      setActiveCommute(null);
+      isStoryBedtimeModeRef.current = false;
+      setIsStoryBedtimeMode(false);
+      isRadioMixModeRef.current = true;
+      setIsRadioMixMode(true);
+      setIsMiniStoryMode(true);
+      playbackModeRef.current = 'radio_mix';
+      setPlaybackMode('radio_mix');
+      setShowDriveConfig(false);
+      stopMiniStoryPlayback();
+      setTimeout(() => void startMiniStoryPlayback(activeStoryIndexRef.current, 0), 60);
+      return;
+    }
+
+    if (isMiniStoryModeRef.current) {
+      stopMiniStoryPlayback();
+      setIsMiniStoryMode(false);
+    }
+    if (isRadioMixModeRef.current) {
+      isRadioMixModeRef.current = false;
+      setIsRadioMixMode(false);
+    }
     const wasPlaying = isPlayingRef.current;
     playbackModeRef.current = nextMode;
     setPlaybackMode(nextMode);
@@ -2516,10 +3438,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         startPlaybackRef.current(safeCurrentIndexRef.current);
       }, 55);
     }
-  }, []);
+  }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
 
   const activeModeDesc = useMemo(() => {
     const pauseNote = shadowPauseSec > 0 ? `跟讀停頓 ${shadowPauseSec} 秒` : '跟讀停頓已關閉';
+    if (playbackMode === 'radio_mix') {
+      return '📻 FSE 英文電台：雙聲線有聲故事（搭暖調 Lo-Fi 底音）→ 2 題快問快答 → 雙速聽力衝擊 → 無縫接續下一篇故事！';
+    }
     if (playbackMode === 'pimsleur_recall') {
       const recallSec = shadowPauseSec > 0 ? shadowPauseSec : 3;
       const repeatSec = shadowPauseSec > 0 ? Math.min(2, shadowPauseSec) : 2;
@@ -2546,6 +3471,36 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
   // Sync navigator.mediaSession metadata & hardware controls (Bluetooth headset / CarPlay / steering wheel)
   useEffect(() => {
+    const isNowPlaying = () =>
+      isMiniStoryModeRef.current ? isMiniStoryPlayingRef.current : isPlayingRef.current;
+
+    if (isMiniStoryMode && activeMiniStoryHud) {
+      updateCarMediaSession(
+        {
+          title: `《${activeMiniStoryHud.title}》· ${activeMiniStoryHud.english}`,
+          artist: `${activeMiniStoryHud.chinese} · 第 ${activeMiniStoryHud.round}/2 輪`,
+          album: `FSE Studio 有聲迷你故事館 (${activeStoryIndex + 1}/${Math.max(1, miniStories.length)})`,
+        },
+        {
+          onPlay: () => {
+            if (!isNowPlaying()) keyActionsRef.current.togglePlayPause();
+          },
+          onPause: () => {
+            if (isNowPlaying()) keyActionsRef.current.togglePlayPause();
+          },
+          onStop: () => {
+            keyActionsRef.current.stopPlayback();
+          },
+          onNext: () => keyActionsRef.current.handleNextTrack(),
+          onPrev: () => keyActionsRef.current.handlePrevTrack(),
+          onSeekBackward: () => keyActionsRef.current.handleReplayCurrent(),
+          onSeekForward: () => keyActionsRef.current.handleNextTrack(),
+          playbackState: isMiniStoryPlaying ? 'playing' : 'paused',
+        }
+      );
+      return;
+    }
+
     if (!currentItem) return;
     updateCarMediaSession(
       {
@@ -2555,10 +3510,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       },
       {
         onPlay: () => {
-          if (!isPlayingRef.current) keyActionsRef.current.togglePlayPause();
+          if (!isNowPlaying()) keyActionsRef.current.togglePlayPause();
         },
         onPause: () => {
-          if (isPlayingRef.current) keyActionsRef.current.togglePlayPause();
+          if (isNowPlaying()) keyActionsRef.current.togglePlayPause();
         },
         onStop: () => {
           keyActionsRef.current.stopPlayback();
@@ -2570,7 +3525,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         playbackState: isPlaying ? 'playing' : 'paused'
       }
     );
-  }, [currentItem, isPlaying, safeCurrentIndex, playlist.length, activeModeMeta.shortLabel]);
+  }, [
+    isMiniStoryMode,
+    activeMiniStoryHud,
+    isMiniStoryPlaying,
+    activeStoryIndex,
+    miniStories.length,
+    currentItem,
+    isPlaying,
+    safeCurrentIndex,
+    playlist.length,
+    activeModeMeta.shortLabel,
+  ]);
 
   // Keyboard Shortcuts (Space: Play/Pause, ArrowLeft/Right: Prev/Next, R: Replay, B: Bookmark, L: Tracklist, Esc: Close Modals)
   useEffect(() => {
@@ -2673,13 +3639,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const drawerFilteredTracks = useMemo(() => {
     const indexed = playlist.map((item, originalIndex) => ({ item, originalIndex }));
     if (!tracklistSearch.trim()) return indexed;
-    const q = tracklistSearch.toLowerCase();
+    const q = String(tracklistSearch ?? '').toLowerCase();
     return indexed.filter(
       ({ item }) =>
-        item.english.toLowerCase().includes(q) ||
-        item.chinese.includes(q) ||
-        item.scenario.includes(q) ||
-        item.taiwanPhonetic.includes(q)
+        String(item.english ?? '').toLowerCase().includes(q) ||
+        String(item.chinese ?? '').toLowerCase().includes(q) ||
+        String(item.scenario ?? '').toLowerCase().includes(q) ||
+        String(item.taiwanPhonetic ?? '').toLowerCase().includes(q)
     );
   }, [playlist, tracklistSearch]);
 
@@ -2717,6 +3683,35 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            id="drive-btn-car-boost-top"
+            type="button"
+            onClick={() => {
+              playClickSound();
+              const next = cycleCarBoostPreset();
+              setCarBoostPresetState(next);
+              const meta = CAR_BOOST_PRESETS.find((p) => p.id === next);
+              if (meta) {
+                setBookmarkToast(`🔊 車載音量增幅：${meta.label}（限幅防破音）`);
+                if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = setTimeout(() => setBookmarkToast(null), 2200);
+              }
+            }}
+            className={`min-h-[38px] flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              carBoostPreset === 'max'
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
+                : carBoostPreset === 'loud'
+                ? 'bg-amber-400/20 text-amber-200 border-amber-400/55 hover:bg-amber-400/30'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+            title="點擊切換車載響度增益（標準 1.0x / 宏亮 1.5x / 超響 2.0x，內建高通濾波＋子音清晰化＋限幅防破音）"
+          >
+            <Volume2 className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {CAR_BOOST_PRESETS.find((p) => p.id === carBoostPreset)?.shortLabel || '宏亮 1.5x'}
+            </span>
+          </button>
+
           <button
             id="drive-btn-hud-top"
             type="button"
@@ -2796,6 +3791,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             onClick={() => {
               playClickSound();
               const wasPlaying = isPlayingRef.current || isPlaying;
+              stopMiniStoryPlayback();
+              setIsMiniStoryMode(false);
               activeCommuteRef.current = null;
               setActiveCommute(null);
               pendingStageAnnouncementRef.current = null;
@@ -2809,21 +3806,98 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               }
             }}
             className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
-              !activeCommute && selectedCategory === 'today_pack'
+              !isMiniStoryMode && !activeCommute && selectedCategory === 'today_pack'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-500/40'
             }`}
-            title="今日精選 3 句新句＋2 句到期複習，每天 00:00 自動換新"
+            title="今日精選 10 句（今日新句 5 句＋到期複習 5 句），每天 00:00 自動換新"
           >
-            <span>📅 今日隨車精選 ({dailyPack?.mmdd || '今日'})</span>
+            <span>📅 今日隨車精選 ({effectiveDailyMissionIds.length || 10}句)</span>
+          </button>
+
+          <button
+            id="drive-btn-long30"
+            type="button"
+            onClick={() => {
+              playClickSound();
+              const wasPlaying = isPlayingRef.current || isPlaying;
+              stopMiniStoryPlayback();
+              setIsMiniStoryMode(false);
+              activeCommuteRef.current = null;
+              setActiveCommute(null);
+              pendingStageAnnouncementRef.current = null;
+              recentQuizBatchRef.current = [];
+              setSelectedCategory('long30');
+              currentIndexRef.current = 0;
+              setCurrentIndex(0);
+              if (wasPlaying) {
+                stopPlayback();
+                scheduleDelayedStart(0);
+              }
+            }}
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              !isMiniStoryMode && !activeCommute && selectedCategory === 'long30'
+                ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-sm shadow-cyan-500/20'
+                : 'bg-slate-900 hover:bg-slate-800 text-cyan-200 border-cyan-500/40'
+            }`}
+            title="深度長程連播 30 句不間斷，適合長途通勤一次聽飽"
+          >
+            <span>🛣️ 深度長程 30 句</span>
+          </button>
+
+          <button
+            id="drive-btn-mini-stories"
+            type="button"
+            onClick={() => {
+              playClickSound();
+              if (isMiniStoryMode && !isRadioMixMode) {
+                stopMiniStoryPlayback();
+                setIsMiniStoryMode(false);
+              } else {
+                stopPlayback();
+                activeCommuteRef.current = null;
+                setActiveCommute(null);
+                isRadioMixModeRef.current = false;
+                setIsRadioMixMode(false);
+                setIsMiniStoryMode(true);
+              }
+            }}
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              isMiniStoryMode && !isRadioMixMode
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
+                : 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-amber-400/50'
+            }`}
+            title="30 篇雙語有聲迷你故事＋無限自動續寫＋選題材一次連生 3 篇，邊聽故事邊開口跟說"
+          >
+            <Headphones className="w-3.5 h-3.5 shrink-0" />
+            <span>🎧 有聲迷你故事館 ({miniStories.length})</span>
+          </button>
+
+          <button
+            id="drive-btn-radio-mix"
+            type="button"
+            onClick={handleToggleRadioMixMode}
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              isMiniStoryMode && isRadioMixMode
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
+                : 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-amber-500/45'
+            }`}
+            title="FSE 英文電台綜合模式：雙聲線故事 → 2 題快問快答 → 雙速聽力衝擊 → 下一篇故事（附暖調 Lo-Fi 底音）"
+          >
+            <Radio className="w-3.5 h-3.5 shrink-0" />
+            <span>📻 電台綜合模式</span>
           </button>
 
           <button
             id="drive-btn-commute-10"
             type="button"
-            onClick={() => handleStartCommuteRoutine('commute10')}
+            onClick={() => {
+              stopMiniStoryPlayback();
+              setIsMiniStoryMode(false);
+              handleStartCommuteRoutine('commute10');
+            }}
             className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
-              activeCommute?.planId === 'commute10'
+              !isMiniStoryMode && activeCommute?.planId === 'commute10'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-amber-500/35'
             }`}
@@ -2835,9 +3909,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           <button
             id="drive-btn-commute-20"
             type="button"
-            onClick={() => handleStartCommuteRoutine('commute20')}
+            onClick={() => {
+              stopMiniStoryPlayback();
+              setIsMiniStoryMode(false);
+              handleStartCommuteRoutine('commute20');
+            }}
             className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
-              activeCommute?.planId === 'commute20'
+              !isMiniStoryMode && activeCommute?.planId === 'commute20'
                 ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-sm shadow-cyan-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-cyan-200 border-cyan-500/35'
             }`}
@@ -2849,9 +3927,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           <button
             id="drive-btn-micro3"
             type="button"
-            onClick={() => handleActivateMicro3(false)}
+            onClick={() => {
+              stopMiniStoryPlayback();
+              setIsMiniStoryMode(false);
+              handleActivateMicro3(false);
+            }}
             className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
-              !activeCommute && selectedCategory === 'micro3'
+              !isMiniStoryMode && !activeCommute && selectedCategory === 'micro3'
                 ? 'bg-emerald-400 text-slate-950 border-emerald-300'
                 : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-emerald-500/35'
             }`}
@@ -2860,7 +3942,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             <span>🎯 單趟 3 句</span>
           </button>
 
-          {!activeCommute && selectedCategory === 'micro3' && (
+          {!isMiniStoryMode && !activeCommute && selectedCategory === 'micro3' && (
             <button
               id="drive-btn-micro3-next"
               type="button"
@@ -2940,6 +4022,68 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             </div>
 
             <div className="p-4 overflow-y-auto space-y-4">
+              {/* 🔊 車載廣播級音量增幅 & 📻 Lo-Fi 電台氛圍底音 */}
+              <div className="space-y-2 p-3 rounded-xl bg-amber-400/10 border border-amber-400/40">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                    <Volume2 className="w-4 h-4 shrink-0" />
+                    <span>🔊 車載音量增幅（穿透胎噪＋限幅防破音）</span>
+                  </div>
+                  <div
+                    id="drive-settings-car-boost-switch"
+                    role="group"
+                    aria-label="車載音量增幅三段切換"
+                    className="inline-flex items-center rounded-lg bg-slate-950 p-0.5 border border-amber-500/40"
+                  >
+                    {CAR_BOOST_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={carBoostPreset === preset.id}
+                        onClick={() => {
+                          playClickSound();
+                          handleChangeCarBoostPreset(preset.id);
+                        }}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-xs font-black transition-colors cursor-pointer whitespace-nowrap ${
+                          carBoostPreset === preset.id
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                        title={preset.desc}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  自動串接 110Hz 濾悶＋2800Hz 子音清晰增強＋動態壓縮防破音；駕車模式同步鎖定 Web Speech 最大輸出。
+                </p>
+
+                <div className="pt-2 border-t border-amber-400/25 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    id="drive-settings-lofi-toggle"
+                    type="button"
+                    aria-pressed={lofiRadioEnabled}
+                    onClick={() => {
+                      playClickSound();
+                      handleToggleLofiRadioBed();
+                    }}
+                    className={`min-h-[32px] px-3 py-1 rounded-lg border text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                      lofiRadioEnabled
+                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/60'
+                        : 'bg-slate-950 text-slate-400 border-slate-700 hover:text-slate-200'
+                    }`}
+                  >
+                    <Music className="w-3.5 h-3.5 shrink-0" />
+                    <span>🎵 微暖 Lo-Fi 電台底音：{lofiRadioEnabled ? '開（自動閃避）' : '關'}</span>
+                  </button>
+                  <span className="text-[10px] text-slate-400">
+                    人聲發音自動降至 20%，跟讀空檔上浮 50%
+                  </span>
+                </div>
+              </div>
+
               {/* 0. 一鍵通勤課表快捷啟動 */}
               <div className="space-y-1.5">
                 <div className="text-[11px] font-mono font-bold text-slate-400">一鍵通勤課表（自動鎖句＋多階段切換＋到點語音道別）</div>
@@ -2975,12 +4119,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 </div>
               </div>
 
-              {/* 1. 聆聽模式（7 大免看螢幕聽學腳本，同幀高亮同步） */}
+              {/* 1. 聆聽模式（8 大免看螢幕聽學腳本，同幀高亮同步） */}
               <div className="space-y-1.5">
                 <div className="text-[11px] font-mono font-bold text-slate-400">聆聽學習模式</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {[
                     { id: 'story_mode', label: '情境故事聽', icon: BookOpen },
+                    { id: 'radio_mix', label: '📻 電台綜合模式', icon: Radio },
                     { id: 'pimsleur_recall', label: 'Pimsleur 主動回想', icon: Brain },
                     { id: 'backchain_drive', label: '隨車倒推連讀', icon: Layers },
                     { id: 'dual_speed_shock', label: '⚡ 雙速聽力衝擊', icon: Zap },
@@ -3116,8 +4261,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 <div className="text-[11px] font-mono font-bold text-slate-400">播放清單主題</div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
                   {[
-                    { id: 'today_pack', label: `📅 今日隨車精選 (${effectiveDailyMissionIds.length || 5})` },
+                    { id: 'today_pack', label: `📅 今日隨車精選 (${effectiveDailyMissionIds.length || 10})` },
+                    { id: 'long30', label: '🛣️ 深度長程連播 (30句)' },
                     { id: 'all', label: `全部 (${lessons.length})` },
+                    { id: 'drive-alarm', label: '機台警報與除錯' },
+                    { id: 'drive-handover', label: '輪班交接溝通' },
+                    { id: 'drive-vendor', label: '外籍原廠應對' },
+                    { id: 'drive-daily', label: '日常與通勤' },
                     { id: 'micro3', label: '🎯 單趟 3 句' },
                     { id: 'aoi', label: 'AOI 光學' },
                     { id: 'machine', label: '機台與警報' },
@@ -3128,6 +4278,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                       key={cat.id}
                       type="button"
                       onClick={() => {
+                        stopMiniStoryPlayback();
+                        setIsMiniStoryMode(false);
                         if (cat.id === 'micro3') {
                           handleActivateMicro3(false);
                           return;
@@ -3145,7 +4297,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         }
                       }}
                       className={`px-2.5 py-1.5 rounded-lg whitespace-nowrap font-bold transition-colors border cursor-pointer ${
-                        !activeCommute && selectedCategory === cat.id
+                        !isMiniStoryMode && !activeCommute && selectedCategory === cat.id
                           ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/60 font-black'
                           : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white'
                       }`}
@@ -3451,7 +4603,50 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         )}
       </AnimatePresence>
 
-      {/* 車載大字版 HUD 核心主畫面（中間自適應捲動，確保底部 4 顆特大控制鍵永不掉出首屏） */}
+      {/* 車載大字版 HUD 核心主畫面 OR 🎧 有聲迷你故事館（底部 4 顆特大盲操鍵永不掉出首屏） */}
+      {isMiniStoryMode ? (
+        <div className="flex-1 min-h-0 flex flex-col my-1.5 overflow-hidden">
+          <DriveMiniStoryPanel
+            stories={miniStories}
+            activeStoryIndex={activeStoryIndex}
+            isPlaying={isMiniStoryPlaying}
+            activeRound={miniStoryRound}
+            activeSceneIndex={miniStorySceneIndex}
+            stepPrompt={miniStoryStepPrompt}
+            countdownSec={miniStoryCountdown}
+            protagonist={storyProtagonist}
+            isBedtimeMode={isStoryBedtimeMode}
+            isGeneratingStory={isGeneratingMiniStory}
+            generateMessage={miniStoryGenMessage}
+            selectedGenerateTheme={selectedStoryGenTheme}
+            infiniteStoryMode={infiniteStoryMode}
+            isPreloadingNextStory={isPreloadingNextStory}
+            preloadedNextTitle={preloadedNextTitle}
+            selectedBatchTopic={selectedBatchTopic}
+            isGeneratingBatch={isGeneratingBatch}
+            isRadioMixMode={isRadioMixMode}
+            radioSegmentLabel={radioSegmentLabel}
+            onToggleInfiniteStoryMode={() => setInfiniteStoryMode((prev) => !prev)}
+            onChangeBatchTopic={setSelectedBatchTopic}
+            onGenerateBatch3Stories={handleGenerateBatch3Stories}
+            onToggleRadioMixMode={handleToggleRadioMixMode}
+            onChangeProtagonist={setStoryProtagonist}
+            onToggleBedtimeMode={handleToggleStoryBedtimeMode}
+            onChangeGenerateTheme={setSelectedStoryGenTheme}
+            onGenerateNewStory={handleGenerateNewAiStory}
+            onSelectStory={handleSelectMiniStory}
+            onTogglePlayPause={toggleMiniStoryPlayPause}
+            onJumpToScene={handleJumpToMiniStoryScene}
+            onOpenHud={() => {
+              playClickSound();
+              deepFocusDismissedRef.current = false;
+              setShowDriveConfig(false);
+              setIsTracklistOpen(false);
+              setIsDeepFocusOpen(true);
+            }}
+          />
+        </div>
+      ) : (
       <div
         id="drive-main-hud"
         className={`relative flex-1 min-h-0 flex flex-col items-center text-center p-2.5 sm:p-3.5 rounded-2xl my-1.5 border transition-all overflow-hidden ${
@@ -4374,11 +5569,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           </div>
         </div>
       </div>
+      )}
 
-      {/* 底部盲操特大控制中心（永遠固定於首屏最底部 shrink-0，切換情境故事聽絕不掉出畫面外） */}
+      {/* 底部盲操特大控制中心（永遠固定於首屏最底部 shrink-0，切換故事館或隨車聽絕不掉出畫面外） */}
       <div id="drive-control-bar" className="shrink-0 mt-1 space-y-2">
         {/* 三段加速特訓即時進度條（啟動時顯示第 1/3、2/3、3/3 段） */}
-        {driveThreeSpeedStage > 0 && (
+        {!isMiniStoryMode && driveThreeSpeedStage > 0 && (
           <div className="w-full px-3.5 py-2.5 rounded-2xl bg-[#0F172A] border border-amber-400/50 space-y-1.5 shadow-lg">
             <div className="flex items-center justify-between gap-2 text-xs font-mono">
               <span className="font-black text-amber-300 flex items-center gap-1.5">
@@ -4418,19 +5614,19 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           </div>
         )}
 
-        {/* 盲操精簡 4 顆特大核心按鍵：上一句 / 播放跟讀（跨 2 欄）/ 下一句 / 重播（全部套用座標水波紋） */}
+        {/* 盲操精簡 4 顆特大核心按鍵：上一句(篇) / 播放跟讀（跨 2 欄）/ 下一句(篇) / 重播 */}
         <div className="grid grid-cols-5 gap-2 sm:gap-3 items-stretch">
-          {/* 1. 上一句 */}
+          {/* 1. 上一句 / 上一篇 */}
           <RippleButton
             id="drive-btn-prev"
             type="button"
-            onClick={handlePrevTrack}
+            onClick={isMiniStoryMode ? handlePrevMiniStory : handlePrevTrack}
             className="min-h-[72px] sm:min-h-[82px] rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 transition-colors shadow-lg cursor-pointer touch-manipulation min-w-0"
-            title="上一句 (快捷鍵 ← 或 J)"
+            title={isMiniStoryMode ? '上一篇故事 (快捷鍵 ← 或 J)' : '上一句 (快捷鍵 ← 或 J)'}
           >
             <SkipBack className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
             <span className="text-xs sm:text-sm font-black text-slate-200 whitespace-nowrap">
-              上一句
+              {isMiniStoryMode ? '上一篇' : '上一句'}
             </span>
           </RippleButton>
 
@@ -4438,41 +5634,47 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           <RippleButton
             id="drive-btn-play-pause"
             type="button"
-            onClick={togglePlayPause}
+            onClick={isMiniStoryMode ? toggleMiniStoryPlayPause : togglePlayPause}
             rippleColor="rgba(15, 23, 42, 0.28)"
             className={`col-span-2 min-h-[72px] sm:min-h-[82px] rounded-2xl flex items-center justify-center gap-2 sm:gap-3 transition-colors shadow-xl cursor-pointer touch-manipulation min-w-0 px-2 ${
-              isPlaying
+              (isMiniStoryMode ? isMiniStoryPlaying : isPlaying)
                 ? 'bg-amber-300 hover:bg-amber-200 text-slate-950 font-black ring-2 ring-amber-200'
                 : 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-black ring-2 ring-amber-300/80'
             }`}
-            title={isPlaying ? '暫停播放 (空白鍵)' : '開始自動循環播放 (空白鍵)'}
+            title={(isMiniStoryMode ? isMiniStoryPlaying : isPlaying) ? '暫停播放 (空白鍵)' : '開始自動循環播放 (空白鍵)'}
           >
-            {isPlaying ? (
+            {(isMiniStoryMode ? isMiniStoryPlaying : isPlaying) ? (
               <>
                 <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-slate-950 shrink-0" />
-                <span className="text-sm sm:text-lg font-black whitespace-nowrap">暫停播放</span>
+                <span className="text-sm sm:text-lg font-black whitespace-nowrap">
+                  {isMiniStoryMode ? '暫停故事' : '暫停播放'}
+                </span>
               </>
             ) : (
               <>
                 <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-slate-950 translate-x-0.5 shrink-0" />
                 <span className="text-sm sm:text-lg font-black whitespace-nowrap">
-                  {shadowPauseSec > 0 ? `播放 / ${shadowPauseSec}s 跟讀` : '開始播放'}
+                  {isMiniStoryMode
+                    ? '播放迷你故事'
+                    : shadowPauseSec > 0
+                    ? `播放 / ${shadowPauseSec}s 跟讀`
+                    : '開始播放'}
                 </span>
               </>
             )}
           </RippleButton>
 
-          {/* 3. 下一句 */}
+          {/* 3. 下一句 / 下一篇 */}
           <RippleButton
             id="drive-btn-next"
             type="button"
-            onClick={handleNextTrack}
+            onClick={isMiniStoryMode ? handleNextMiniStory : handleNextTrack}
             className="min-h-[72px] sm:min-h-[82px] rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 transition-colors shadow-lg cursor-pointer touch-manipulation min-w-0"
-            title="下一句 (快捷鍵 → 或 K)"
+            title={isMiniStoryMode ? '下一篇故事 (快捷鍵 → 或 K)' : '下一句 (快捷鍵 → 或 K)'}
           >
             <SkipForward className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
             <span className="text-xs sm:text-sm font-black text-slate-200 whitespace-nowrap">
-              下一句
+              {isMiniStoryMode ? '下一篇' : '下一句'}
             </span>
           </RippleButton>
 
@@ -4480,10 +5682,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           <RippleButton
             id="drive-btn-replay"
             type="button"
-            onClick={handleReplayCurrent}
+            onClick={isMiniStoryMode ? handleReplayMiniStory : handleReplayCurrent}
             rippleColor="rgba(251, 191, 36, 0.35)"
             className="min-h-[72px] sm:min-h-[82px] rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 transition-colors shadow-lg cursor-pointer touch-manipulation min-w-0"
-            title="重播本句 (快捷鍵 R)"
+            title={isMiniStoryMode ? '重播本篇故事 (快捷鍵 R)' : '重播本句 (快捷鍵 R)'}
           >
             <RotateCcw className="w-6 h-6 sm:w-7 sm:h-7 text-amber-400 shrink-0" />
             <span className="text-xs sm:text-sm font-black text-slate-200 whitespace-nowrap">
@@ -4659,37 +5861,62 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         }}
       />
 
-      {/* 全模式適用：防眩光行車安全 HUD 遮罩（四大盲按區域 + 退出絕不誤觸播放/暫停） */}
+      {/* 全模式適用（含 30+ 篇有聲迷你故事與電台綜合模式）：防眩光純黑行車安全 HUD 遮罩 */}
       <DriveDeepFocusOverlay
         isOpen={isDeepFocusOpen}
-        isPlaying={isPlaying}
+        isPlaying={isMiniStoryMode ? isMiniStoryPlaying : isPlaying}
         currentItem={currentItem}
         currentStoryScript={currentStoryScript}
-        currentTrackNumber={safeCurrentIndex + 1}
-        totalTracks={playlist.length}
-        modeLabel={activeModeMeta.shortLabel}
-        currentStepPrompt={currentStepPrompt}
-        repeatProgressText={singleRepeatCount > 1 ? `第 ${currentLoopNum}/${singleRepeatCount} 遍` : ''}
-        isEchoCountdown={isEchoCountdown}
-        echoTotalSeconds={echoTotalSeconds}
-        hideEnglishForRecall={isRecallEnglishHidden}
+        currentTrackNumber={isMiniStoryMode ? activeStoryIndex + 1 : safeCurrentIndex + 1}
+        totalTracks={isMiniStoryMode ? miniStories.length : playlist.length}
+        modeLabel={
+          isMiniStoryMode
+            ? isRadioMixMode
+              ? '📻 電台綜合模式'
+              : '🎧 迷你故事館'
+            : activeModeMeta.shortLabel
+        }
+        currentStepPrompt={isMiniStoryMode ? miniStoryStepPrompt : currentStepPrompt}
+        repeatProgressText={
+          isMiniStoryMode
+            ? `第 ${miniStoryRound}/2 輪 · 第 ${miniStorySceneIndex + 1}/4 幕`
+            : singleRepeatCount > 1
+            ? `第 ${currentLoopNum}/${singleRepeatCount} 遍`
+            : ''
+        }
+        isEchoCountdown={isMiniStoryMode ? miniStoryCountdown : isEchoCountdown}
+        echoTotalSeconds={isMiniStoryMode ? (coPilotQuizState?.active ? 3 : 2.5) : echoTotalSeconds}
+        hideEnglishForRecall={isMiniStoryMode ? false : isRecallEnglishHidden}
         isMarkedForReview={currentItem ? srsMap[currentItem.lessonId]?.lastRating === 'hard' : false}
-        activeAccentLabel={dualAccentEnabled ? (currentAccent === 'en-GB' ? '🇬🇧 UK' : '🇺🇸 US') : undefined}
+        carBoostPreset={carBoostPreset}
+        onChangeCarBoostPreset={handleChangeCarBoostPreset}
+        isRadioMixMode={isMiniStoryMode && isRadioMixMode}
+        radioSegmentLabel={radioSegmentLabel}
+        activeAccentLabel={
+          !isMiniStoryMode && dualAccentEnabled
+            ? currentAccent === 'en-GB'
+              ? '🇬🇧 UK'
+              : '🇺🇸 US'
+            : undefined
+        }
         commuteStageLabel={
-          activeCommute
+          !isMiniStoryMode && activeCommute
             ? `階段 ${activeCommute.stageIndex + 1}/${activeCommute.totalStages} · ${activeCommute.stageName}`
             : undefined
         }
-        commuteRemainingText={activeCommute ? formatSeconds(activeCommute.remainingSeconds) : undefined}
+        commuteRemainingText={
+          !isMiniStoryMode && activeCommute ? formatSeconds(activeCommute.remainingSeconds) : undefined
+        }
         coPilotQuizState={coPilotQuizState}
+        activeMiniStoryHud={coPilotQuizState?.active ? null : activeMiniStoryHud}
         onExit={() => {
           deepFocusDismissedRef.current = true;
           setIsDeepFocusOpen(false);
         }}
-        onTogglePlayPause={togglePlayPause}
-        onReplayCurrent={handleReplayCurrent}
-        onNextTrack={handleNextTrack}
-        onPrevTrack={handlePrevTrack}
+        onTogglePlayPause={isMiniStoryMode ? toggleMiniStoryPlayPause : togglePlayPause}
+        onReplayCurrent={isMiniStoryMode ? handleReplayMiniStory : handleReplayCurrent}
+        onNextTrack={isMiniStoryMode ? handleNextMiniStory : handleNextTrack}
+        onPrevTrack={isMiniStoryMode ? handlePrevMiniStory : handlePrevTrack}
         onMarkForReview={() => handleQuickRateCurrent('hard')}
       />
     </div>

@@ -15,7 +15,7 @@ export const DAILY_MISSION_CHANGED_EVENT = 'fse-daily-mission-changed';
 export const MAX_AI_DAILY_UNITS = 60;
 export const DAILY_MISSION_TARGET_COUNT = 5;
 export const DAILY_MICRO_GOAL_COUNT = 3;
-export const DAILY_AI_TIMEOUT_MS = 12_000;
+export const DAILY_AI_TIMEOUT_MS = 20_000;
 
 export interface WeekdayThemeConfig {
   weekday: number; // 0 = Sun, 1 = Mon, ... 6 = Sat
@@ -582,6 +582,11 @@ export function validateAndNormalizeAiDailyUnit(
   const dailyTag = `✨ 今日新句 (${mmdd})`;
   const uid = `ai-daily-${dateStr}-${Date.now().toString(36).slice(-4)}`;
 
+  const rawMicroStory = String(raw.micro_story || '').trim();
+  const microStory =
+    rawMicroStory ||
+    `無塵室執行「${scenario}」時，現場需要迅速與搭檔對焦。你沉著開口說出 ${stage1.english}，立刻順利推進處置步驟！`;
+
   const normalizedLesson: Lesson = {
     id: uid,
     scenario: scenario.startsWith('🎬') ? scenario : `🎬 【${theme.weekdayLabel}·${theme.themeTitle}】${scenario}`,
@@ -591,6 +596,7 @@ export function validateAndNormalizeAiDailyUnit(
     phonetic_taiwan: stage1.phonetic,
     mandarin_phonetic: stage1.phonetic,
     memory_trick: memoryTrick,
+    micro_story: microStory,
     additional_context: String(raw.additional_context || `${theme.weekdayLabel}主題：${theme.themeTitle}`).trim(),
     category: 'ai-daily',
     isAiDaily: true,

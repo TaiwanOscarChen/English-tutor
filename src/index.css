@@ -1329,7 +1329,14 @@ html.reduced-motion *::after {
   will-change: transform, opacity;
 }
 
-/* 17. Desktop Cursor-Following Radial Border Spotlight */
+/* 17. Desktop Cursor-Following Radial Border Spotlight (strictly clipped to prevent horizontal scroll blowup) */
+.spotlight-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip !important;
+}
+
 .spotlight-card::before {
   content: '';
   position: absolute;

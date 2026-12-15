@@ -18,6 +18,7 @@ import { InteractiveSentenceViewer } from './InteractiveSentenceViewer';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { mergeDedupedVocab } from '../utils/vocabMerge';
 import { DailyPack } from '../utils/dailySyncHub';
+import { getDualWorldWordUsage } from '../utils/bilingualBridgeEngine';
 
 interface FabVocabBankProps {
   speechSpeed: number;
@@ -1187,6 +1188,69 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* 🏭 一字雙世界活用（廠區 ＋ ☕ 生活對照） */}
+                  {(() => {
+                    const dualWorld = getDualWorldWordUsage(item.word);
+                    if (!dualWorld) return null;
+                    return (
+                      <div
+                        className="bg-slate-950/85 border border-cyan-500/25 rounded-xl p-2 space-y-1.5 min-w-0 max-w-full"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <span className="font-black text-cyan-300">
+                            一字雙世界（廠區 ↔ 生活）
+                          </span>
+                          <span className="text-slate-500">點句發音</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClickSound();
+                              stopPhonicsSequence();
+                              speakEnglish(dualWorld.fab.en, speechSpeed);
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-amber-500/25 text-left transition-colors cursor-pointer space-y-0.5 min-w-0"
+                            title="朗讀廠區實戰用法"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-black text-amber-300">🏭 廠區</span>
+                              <Volume2 className="w-2.5 h-2.5 text-amber-300 shrink-0" />
+                            </div>
+                            <div className="text-[11px] font-mono font-bold text-slate-100 break-words leading-snug">
+                              {dualWorld.fab.en}
+                            </div>
+                            <div className="text-[10px] text-slate-400 break-words leading-snug">
+                              {dualWorld.fab.zh}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClickSound();
+                              stopPhonicsSequence();
+                              speakEnglish(dualWorld.life.en, speechSpeed);
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-emerald-500/25 text-left transition-colors cursor-pointer space-y-0.5 min-w-0"
+                            title="朗讀日常生活用法"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-black text-emerald-300">☕ 生活</span>
+                              <Volume2 className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
+                            </div>
+                            <div className="text-[11px] font-mono font-bold text-slate-100 break-words leading-snug">
+                              {dualWorld.life.en}
+                            </div>
+                            <div className="text-[10px] text-slate-400 break-words leading-snug">
+                              {dualWorld.life.zh}
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Personal User Note preview if exists */}
                   {hasUserNote && (

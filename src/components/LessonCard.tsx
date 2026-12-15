@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lesson } from '../types';
-import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2 } from 'lucide-react';
+import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen } from 'lucide-react';
 import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, stopAllSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
 import { playLaserScanSound, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
 import { playSnap, playSuccess, playError, getStoredAnnotationLevel, ANNOTATION_LEVEL_CHANGED_EVENT, recordTodayActivity } from '../utils/uiSound';
 import { getLessonPracticeQuestions } from '../utils/lessonQuizHelper';
 import { getLessonAllSentences, getSentenceComponents, getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
+import { getLessonMicroStory } from '../utils/microStoryHelper';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { lookupWordDefinition, getWordKKPhonetic, getSentenceKKPhonetic } from '../utils/wordDictionary';
 import { InteractiveSentenceViewer, AnnotationLevel, InteractiveSentenceViewerHandle } from './InteractiveSentenceViewer';
@@ -24,6 +25,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { SrsCardState, MemoryRating, formatNextReviewLabel, recordLessonMistake, recordLessonCorrectAnswer } from '../utils/srsScheduler';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { buildDrivePlaylist, buildDriveStoryScript, sleepWithCancel, speakAsync } from '../utils/drivingAudioPlayer';
+import { buildThreeToneVariants, matchChinglishAlert } from '../utils/bilingualBridgeEngine';
 
 interface LessonCardProps {
   lesson: Lesson;
@@ -104,6 +106,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isEnhancedPlaying, setIsEnhancedPlaying] = useState(false);
+  const [isReadingMicroStory, setIsReadingMicroStory] = useState(false);
   const [isThreeSpeedPlaying, setIsThreeSpeedPlaying] = useState(false);
   const [threeSpeedStage, setThreeSpeedStage] = useState<number>(0);
   const [threeSpeedCountdown, setThreeSpeedCountdown] = useState<number | null>(null);
@@ -239,6 +242,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   const allSentences = getLessonAllSentences(lesson);
   const currentSentence = allSentences[activeSentenceIndex] || allSentences[0];
   const activeComponents = getSentenceComponents(lesson, currentSentence);
+  const activeMicroStory = getLessonMicroStory(lesson, currentSentence);
 
   const cancelActiveDrills = () => {
     drillSessionRef.current += 1;
@@ -248,10 +252,53 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     }
     setIsPlaying(false);
     setIsEnhancedPlaying(false);
+    setIsReadingMicroStory(false);
     setIsThreeSpeedPlaying(false);
     setThreeSpeedStage(0);
     setThreeSpeedCountdown(null);
     setReadingWordIndex(null);
+  };
+
+  const handleListenMicroStory = async () => {
+    if (isReadingMicroStory) {
+      playSnap();
+      cancelActiveDrills();
+      stopAllSpeech();
+      return;
+    }
+    if (!activeMicroStory) return;
+    playSnap();
+    isStartingSpeechRef.current = true;
+    cancelActiveDrills();
+    stopAllSpeech();
+    unlockAudioContext();
+
+    const myDrillId = ++drillSessionRef.current;
+    const speechSessionId = beginSpeechSession();
+    setIsReadingMicroStory(true);
+    setTimeout(() => {
+      isStartingSpeechRef.current = false;
+    }, 60);
+
+    const isAborted = () =>
+      drillSessionRef.current !== myDrillId || !isSpeechSessionActive(speechSessionId);
+
+    try {
+      await speakAsync(activeMicroStory, 'zh-TW', 1.0, isAborted, 200);
+      if (isAborted()) return;
+      await sleepWithCancel(260, isAborted);
+      if (isAborted()) return;
+      if (currentSentence?.english) {
+        await speakAsync(currentSentence.english, 'en-US', 0.85, isAborted, 180);
+      }
+      if (!isAborted()) {
+        recordTodayActivity();
+      }
+    } finally {
+      if (drillSessionRef.current === myDrillId) {
+        setIsReadingMicroStory(false);
+      }
+    }
   };
 
   useEffect(() => {
@@ -264,6 +311,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       }
       setIsPlaying(false);
       setIsEnhancedPlaying(false);
+      setIsReadingMicroStory(false);
       setIsThreeSpeedPlaying(false);
       setThreeSpeedStage(0);
       setThreeSpeedCountdown(null);
@@ -1134,6 +1182,13 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     setEchoStage('idle');
   }, [lesson.id, activeSentenceIndex]);
 
+  // 切換右側分頁 / 4.變換子模式 / 句型時強制歸零水平捲動，防止任何卡片水平偏移裁切
+  useEffect(() => {
+    if (cardContainerRef.current && cardContainerRef.current.scrollLeft !== 0) {
+      cardContainerRef.current.scrollLeft = 0;
+    }
+  }, [activeDetailTab, fusionSubMode, activeSentenceIndex, lesson.id]);
+
   type SvoTileItem = {
     id: 's' | 'v' | 'b' | 'o';
     text: string;
@@ -1313,13 +1368,15 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
             }
       }
-      className={`spotlight-card bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl flex flex-col text-slate-100 relative overflow-hidden backdrop-blur-sm w-full shrink-strict touch-pan-y ${
-        viewportFitMode ? 'lg:flex-1 lg:min-h-0 lg:overflow-hidden' : ''
+      className={`spotlight-card bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl flex flex-col text-slate-100 relative overflow-x-clip overflow-y-hidden backdrop-blur-sm w-full max-w-full min-w-0 shrink-strict touch-pan-y ${
+        viewportFitMode ? 'lg:flex-1 lg:min-h-0 lg:overflow-y-hidden' : ''
       }`}
     >
-      {/* 200ms Optical Top Scan Flash on Unit Switch */}
+      {/* 200ms Optical Top Scan Flash on Unit Switch (clipped in own layer so translateX never expands scrollWidth) */}
       {unitSwitchFlashKey > 0 && (
-        <div key={unitSwitchFlashKey} className="unit-scan-flash" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl z-30" aria-hidden="true">
+          <div key={unitSwitchFlashKey} className="unit-scan-flash" />
+        </div>
       )}
       {/* Mobile Cleanroom Glove Swipe Edge HUD Indicators (即時滑動邊緣視覺回饋) */}
       <AnimatePresence>
@@ -2489,6 +2546,91 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           )}
                         </div>
                       )}
+
+                      {/* 📖 一句一微故事（畫面聯想記憶：2 句精簡情境＋語音連播中文微故事與英文句） */}
+                      {activeMicroStory && (
+                        <div
+                          id="lesson-micro-story-card"
+                          className="w-full bg-slate-900/80 border border-cyan-500/35 rounded-xl px-3 py-2.5 shadow-sm"
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <div className="flex items-center gap-1.5 text-cyan-300 font-black text-xs min-w-0">
+                              <BookOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                              <span className="truncate">📖 現場小故事</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleListenMicroStory}
+                              className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors ${
+                                isReadingMicroStory
+                                  ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
+                                  : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200'
+                              }`}
+                              title="先唸這段現場小故事，再自然帶出英文句"
+                            >
+                              {isReadingMicroStory ? (
+                                <>
+                                  <Square className="w-2.5 h-2.5 fill-current" />
+                                  <span>停止朗讀</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>聽故事+英文</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <p className="text-[11px] sm:text-xs text-slate-200 font-sans leading-relaxed break-words">
+                            {activeMicroStory}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* ⚠️ 台式直譯防踩雷（Chinglish Alert：1 行精簡防雷） */}
+                      {(() => {
+                        const chinglishAlert = matchChinglishAlert(
+                          currentSentence.english,
+                          currentSentence.chinese,
+                          activeComponents
+                        );
+                        return (
+                          <div
+                            id="lesson-chinglish-alert"
+                            className="w-full bg-rose-950/20 border border-rose-500/35 rounded-xl px-3 py-2 shadow-sm space-y-1 min-w-0 max-w-full"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0 flex-1">
+                                <span className="font-black text-amber-300 whitespace-nowrap shrink-0">
+                                  ⚠️ 台式直譯防踩雷
+                                </span>
+                                <span className="font-en text-rose-300/95 line-through decoration-rose-400/80 break-words">
+                                  ❌ {chinglishAlert.wrongEn}
+                                </span>
+                                <span className="text-slate-500 font-bold" aria-hidden="true">→</span>
+                                <span className="font-en font-extrabold text-emerald-300 break-words">
+                                  ✅ {chinglishAlert.rightEn}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSnap();
+                                  speakEnglish(chinglishAlert.rightEn.split('/')[0].trim(), currentSpeed);
+                                }}
+                                className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                                title="朗讀道地英文說法"
+                              >
+                                <Volume2 className="w-3 h-3" />
+                                <span>聽正確版</span>
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-slate-300 leading-snug break-words">
+                              {chinglishAlert.tipZh}
+                            </p>
+                          </div>
+                        );
+                      })()}
                     </motion.div>
                     );
                   })()}
@@ -3181,34 +3323,101 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                               </div>
                             </div>
 
-                            {/* 2. 實戰替換 (Pattern Substitution) */}
-                            <div className="space-y-1.5 flex-1">
-                              <div className="text-[11px] font-mono font-bold text-slate-400 px-0.5">
-                                實戰替換
-                              </div>
-                              {patternList.map((pat, pIdx) => (
-                                <button
-                                  key={pIdx}
-                                  type="button"
-                                  onClick={() => {
-                                    playSnap();
-                                    speakEnglish(pat.english, currentSpeed);
-                                  }}
-                                  className="w-full p-2.5 rounded-xl border border-slate-800 bg-slate-900/80 hover:bg-slate-800/90 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                            {/* 2. 一句三語氣中文對照（熟同事超短版 / 標準現場版 / 主管原廠禮貌版） */}
+                            {(() => {
+                              const threeTones = buildThreeToneVariants(
+                                currentSentence.english,
+                                currentSentence.chinese,
+                                activeComponents
+                              );
+                              return (
+                                <div
+                                  id="lesson-three-tone-contrast"
+                                  className="space-y-1.5 min-w-0 max-w-full overflow-x-hidden"
                                 >
-                                  <div className="min-w-0 space-y-0.5">
-                                    <div className="text-[10px] font-sans font-bold text-amber-300/90">{pat.tag}</div>
-                                    <div className="font-en focus-en study-en-word font-extrabold leading-snug break-words">
-                                      {pat.english}
+                                  <div className="flex items-center justify-between gap-2 px-0.5">
+                                    <span className="text-[11px] font-mono font-black text-amber-300">
+                                      實戰替換 · 一句三語氣對照
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">點卡片直接聽語氣</span>
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-1.5 min-w-0 max-w-full">
+                                    {threeTones.map((tone) => {
+                                      const badgeStyle =
+                                        tone.id === 'casual'
+                                          ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/35'
+                                          : tone.id === 'polite'
+                                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/35'
+                                          : 'bg-amber-400/15 text-amber-300 border-amber-400/35';
+                                      return (
+                                        <button
+                                          key={tone.id}
+                                          type="button"
+                                          onClick={() => {
+                                            playSnap();
+                                            speakEnglish(tone.english, currentSpeed);
+                                          }}
+                                          className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-slate-800 bg-slate-900/85 hover:bg-slate-800/90 hover:border-amber-400/45 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                                        >
+                                          <div className="min-w-0 flex-1 space-y-0.5">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              <span
+                                                className={`px-1.5 py-0.5 rounded border text-[10px] font-sans font-black leading-none whitespace-nowrap ${badgeStyle}`}
+                                              >
+                                                {tone.badge}
+                                              </span>
+                                              <span className="text-[10px] text-slate-500">
+                                                {tone.toneNote}
+                                              </span>
+                                            </div>
+                                            <div className="font-en focus-en study-en-word font-extrabold leading-snug break-words">
+                                              {tone.english}
+                                            </div>
+                                            <div className="study-zh focus-zh text-xs text-slate-300 leading-relaxed break-words">
+                                              {tone.chinese}
+                                            </div>
+                                          </div>
+                                          <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-amber-300 shrink-0">
+                                            <Volume2 className="w-3.5 h-3.5" />
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+
+                            {/* 2b. 延伸情境句型替換 (Pattern Substitution) */}
+                            {patternList.length > 0 && (
+                              <div className="space-y-1.5 flex-1 min-w-0 max-w-full overflow-x-hidden">
+                                <div className="text-[11px] font-mono font-bold text-slate-400 px-0.5">
+                                  延伸替換句
+                                </div>
+                                {patternList.map((pat, pIdx) => (
+                                  <button
+                                    key={pIdx}
+                                    type="button"
+                                    onClick={() => {
+                                      playSnap();
+                                      speakEnglish(pat.english, currentSpeed);
+                                    }}
+                                    className="w-full max-w-full min-w-0 p-2.5 rounded-xl border border-slate-800 bg-slate-900/80 hover:bg-slate-800/90 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                                  >
+                                    <div className="min-w-0 flex-1 space-y-0.5">
+                                      <div className="text-[10px] font-sans font-bold text-amber-300/90">{pat.tag}</div>
+                                      <div className="font-en focus-en study-en-word font-extrabold leading-snug break-words">
+                                        {pat.english}
+                                      </div>
+                                      <div className="study-zh focus-zh leading-relaxed break-words">{pat.chinese}</div>
                                     </div>
-                                    <div className="study-zh focus-zh leading-relaxed">{pat.chinese}</div>
-                                  </div>
-                                  <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 shrink-0">
-                                    <Volume2 className="w-3.5 h-3.5" />
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
+                                    <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 shrink-0">
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
 
                             {/* 3. SVO 樂高造句工廠（三欄自由點擊組句 + KK + 連音弧線 + TTS） */}
                             <SvoLegoFactory speechSpeed={currentSpeed} />

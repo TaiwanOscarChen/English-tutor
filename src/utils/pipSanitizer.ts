@@ -396,6 +396,11 @@ export function sanitizeLessonToPublicSafe(lesson: Lesson): {
       : {}),
   };
 
+  const microStoryRes = lesson.micro_story
+    ? sanitizeTextToPublicSafe(lesson.micro_story)
+    : null;
+  const cleanMicroStory = microStoryRes ? (microStoryRes.text || lesson.micro_story) : undefined;
+
   return {
     lesson: {
       ...lesson,
@@ -404,6 +409,7 @@ export function sanitizeLessonToPublicSafe(lesson: Lesson): {
       chinese_translation: cleanZh,
       components: sanitizedComponents,
       memory_trick: cleanTrick,
+      ...(cleanMicroStory ? { micro_story: cleanMicroStory } : {}),
       additional_context: cleanCtx,
       practiceQuestions: sanitizedQuizzes,
     },

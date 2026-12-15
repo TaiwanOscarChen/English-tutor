@@ -26,6 +26,12 @@ import {
   ContextualEmotionLevel,
   ContextualEmotionAnalysis
 } from './contextEmotionAnalyzer';
+import {
+  isDriveModeAudioActive,
+  getCarAudioOutputNode,
+  attachHtmlAudioToCarBooster,
+} from './carAudioBooster';
+import { setLoFiRadioDucking } from './carRadioEngine';
 
 export { analyzeSpeechContextEmotion };
 export type { ContextualEmotionLevel, ContextualEmotionAnalysis };
@@ -4934,7 +4940,8 @@ async function playSingleCloudChunk(
   volume: number,
   expectedGenId: number,
   prebufferedBlob: Blob | null = null,
-  onProgress?: (percent: number, remainSec: number, totalSec: number) => void
+  onProgress?: (percent: number, remainSec: number, totalSec: number) => void,
+  customPitch?: number
 ): Promise<CloudPlaybackOutcome> {
   if (expectedGenId !== cloudGenerationId) return 'aborted';
 
@@ -5081,11 +5088,12 @@ async function playSingleCloudChunk(
     filter3k5.connect(filter8k);
     filter8k.connect(gainNode);
     gainNode.connect(safetyLimiter);
+    const outputDest = isDriveModeAudioActive() ? getCarAudioOutputNode(ctx) : ctx.destination;
     if (realtimeAnalyser) {
       safetyLimiter.connect(realtimeAnalyser);
-      realtimeAnalyser.connect(ctx.destination);
+      realtimeAnalyser.connect(outputDest);
     } else {
-      safetyLimiter.connect(ctx.destination);
+      safetyLimiter.connect(outputDest);
     }
 
     // 播放期間即時閉迴路 AGC 追蹤：若使用者中途切換語氣、開關風扇或背景氣流變化，平滑動態重新平衡人聲與背景
@@ -5189,15 +5197,30 @@ async function playSingleCloudChunk(
         let safetyTimer: ReturnType<typeof setTimeout> | null = null;
         let tailTimer: ReturnType<typeof setTimeout> | null = null;
 
-        // AudioBufferSourceNode 不支援 preservesPitch，因此限制變速範圍在 0.92~1.05 以保持自然人聲共振峰不變調
-        const safeWebAudioRate = Math.max(0.92, Math.min(1.05, calibratedRate));
+        // 駕車模式或角色音高開啟時支援自然區間微調與雙聲線音高區分
+        const driveActive = isDriveModeAudioActive();
+        const safeWebAudioRate = driveActive
+          ? Math.max(0.84, Math.min(1.16, calibratedRate))
+          : Math.max(0.92, Math.min(1.05, calibratedRate));
 
         const source = ctx.createBufferSource();
         source.buffer = decodedBuffer;
         source.playbackRate.value = safeWebAudioRate;
+        if (
+          driveActive &&
+          typeof customPitch === 'number' &&
+          Number.isFinite(customPitch) &&
+          Math.abs(customPitch - 1.0) > 0.015
+        ) {
+          const detuneCents = Math.max(-180, Math.min(130, Math.round(1200 * Math.log2(customPitch))));
+          try {
+            source.detune.setValueAtTime(detuneCents, ctx.currentTime);
+          } catch {}
+        }
 
         const dspChain = connectThroughDspEqualizer(ctx, source, exactAgcDecision);
         activeCloudBufferSource = source;
+        setLoFiRadioDucking(true);
 
         const rawDuration = Math.max(0.15, decodedBuffer.duration);
         const effectiveDurationSec = Math.max(0.15, rawDuration / safeWebAudioRate);
@@ -5206,6 +5229,7 @@ async function playSingleCloudChunk(
         const done = (outcome: CloudPlaybackOutcome) => {
           if (settled) return;
           settled = true;
+          setLoFiRadioDucking(false);
           sampleRealtimeAnalyserNoiseFloor();
           if (progressTimer) {
             clearInterval(progressTimer);
@@ -5296,17 +5320,20 @@ async function playSingleCloudChunk(
     }
   };
 
-  // 0. AGC 與上下文情緒 Web Audio DSP 優先通道：
-  //    當啟用 AGC 且偵測到環境氣流／切換至急促維修或友善交接／或偵測到故障碼警報，
-  //    且語速落於自然無變調區間 (0.92~1.05x) 時，優先走 Web Audio DSP 通道，
-  //    即時執行語音自動增益 (AGC)、3.15kHz 人聲清晰度補償、側鏈氣流混音與安全防破音限幅
+  // 0. 駕車廣播增強 / 雙聲線音高 / AGC Web Audio DSP 優先通道：
+  //    進入駕車隨身聽時優先走 Web Audio DSP 管線（串接 carAudioBooster 110Hz/2800Hz/1.0-2.0x/限幅器 與角色音高）
+  const driveAudioActive = isDriveModeAudioActive();
+  const hasCustomRolePitch =
+    typeof customPitch === 'number' && Number.isFinite(customPitch) && Math.abs(customPitch - 1.0) > 0.015;
   const shouldUseWebAudioDspPriority =
-    (emotionAnalysis.level !== 'neutral' ||
-      (initialAgcDecision.enabled &&
-        (initialAgcDecision.airflow.isAirflowDetected || activeTone !== 'calm'))) &&
-    calibratedRate >= 0.92 &&
-    calibratedRate <= 1.05 &&
-    expectedGenId === cloudGenerationId;
+    expectedGenId === cloudGenerationId &&
+    ((driveAudioActive && calibratedRate >= 0.84 && calibratedRate <= 1.16) ||
+      (driveAudioActive && hasCustomRolePitch) ||
+      ((emotionAnalysis.level !== 'neutral' ||
+        (initialAgcDecision.enabled &&
+          (initialAgcDecision.airflow.isAirflowDetected || activeTone !== 'calm'))) &&
+        calibratedRate >= 0.92 &&
+        calibratedRate <= 1.05));
 
   if (shouldUseWebAudioDspPriority) {
     await ensureSharedAudioContextRunning(400).catch(() => null);
@@ -5341,10 +5368,15 @@ async function playSingleCloudChunk(
     let hasPlaybackStarted = false;
     let lastObservedTime = -1;
     let lastProgressTs = Date.now();
+    const carBoosterMediaLink = driveAudioActive
+      ? attachHtmlAudioToCarBooster(audio, getSharedAudioContext())
+      : { connected: false, cleanup: () => {} };
 
     const done = (outcome: CloudPlaybackOutcome) => {
       if (settled) return;
       settled = true;
+      setLoFiRadioDucking(false);
+      carBoosterMediaLink.cleanup();
       if (safetyTimer) {
         clearTimeout(safetyTimer);
         safetyTimer = null;
@@ -5428,10 +5460,12 @@ async function playSingleCloudChunk(
         if (Math.abs(audio.playbackRate - targetRate) > 0.005) {
           audio.playbackRate = targetRate;
         }
-        const agcElementVol = Math.max(
-          0.15,
-          Math.min(1.0, clampedVol * (initialAgcDecision.enabled ? initialAgcDecision.appliedVoiceGain : 1.0))
-        );
+        const agcElementVol = driveAudioActive
+          ? 1.0
+          : Math.max(
+              0.15,
+              Math.min(1.0, clampedVol * (initialAgcDecision.enabled ? initialAgcDecision.appliedVoiceGain : 1.0))
+            );
         if (Math.abs(audio.volume - agcElementVol) > 0.01) {
           audio.volume = agcElementVol;
         }
@@ -5468,6 +5502,7 @@ async function playSingleCloudChunk(
       if (settled || expectedGenId !== cloudGenerationId) return;
       hasPlaybackStarted = true;
       lastProgressTs = Date.now();
+      setLoFiRadioDucking(true);
     };
 
     audio.onloadedmetadata = () => {
@@ -5574,7 +5609,8 @@ async function playCloudFallbackAudio(
   volume: number = 1.0,
   onProgress?: (percent: number, remainSec: number, totalSec: number) => void,
   onBufferingDone?: () => void,
-  bypassCache: boolean = false
+  bypassCache: boolean = false,
+  customPitch?: number
 ): Promise<CloudPlaybackOutcome> {
   if (typeof window === 'undefined') return 'failed';
   stopCloudFallbackAudio();
@@ -5650,7 +5686,8 @@ async function playCloudFallbackAudio(
               volume,
               myGenId,
               stitchedWavBlob,
-              onProgress
+              onProgress,
+              customPitch
             );
             if (myGenId !== cloudGenerationId || stitchedOutcome === 'aborted') return 'aborted';
             if (stitchedOutcome === 'played') return 'played';
@@ -5674,7 +5711,8 @@ async function playCloudFallbackAudio(
               const overall = Math.round(((i + pct / 100) / chunks.length) * 100);
               onProgress(overall, rem, totalSec * chunks.length);
             }
-          : undefined
+          : undefined,
+        customPitch
       );
       if (myGenId !== cloudGenerationId || outcome === 'aborted') return 'aborted';
       if (outcome === 'failed') return 'failed';
@@ -5686,6 +5724,7 @@ async function playCloudFallbackAudio(
   } catch {
     return myGenId === cloudGenerationId ? 'failed' : 'aborted';
   } finally {
+    setLoFiRadioDucking(false);
     if (myGenId === cloudGenerationId) {
       isCloudFallbackActive = false;
     }
@@ -6703,6 +6742,7 @@ export class AudioScheduler {
         }
         this.notifyListeners();
 
+        setLoFiRadioDucking(false);
         stopSpeechKeepAlive();
         clearUtteranceTracking();
         resolve(resolvedOutcome);
@@ -6801,19 +6841,29 @@ export class AudioScheduler {
           } else {
             releaseAllAirflowAgcDucking(0.14);
           }
-          const nativeAgcVolume = Math.max(
-            0.15,
-            Math.min(1.0, targetVolume * (nativeAgcDecision.enabled ? nativeAgcDecision.appliedVoiceGain : 1.0))
-          );
+          const driveModeLocked = isDriveModeAudioActive();
+          // 駕車隨身聽強制無視室內音量設定，鎖定 Web Speech 輸出最大音量 1.0
+          const nativeAgcVolume = driveModeLocked
+            ? 1.0
+            : Math.max(
+                0.15,
+                Math.min(1.0, targetVolume * (nativeAgcDecision.enabled ? nativeAgcDecision.appliedVoiceGain : 1.0))
+              );
           const rawPreferredPitch = task.pitch || getPreferredSpeechPitch() || 1.0;
-          // 本機備援語音微調至溫暖男聲基頻；若偵測警報／故障碼則自然拉緊基頻呈現微焦慮張力（非單純加速）
-          const maleAdjustedPitch = rawPreferredPitch >= 0.98 ? rawPreferredPitch * 0.93 : rawPreferredPitch;
+          const hasExplicitRolePitch =
+            driveModeLocked && typeof task.pitch === 'number' && Math.abs(task.pitch - 1.0) > 0.015;
+          // 若在駕車電台模式指定了雙聲線角色音高（0.95 / 1.06 / 0.88），精準保留該音高；否則套用自然基頻調校
+          const basePitch = hasExplicitRolePitch
+            ? rawPreferredPitch
+            : rawPreferredPitch >= 0.98
+            ? rawPreferredPitch * 0.93
+            : rawPreferredPitch;
           let effectivePitch = Math.max(
-            0.82,
+            0.80,
             Math.min(
-              1.22,
-              maleAdjustedPitch +
-                activeToneProfile.pitchDelta +
+              1.24,
+              basePitch +
+                (hasExplicitRolePitch ? 0 : activeToneProfile.pitchDelta) +
                 nativeEmotion.acousticProfile.webSpeechPitchDelta +
                 ukFallbackPitchDelta
             )
@@ -6901,6 +6951,7 @@ export class AudioScheduler {
               subStarted = true;
               this.lastActivityTimestamp = Date.now();
               this.setPhase('PLAYING_NATIVE');
+              setLoFiRadioDucking(true);
 
               if (earlyStartWatchdog) {
                 clearTimeout(earlyStartWatchdog);
@@ -7056,7 +7107,8 @@ export class AudioScheduler {
               );
             }
           },
-          Boolean(attemptConfig?.bypassCache)
+          Boolean(attemptConfig?.bypassCache),
+          task.pitch
         );
 
         // 若因使用者連續點擊或切換而被主動中斷 ('aborted')，直接結束，絕不觸發本地 Web Speech 備援以免發生重疊衝突

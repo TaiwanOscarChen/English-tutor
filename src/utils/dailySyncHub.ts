@@ -41,11 +41,13 @@ export interface DailyPack {
   source: 'ai+seeded' | 'seeded';
   weekdayTheme: WeekdayThemeConfig;
   aiCoachTheme: DailyAiCoachTheme;
-  newLessonIds: string[]; // 3 new sentences for today
-  reviewLessonIds: string[]; // 2 due/high-priority review sentences for today
-  driveLessonIds: string[]; // 5 ordered sentences (3 new + 2 review) for 「📅 今日隨車精選」
+  newLessonIds: string[]; // 5 new sentences for today
+  reviewLessonIds: string[]; // 5 due/high-priority review sentences for today
+  driveLessonIds: string[]; // 10 ordered sentences (5 new + 5 review) for 「📅 今日隨車精選」
+  longDriveLessonIds?: string[]; // 30 ordered sentences for 「🛣️ 深度長程連播（30 句不間斷）」
   firstNewLessonId: string | null; // Jump target for Daily Drill on new day / manual refresh
   todayAiLessonId: string | null;
+  todayAiStoryId?: string | null;
   shadowingTopLessonIds: string[]; // Top 3 pinned sentences for Oral Shadowing
   minimalPairFocusIds: string[]; // 5 daily focus minimal pair IDs
   coreVocabWords: string[]; // Lowercase core vocab words extracted from today's DailyPack + mistake priority
@@ -212,7 +214,18 @@ export function loadStoredDailyPack(): DailyPack | null {
     if (!parsed || typeof parsed !== 'object' || typeof parsed.dateStr !== 'string') {
       return null;
     }
-    if (!Array.isArray(parsed.driveLessonIds) || !Array.isArray(parsed.minimalPairFocusIds)) {
+    if (
+      !Array.isArray(parsed.newLessonIds) ||
+      !Array.isArray(parsed.reviewLessonIds) ||
+      !Array.isArray(parsed.driveLessonIds) ||
+      !Array.isArray(parsed.shadowingTopLessonIds) ||
+      !Array.isArray(parsed.minimalPairFocusIds) ||
+      !Array.isArray(parsed.coreVocabWords) ||
+      !parsed.weekdayTheme ||
+      typeof parsed.weekdayTheme.themeTitle !== 'string' ||
+      !parsed.aiCoachTheme ||
+      typeof parsed.aiCoachTheme.scenarioTitle !== 'string'
+    ) {
       return null;
     }
     return parsed as DailyPack;
@@ -410,31 +423,80 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     lastSavedDate === todayDate &&
     existing.driveLessonIds.some((id) => validLessonMap.has(id));
 
+  const buildLongDriveIds = (seedIds: string[], seedVal: number): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const id of seedIds) {
+      if (id && !seen.has(id) && validLessonMap.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    const extraPool = seededShuffle(allLessons, seedVal, 'long-drive-30');
+    for (const l of extraPool) {
+      if (out.length >= 30) break;
+      if (!seen.has(l.id)) {
+        seen.add(l.id);
+        out.push(l.id);
+      }
+    }
+    return out.slice(0, 30);
+  };
+
   if (isSameDayStable && existing) {
-    // Keep same-day pack stable on reload; only sanitize invalid IDs or inject newly arrived AI unit
+    // Keep same-day pack stable on reload; upgrade legacy 5-item packs to 10-item (5 new + 5 review) & inject newly arrived AI unit
     let newIds = existing.newLessonIds.filter((id) => validLessonMap.has(id));
     let reviewIds = existing.reviewLessonIds.filter((id) => validLessonMap.has(id));
     let driveIds = existing.driveLessonIds.filter((id) => validLessonMap.has(id));
     let changed = false;
 
     if (latestTodayAiId && !newIds.includes(latestTodayAiId)) {
-      newIds = [latestTodayAiId, ...newIds].slice(0, 3);
-      driveIds = Array.from(new Set([latestTodayAiId, ...driveIds])).slice(0, 5);
+      newIds = [latestTodayAiId, ...newIds].slice(0, 5);
+      driveIds = Array.from(new Set([latestTodayAiId, ...driveIds])).slice(0, 10);
       changed = true;
     }
 
-    if (driveIds.length < 5) {
-      const used = new Set(driveIds);
-      const fallbackPool = seededShuffle(allLessons, existing.seed, 'repair-fill');
-      for (const l of fallbackPool) {
+    if (newIds.length < 5 || reviewIds.length < 5 || driveIds.length < 10) {
+      const used = new Set([...newIds, ...reviewIds, ...driveIds]);
+      const dueRepair = seededShuffle(
+        allLessons.filter((l) => Boolean(srsMap[l.id]) && isLessonDueForReview(l.id, srsMap)),
+        existing.seed,
+        'repair-due'
+      );
+      for (const l of dueRepair) {
+        if (reviewIds.length >= 5) break;
         if (!used.has(l.id)) {
-          driveIds.push(l.id);
+          reviewIds.push(l.id);
           used.add(l.id);
-          if (newIds.length < 3) newIds.push(l.id);
           changed = true;
-          if (driveIds.length >= 5) break;
         }
       }
+      const fallbackPool = seededShuffle(allLessons, existing.seed, 'repair-fill-10');
+      for (const l of fallbackPool) {
+        if (newIds.length < 5 && !used.has(l.id)) {
+          newIds.push(l.id);
+          used.add(l.id);
+          changed = true;
+        } else if (reviewIds.length < 5 && !used.has(l.id)) {
+          reviewIds.push(l.id);
+          used.add(l.id);
+          changed = true;
+        }
+        if (newIds.length >= 5 && reviewIds.length >= 5) break;
+      }
+      driveIds = Array.from(new Set([...newIds, ...reviewIds, ...driveIds])).slice(0, 10);
+      changed = true;
+    }
+
+    const existingLong = Array.isArray(existing.longDriveLessonIds)
+      ? existing.longDriveLessonIds.filter((id) => validLessonMap.has(id))
+      : [];
+    const longDriveIds =
+      existingLong.length >= Math.min(30, allLessons.length)
+        ? existingLong.slice(0, 30)
+        : buildLongDriveIds(driveIds, existing.seed);
+    if (longDriveIds.length !== existingLong.length) {
+      changed = true;
     }
 
     const packLessons = driveIds
@@ -446,9 +508,10 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
       mmdd,
       weekdayTheme: getTodayWeekdayTheme(),
       aiCoachTheme: getDailyAiCoachTheme(),
-      newLessonIds: newIds,
-      reviewLessonIds: reviewIds,
-      driveLessonIds: driveIds,
+      newLessonIds: newIds.slice(0, 5),
+      reviewLessonIds: reviewIds.slice(0, 5),
+      driveLessonIds: driveIds.slice(0, 10),
+      longDriveLessonIds: longDriveIds,
       firstNewLessonId: newIds[0] || driveIds[0] || null,
       todayAiLessonId: latestTodayAiId || existing.todayAiLessonId,
       shadowingTopLessonIds: newIds.slice(0, 3),
@@ -487,7 +550,7 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     return true;
   };
 
-  // --- Pick 3 NEW sentences (AI today unit first, then unseen not in previous batch, then seeded rotation) ---
+  // --- Pick 5 NEW sentences (AI today unit first, then unseen not in previous batch, then seeded rotation) ---
   if (latestTodayAiId && (!forceRefresh || !prevIds.has(latestTodayAiId))) {
     pushUnique(newIds, latestTodayAiId);
   }
@@ -498,7 +561,7 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     'unseen-fresh'
   );
   for (const l of unseenFresh) {
-    if (newIds.length >= 3) break;
+    if (newIds.length >= 5) break;
     pushUnique(newIds, l.id);
   }
 
@@ -508,7 +571,7 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     'unseen-all'
   );
   for (const l of unseenAll) {
-    if (newIds.length >= 3) break;
+    if (newIds.length >= 5) break;
     pushUnique(newIds, l.id);
   }
 
@@ -518,20 +581,20 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     'all-fresh'
   );
   for (const l of allRotatedFresh) {
-    if (newIds.length >= 3) break;
+    if (newIds.length >= 5) break;
     pushUnique(newIds, l.id);
   }
 
   const allRotated = seededShuffle(allLessons, seed, 'all-fallback');
   for (const l of allRotated) {
-    if (newIds.length >= 3) break;
+    if (newIds.length >= 5) break;
     pushUnique(newIds, l.id);
   }
 
-  // --- Pick 2 DUE / HIGH-PRIORITY REVIEW sentences ---
+  // --- Pick 5 DUE / HIGH-PRIORITY REVIEW sentences ---
   const highPriority = getHighPriorityLessonIds(srsMap);
   for (const hpId of highPriority) {
-    if (reviewIds.length >= 2) break;
+    if (reviewIds.length >= 5) break;
     pushUnique(reviewIds, hpId);
   }
 
@@ -541,21 +604,22 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     'due-review'
   );
   for (const l of duePool) {
-    if (reviewIds.length >= 2) break;
+    if (reviewIds.length >= 5) break;
     pushUnique(reviewIds, l.id);
   }
 
   // Fallback for review slots when user is brand new (zero due SRS cards yet)
   for (const l of allRotatedFresh) {
-    if (reviewIds.length >= 2) break;
+    if (reviewIds.length >= 5) break;
     pushUnique(reviewIds, l.id);
   }
   for (const l of allRotated) {
-    if (reviewIds.length >= 2) break;
+    if (reviewIds.length >= 5) break;
     pushUnique(reviewIds, l.id);
   }
 
-  const driveLessonIds = [...newIds, ...reviewIds].slice(0, 5);
+  const driveLessonIds = [...newIds, ...reviewIds].slice(0, 10);
+  const longDriveLessonIds = buildLongDriveIds(driveLessonIds, seed);
   const packLessons = driveLessonIds
     .map((id) => validLessonMap.get(id))
     .filter((l): l is Lesson => Boolean(l));
@@ -579,8 +643,10 @@ export function buildOrLoadDailyPack(params: BuildDailyPackParams): {
     newLessonIds: newIds,
     reviewLessonIds: reviewIds,
     driveLessonIds,
+    longDriveLessonIds,
     firstNewLessonId: newIds[0] || driveLessonIds[0] || null,
     todayAiLessonId: latestTodayAiId,
+    todayAiStoryId: existing?.dateStr === todayDate ? existing.todayAiStoryId || null : null,
     shadowingTopLessonIds: newIds.slice(0, 3),
     minimalPairFocusIds,
     coreVocabWords,
@@ -603,11 +669,14 @@ export function injectAiLessonIntoDailyPack(
   allVocab: VocabItem[],
   srsMap: Record<string, SrsCardState>
 ): DailyPack {
-  const nextNewIds = Array.from(new Set([aiLesson.id, ...currentPack.newLessonIds])).slice(0, 3);
-  const nextReviewIds = currentPack.reviewLessonIds.filter((id) => id !== aiLesson.id).slice(0, 2);
+  const nextNewIds = Array.from(new Set([aiLesson.id, ...currentPack.newLessonIds])).slice(0, 5);
+  const nextReviewIds = currentPack.reviewLessonIds.filter((id) => id !== aiLesson.id).slice(0, 5);
   const nextDriveIds = Array.from(
     new Set([aiLesson.id, ...nextNewIds, ...nextReviewIds, ...currentPack.driveLessonIds])
-  ).slice(0, 5);
+  ).slice(0, 10);
+  const nextLongDriveIds = Array.from(
+    new Set([aiLesson.id, ...nextDriveIds, ...(currentPack.longDriveLessonIds || [])])
+  ).slice(0, 30);
 
   const lessonMap = new Map(allLessons.map((l) => [l.id, l]));
   lessonMap.set(aiLesson.id, aiLesson);
@@ -622,6 +691,7 @@ export function injectAiLessonIntoDailyPack(
     newLessonIds: nextNewIds,
     reviewLessonIds: nextReviewIds,
     driveLessonIds: nextDriveIds,
+    longDriveLessonIds: nextLongDriveIds,
     firstNewLessonId: aiLesson.id,
     todayAiLessonId: aiLesson.id,
     shadowingTopLessonIds: nextNewIds.slice(0, 3),

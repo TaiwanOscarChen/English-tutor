@@ -232,19 +232,24 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
   const isMountedRef = useRef<boolean>(true);
 
   useEffect(() => {
-    const onOffline = () => setBrowserOffline(true);
-    const onOnline = () => setBrowserOffline(false);
-    setBrowserOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
-    window.addEventListener('offline', onOffline);
-    window.addEventListener('online', onOnline);
+    const syncNetwork = () => {
+      setBrowserOffline(typeof navigator !== 'undefined' && navigator.onLine === false);
+    };
+    syncNetwork();
+    window.addEventListener('offline', syncNetwork);
+    window.addEventListener('online', syncNetwork);
     return () => {
-      window.removeEventListener('offline', onOffline);
-      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', syncNetwork);
+      window.removeEventListener('online', syncNetwork);
     };
   }, []);
 
-  // 只要 navigator.onLine !== false，絕不鎖死或誤判為離線
-  const effectiveOffline = browserOffline && (typeof navigator !== 'undefined' && navigator.onLine === false);
+  // 嚴格比照每日更新中樞：只要 navigator.onLine !== false，絕不鎖死或誤判為離線
+  const effectiveOffline =
+    Boolean(isOffline) &&
+    browserOffline &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false;
 
   useEffect(() => {
     isMountedRef.current = true;

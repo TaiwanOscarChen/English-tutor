@@ -144,6 +144,15 @@ import {
   DAILY_MICRO_GOAL_COUNT,
 } from './utils/dailyEngine';
 import {
+  BUILTIN_MINI_STORIES,
+  loadStoredAiMiniStories,
+  saveStoredAiMiniStories,
+  hasAutoStoryRunToday,
+  markAutoStoryRunToday,
+  requestDailyAiMiniStory,
+} from './data/driveMiniStories';
+import { DriveMiniStoryTheme } from './types';
+import {
   DailyPack,
   FSE_DAILY_DRILL_SYNCED_KEY,
   buildOrLoadDailyPack,
@@ -774,23 +783,27 @@ export default function App() {
   const goPrevUnit = useCallback(() => {
     const activeList = displayedLessonsRef.current;
     if (!activeList.length) return;
-    stopAllSpeech();
-    playSnap();
     setCurrentDailyIndex((prev) => {
       const cur = ((prev % activeList.length) + activeList.length) % activeList.length;
       return (cur - 1 + activeList.length) % activeList.length;
     });
+    try {
+      stopAllSpeech();
+      playSnap();
+    } catch {}
   }, [setCurrentDailyIndex]);
 
   const goNextUnit = useCallback(() => {
     const activeList = displayedLessonsRef.current;
     if (!activeList.length) return;
-    stopAllSpeech();
-    playSnap();
     setCurrentDailyIndex((prev) => {
       const cur = ((prev % activeList.length) + activeList.length) % activeList.length;
       return (cur + 1) % activeList.length;
     });
+    try {
+      stopAllSpeech();
+      playSnap();
+    } catch {}
   }, [setCurrentDailyIndex]);
 
   const goPrevUnitRef = useRef(goPrevUnit);
@@ -799,16 +812,20 @@ export default function App() {
   goNextUnitRef.current = goNextUnit;
 
   useEffect(() => {
+    const isElementVisibleDialog = (el: Element): boolean => {
+      const htmlEl = el as HTMLElement;
+      const rect = htmlEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const style = window.getComputedStyle(htmlEl);
+      return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+    };
+
     const onArrowKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (
-        e.key !== 'ArrowLeft' &&
-        e.key !== 'ArrowRight' &&
-        e.code !== 'ArrowLeft' &&
-        e.code !== 'ArrowRight'
-      ) {
-        return;
-      }
+      const isLeft = e.key === 'ArrowLeft' || e.code === 'ArrowLeft' || e.keyCode === 37;
+      const isRight = e.key === 'ArrowRight' || e.code === 'ArrowRight' || e.keyCode === 39;
+      if (!isLeft && !isRight) return;
+
       if (activeTabRef.current !== 'daily') return;
       if (anyModalOpenRef.current) return;
 
@@ -826,11 +843,13 @@ export default function App() {
         return;
       }
 
-      const hasOpenInlineDialog = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+      const inlineDialogs = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'));
+      const hasOpenInlineDialog = inlineDialogs.some(isElementVisibleDialog);
       if (hasOpenInlineDialog) return;
 
       e.preventDefault();
-      if (e.key === 'ArrowLeft' || e.code === 'ArrowLeft') {
+      e.stopPropagation();
+      if (isLeft) {
         goPrevUnitRef.current();
       } else {
         goNextUnitRef.current();
@@ -1301,6 +1320,51 @@ export default function App() {
         .catch(() => {
           // Silent degradation on network/API failure
         });
+
+      // Also auto-generate 1 today-only 4-scene bilingual Mini Story for Drive Mode once per Taiwan day
+      if (!hasAutoStoryRunToday(today)) {
+        markAutoStoryRunToday(today);
+        const existingStories = [...loadStoredAiMiniStories(), ...BUILTIN_MINI_STORIES];
+        const seedIds = dailyPackRef.current.newLessonIds || [];
+        const byId = new Map(baseLessonsRef.current.map((l) => [l.id, l]));
+        const seedSentences = seedIds
+          .map((id) => byId.get(id)?.english_sentence)
+          .filter((s): s is string => Boolean(s));
+        const weekday = dailyPackRef.current.weekdayTheme?.weekday ?? new Date().getDay();
+        const themeForDay: DriveMiniStoryTheme =
+          weekday === 0
+            ? 'moto'
+            : weekday === 6
+            ? 'daily'
+            : weekday === 4 || weekday === 5
+            ? 'workplace'
+            : 'cleanroom';
+
+        requestDailyAiMiniStory({
+          theme: themeForDay,
+          seedSentences,
+          existingTitles: existingStories.map((s) => s.title),
+          dateStr: today,
+        })
+          .then((storyRes) => {
+            if (cancelled || !storyRes.ok) return;
+            const prevStories = loadStoredAiMiniStories();
+            const merged = [
+              storyRes.story,
+              ...prevStories.filter((s) => s.id !== storyRes.story.id && s.title !== storyRes.story.title),
+            ];
+            saveStoredAiMiniStories(merged);
+            const nextPackWithStory = {
+              ...dailyPackRef.current,
+              todayAiStoryId: storyRes.story.id,
+            };
+            dailyPackRef.current = nextPackWithStory;
+            setDailyPack(nextPackWithStory);
+          })
+          .catch(() => {
+            // Silent degradation; 12 built-in mini stories remain ready offline
+          });
+      }
     };
 
     checkRolloverAndRunEngineA();

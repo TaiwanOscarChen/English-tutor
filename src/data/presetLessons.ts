@@ -1,5 +1,6 @@
 import { Lesson, ScenarioTopic } from "../types";
 import { sanitizeLessonToPublicSafe } from "../utils/pipSanitizer";
+import { DRIVE_EXPANDED_LESSONS } from "./driveExpandedLessons";
 
 export const SCENARIO_TOPICS: ScenarioTopic[] = [
   {
@@ -369,7 +370,10 @@ const RAW_PRESET_LESSONS: Lesson[] = [
   }
 ];
 
-export const PRESET_LESSONS: Lesson[] = RAW_PRESET_LESSONS.map((l) => sanitizeLessonToPublicSafe(l).lesson);
+export const PRESET_LESSONS: Lesson[] = [
+  ...RAW_PRESET_LESSONS.map((l) => sanitizeLessonToPublicSafe(l).lesson),
+  ...DRIVE_EXPANDED_LESSONS,
+];
 
 export const PRESET_LESSONS_OVERRIDES_KEY = "fse_preset_lessons_overrides_v1";
 export const PRESET_LESSONS_UPDATED_EVENT = "fse-preset-lessons-updated";

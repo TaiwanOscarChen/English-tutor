@@ -10,6 +10,7 @@ import { getSentenceKKPhonetic, getWordKKPhonetic, lookupWordDefinition } from '
 import { getMandarinPhoneticFromSentence } from './lessonSentenceHelper';
 
 export type AudioPlaybackMode =
+  | 'radio_mix'       // 📻 電台綜合模式：迷你故事 ➔ 2 句快問快答抽考 ➔ 雙速衝擊 ➔ 下一篇故事（打破單調）
   | 'story_mode'      // 情境拆解故事聽（預設）：自然情境導入 ➔ 慢速完整句 ➔ 逐塊字義與發音拆解 ➔ 禮貌實用句延伸 ➔ 開口跟讀 + 原速定型
   | 'pimsleur_recall' // Pimsleur 車用主動回想：中文情境提示 ➔ 「叮」停頓自主回想 ➔ 標準英文正解 ➔ 「叮」停頓跟唸定型
   | 'backchain_drive' // 隨車倒推連讀：從句尾一步步往前疊加帶讀（例：chamber ➔ the chamber ➔ Purge the chamber）➔ 原速整句
@@ -29,6 +30,13 @@ export interface PlaybackModeMeta {
 }
 
 export const DRIVE_PLAYBACK_MODES: PlaybackModeMeta[] = [
+  {
+    id: 'radio_mix',
+    label: '📻 電台綜合模式',
+    shortLabel: '📻 電台綜合',
+    desc: '打破單調！迷你故事（雙聲線＋Lo-Fi 底音）→ 2 句快問快答抽考 → 雙速衝擊 → 下一篇全新故事自動串播',
+    steps: ['迷你故事', '快問快答', '雙速衝擊', '下篇故事'],
+  },
   {
     id: 'story_mode',
     label: '情境故事聽',
@@ -1349,9 +1357,10 @@ export function speakAsync(
   lang: 'en-US' | 'en-GB' | 'zh-TW',
   speed: number = 0.85,
   isCancelled?: () => boolean,
-  bufferAfterMs: number = 400
+  bufferAfterMs: number = 400,
+  pitch?: number
 ): Promise<void> {
-  return globalAudioScheduler.enqueue(text, lang, speed, bufferAfterMs, isCancelled);
+  return globalAudioScheduler.enqueue(text, lang, speed, bufferAfterMs, isCancelled, pitch);
 }
 
 /**

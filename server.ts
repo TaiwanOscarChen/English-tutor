@@ -114,6 +114,8 @@ app.use(
     "/api/stress-test",
     "/api/optimize-lessons-elementary",
     "/api/daily-generate-unit",
+    "/api/daily-generate-story",
+    "/api/daily-generate-story-batch",
   ],
   aiRateLimiter
 );
@@ -4370,7 +4372,7 @@ app.post("/api/chat", async (req, res) => {
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 12000, fallbackTimeoutMs: 12000 }
+      { primaryTimeoutMs: 8500, fallbackTimeoutMs: 6500 }
     );
 
     const safeReply = sanitizeTextToPublicSafe(response.text || defaultReply).text;
@@ -4566,7 +4568,8 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
 5. 每個句型皆需附上：chinese（自然繁體中文）、phonetic（用【】與｜分隔的台灣口語諧音）、components（subject, action, bridge, object）、memoryTrick（簡短記憶法）。
 6. wordDetails：針對句型 1 的每一個英文單字，提供 word, meaningZh（簡明中文）, kk（標準 KK 音標 /.../）, stressSyllable（重音節標記如 in-SPECT）, zhuyin（標準台灣注音）, homophone（台味諧音）。
 7. memory_trick：一句生動台味諧音＋無塵室畫面記憶口訣。
-8. practiceQuestions：2 題無塵室現場情境反射 4 選 1 測驗題（繁體中文題幹＋4 個選項＋correctIndex 0~3＋簡明解析）。`;
+8. micro_story：2 句生動白話的「現場小故事」（約 45–75 字，必須自然嵌入句型 1 的英文原句，營造強烈畫面感幫助零基礎一次記牢）。
+9. practiceQuestions：2 題無塵室現場情境反射 4 選 1 測驗題（繁體中文題幹＋4 個選項＋correctIndex 0~3＋簡明解析）。`;
 
     const response = await generateContentWithRetry(
       ai,
@@ -4593,6 +4596,7 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
               },
               phonetic_taiwan: { type: Type.STRING },
               memory_trick: { type: Type.STRING },
+              micro_story: { type: Type.STRING },
               additional_context: { type: Type.STRING },
               sentencePatterns: {
                 type: Type.ARRAY,
@@ -4656,6 +4660,7 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
               "components",
               "phonetic_taiwan",
               "memory_trick",
+              "micro_story",
               "sentencePatterns",
               "wordDetails",
               "practiceQuestions",
@@ -4665,15 +4670,12 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 7500, fallbackTimeoutMs: 3800 }
+      { primaryTimeoutMs: 11000, fallbackTimeoutMs: 7500 }
     );
 
     const parsed = safeParseJson<any>(response.text, null);
     if (!parsed || typeof parsed !== "object" || !parsed.english_sentence) {
-      return res.status(502).json({
-        success: false,
-        error: "AI 回傳資料不完整，請稍後再試。",
-      });
+      throw new Error("Incomplete AI unit payload");
     }
 
     const { lesson: safeLesson } = sanitizeLessonToPublicSafe({
@@ -4684,6 +4686,7 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
       components: parsed.components || { subject: "", action: "", bridge: "", object: "" },
       phonetic_taiwan: String(parsed.phonetic_taiwan || ""),
       memory_trick: String(parsed.memory_trick || ""),
+      micro_story: String(parsed.micro_story || ""),
       additional_context: String(parsed.additional_context || themeTitle),
     });
 
@@ -4721,10 +4724,825 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
     });
   } catch (err: any) {
     const summary = sanitizeErrorSummary(err);
-    console.info("[Daily-Generate-Unit] Deferred due to upstream error:", summary);
-    return res.status(503).json({
-      success: false,
-      error: "AI 每日新單元暫時忙碌，已保留既有題庫。",
+    console.info("[Daily-Generate-Unit] Upstream busy, serving curated unique SSOT unit:", summary);
+
+    const existingLowerSet = new Set(
+      existingSummary.map((s) => String(s ?? "").toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim())
+    );
+    const curatedPool = [
+      {
+        scenario: "檢查光學鏡頭潔淨度",
+        english_sentence: "Inspect the optical lens.",
+        chinese_translation: "檢查光學鏡頭。",
+        components: { subject: "", action: "Inspect", bridge: "the", object: "optical lens" },
+        phonetic_taiwan: "【 印-斯-貝克特 ｜ 勒 ｜ 阿普-提-口 ｜ 蘭-斯 】",
+        memory_trick: "Inspect（音近「印斯貝克」）想像拿放大鏡細看光學鏡頭 lens 有無微粒。",
+        micro_story: "光學檢測影像突然有點霧霧的，你馬上拿手電筒湊近鏡頭。你對身旁夥伴說 Inspect the optical lens.，清完一顆微塵畫面立刻變銳利！",
+        sentencePatterns: [
+          {
+            english: "Inspect the optical lens.",
+            chinese: "檢查光學鏡頭。",
+            phonetic: "【 印-斯-貝克特 ｜ 勒 ｜ 阿普-提-口 ｜ 蘭-斯 】",
+            memoryTrick: "動詞 Inspect 開頭直接下達現場點檢指令。",
+            components: { subject: "", action: "Inspect", bridge: "the", object: "optical lens" },
+          },
+          {
+            english: "We inspect the optical lens.",
+            chinese: "我們檢查光學鏡頭。",
+            phonetic: "【 威 ｜ 印-斯-貝克特 ｜ 勒 ｜ 阿普-提-口 ｜ 蘭-斯 】",
+            memoryTrick: "加上主角 We，變成向領班回報目前正在執行的動作。",
+            components: { subject: "We", action: "inspect", bridge: "the", object: "optical lens" },
+          },
+          {
+            english: "The optical lens is clean.",
+            chinese: "光學鏡頭是乾淨的。",
+            phonetic: "【 勒 ｜ 阿普-提-口 ｜ 蘭-斯 ｜ 易-斯 ｜ 克-林 】",
+            memoryTrick: "檢查完畢用 is clean 收尾回報狀態正常。",
+            components: { subject: "The optical lens", action: "is", bridge: "", object: "clean" },
+          },
+        ],
+        wordDetails: [
+          { word: "Inspect", meaningZh: "檢查／點檢", kk: "/ɪnˈspɛkt/", stressSyllable: "in-SPECT", zhuyin: "ㄧㄣ-ㄙ-ㄅㄟˋ-ㄎㄜ-ㄊㄜ", homophone: "印斯貝克特" },
+          { word: "optical", meaningZh: "光學的", kk: "/ˈɑptɪkəl/", stressSyllable: "OP-ti-cal", zhuyin: "ㄚ-ㄆㄨ-ㄊㄧ-ㄎㄡ", homophone: "阿普提口" },
+          { word: "lens", meaningZh: "鏡頭", kk: "/lɛnz/", stressSyllable: "LENS", zhuyin: "ㄌㄢˋ-ㄙ", homophone: "蘭斯" },
+        ],
+        practiceQuestions: [
+          {
+            question: "無塵室巡檢時，領班請你先確認 AOI 光學鏡頭有無落塵，最適合用哪句英文？",
+            options: ["Inspect the optical lens.", "Close the safety door.", "Drain the cooling tank.", "Reset the power supply."],
+            correctIndex: 0,
+            explanation: "Inspect 代表仔細檢查，optical lens 即光學鏡頭。",
+          },
+          {
+            question: "確認鏡頭潔淨無微粒後，要簡短回報「光學鏡頭很乾淨」，該怎麼說？",
+            options: ["The optical lens is clean.", "The vacuum pump is off.", "The gas line is full.", "The wafer stage is hot."],
+            correctIndex: 0,
+            explanation: "The optical lens is clean. 是最標準的狀態回報短句。",
+          },
+        ],
+      },
+      {
+        scenario: "吹掃腔體氮氣管路",
+        english_sentence: "Purge the gas line.",
+        chinese_translation: "吹掃氣體管路。",
+        components: { subject: "", action: "Purge", bridge: "the", object: "gas line" },
+        phonetic_taiwan: "【 珀-居 ｜ 勒 ｜ 蓋-斯 ｜ 賴-恩 】",
+        memory_trick: "Purge（珀居）想像高壓氮氣「噗」一聲把氣體管路 gas line 殘氣吹乾淨。",
+        sentencePatterns: [
+          {
+            english: "Purge the gas line.",
+            chinese: "吹掃氣體管路。",
+            phonetic: "【 珀-居 ｜ 勒 ｜ 蓋-斯 ｜ 賴-恩 】",
+            memoryTrick: "無塵室換氣或維修前最常用的 4 字安全指令。",
+            components: { subject: "", action: "Purge", bridge: "the", object: "gas line" },
+          },
+          {
+            english: "We purge the gas line.",
+            chinese: "我們吹掃氣體管路。",
+            phonetic: "【 威 ｜ 珀-居 ｜ 勒 ｜ 蓋-斯 ｜ 賴-恩 】",
+            memoryTrick: "加上 We 說明團隊正在執行管路吹掃。",
+            components: { subject: "We", action: "purge", bridge: "the", object: "gas line" },
+          },
+          {
+            english: "The gas line is clear.",
+            chinese: "氣體管路已清空。",
+            phonetic: "【 勒 ｜ 蓋-斯 ｜ 賴-恩 ｜ 易-斯 ｜ 克-利-爾 】",
+            memoryTrick: "吹掃完成後用 is clear 回報管路安全清空。",
+            components: { subject: "The gas line", action: "is", bridge: "", object: "clear" },
+          },
+        ],
+        wordDetails: [
+          { word: "Purge", meaningZh: "吹掃／清氣", kk: "/pɝdʒ/", stressSyllable: "PURGE", zhuyin: "ㄆㄜˋ-ㄐㄩ", homophone: "珀居" },
+          { word: "gas", meaningZh: "氣體", kk: "/gæs/", stressSyllable: "GAS", zhuyin: "ㄍㄞˋ-ㄙ", homophone: "蓋斯" },
+          { word: "line", meaningZh: "管路／管線", kk: "/laɪn/", stressSyllable: "LINE", zhuyin: "ㄌㄞˋ-ㄣ", homophone: "賴恩" },
+        ],
+        practiceQuestions: [
+          {
+            question: "拆管維修前要先通入氮氣清空殘氣，現場最常說哪一句？",
+            options: ["Purge the gas line.", "Align the laser beam.", "Verify the barcode.", "Adjust the robot speed."],
+            correctIndex: 0,
+            explanation: "Purge the gas line. 就是標準的「吹掃氣體管路」。",
+          },
+          {
+            question: "吹掃完畢確認無殘氣，向交接同事回報「管路已清空」應選哪句？",
+            options: ["The gas line is clear.", "The focus offset is high.", "The filter is missing.", "The alarm is active."],
+            correctIndex: 0,
+            explanation: "is clear 表示管路已清空無阻礙或殘留。",
+          },
+        ],
+      },
+      {
+        scenario: "確認真空壓力數值",
+        english_sentence: "Verify the vacuum gauge.",
+        chinese_translation: "確認真空壓力錶。",
+        components: { subject: "", action: "Verify", bridge: "the", object: "vacuum gauge" },
+        phonetic_taiwan: "【 維-瑞-發-愛 ｜ 勒 ｜ 威-扣-姆 ｜ 給-居 】",
+        memory_trick: "Verify（維瑞發愛）＝再三確認，gauge（給居）記成「給你看數值的錶」。",
+        sentencePatterns: [
+          {
+            english: "Verify the vacuum gauge.",
+            chinese: "確認真空壓力錶。",
+            phonetic: "【 維-瑞-發-愛 ｜ 勒 ｜ 威-扣-姆 ｜ 給-居 】",
+            memoryTrick: "開腔前必做確認動作，3 格結構一眼記住。",
+            components: { subject: "", action: "Verify", bridge: "the", object: "vacuum gauge" },
+          },
+          {
+            english: "We verify the vacuum gauge.",
+            chinese: "我們確認真空壓力錶。",
+            phonetic: "【 威 ｜ 維-瑞-發-愛 ｜ 勒 ｜ 威-扣-姆 ｜ 給-居 】",
+            memoryTrick: "加上 We 即成為標準交接作業回報。",
+            components: { subject: "We", action: "verify", bridge: "the", object: "vacuum gauge" },
+          },
+          {
+            english: "The vacuum gauge is stable.",
+            chinese: "真空壓力錶數值穩定。",
+            phonetic: "【 勒 ｜ 威-扣-姆 ｜ 給-居 ｜ 易-斯 ｜ 斯-泰-波 】",
+            memoryTrick: "stable（斯泰波）代表數值穩穩不飄移。",
+            components: { subject: "The vacuum gauge", action: "is", bridge: "", object: "stable" },
+          },
+        ],
+        wordDetails: [
+          { word: "Verify", meaningZh: "確認／驗證", kk: "/ˈvɛrəfaɪ/", stressSyllable: "VER-i-fy", zhuyin: "ㄨㄟˊ-ㄖㄨㄟˋ-ㄈㄚ-ㄞ", homophone: "維瑞發愛" },
+          { word: "vacuum", meaningZh: "真空", kk: "/ˈvækjuəm/", stressSyllable: "VAC-u-um", zhuyin: "ㄨㄟ-ㄎㄡ-ㄇㄨ", homophone: "威扣姆" },
+          { word: "gauge", meaningZh: "壓力錶／計量錶", kk: "/gedʒ/", stressSyllable: "GAUGE", zhuyin: "ㄍㄟˋ-ㄐㄩ", homophone: "給居" },
+        ],
+        practiceQuestions: [
+          {
+            question: "抽真空完成後，要提醒搭檔「確認真空壓力錶」，應選哪一句？",
+            options: ["Verify the vacuum gauge.", "Clean the wafer stage.", "Replace the cooling fan.", "Check the power cable."],
+            correctIndex: 0,
+            explanation: "Verify the vacuum gauge. 對應「確認真空壓力錶」。",
+          },
+          {
+            question: "若真空壓力錶數值穩定無外洩，回報「數值穩定」要用哪個形容詞？",
+            options: ["stable", "loose", "noisy", "broken"],
+            correctIndex: 0,
+            explanation: "stable 意為「穩定的」，最常用於壓力與溫度回報。",
+          },
+        ],
+      },
+      {
+        scenario: "更換濾芯並更新日誌",
+        english_sentence: "Replace the air filter.",
+        chinese_translation: "更換空氣濾芯。",
+        components: { subject: "", action: "Replace", bridge: "the", object: "air filter" },
+        phonetic_taiwan: "【 瑞-普-雷-斯 ｜ 勒 ｜ 艾-爾 ｜ 菲-爾-特 】",
+        memory_trick: "Replace（瑞普雷斯）＝再放一個新的上去，air filter 就是無塵室常見濾網濾芯。",
+        sentencePatterns: [
+          {
+            english: "Replace the air filter.",
+            chinese: "更換空氣濾芯。",
+            phonetic: "【 瑞-普-雷-斯 ｜ 勒 ｜ 艾-爾 ｜ 菲-爾-特 】",
+            memoryTrick: "PM 保養最經典 4 字祈使句，直接動詞開頭。",
+            components: { subject: "", action: "Replace", bridge: "the", object: "air filter" },
+          },
+          {
+            english: "We replace the air filter.",
+            chinese: "我們更換空氣濾芯。",
+            phonetic: "【 威 ｜ 瑞-普-雷-斯 ｜ 勒 ｜ 艾-爾 ｜ 菲-爾-特 】",
+            memoryTrick: "加上 We 說明正在進行 PM 保養項目。",
+            components: { subject: "We", action: "replace", bridge: "the", object: "air filter" },
+          },
+          {
+            english: "The air filter is ready.",
+            chinese: "空氣濾芯已就緒。",
+            phonetic: "【 勒 ｜ 艾-爾 ｜ 菲-爾-特 ｜ 易-斯 ｜ 瑞-迪 】",
+            memoryTrick: "裝完新濾芯後用 is ready 回報完工。",
+            components: { subject: "The air filter", action: "is", bridge: "", object: "ready" },
+          },
+        ],
+        wordDetails: [
+          { word: "Replace", meaningZh: "更換／替換", kk: "/rɪˈples/", stressSyllable: "re-PLACE", zhuyin: "ㄖㄨㄟˋ-ㄆㄨ-ㄌㄟ-ㄙ", homophone: "瑞普雷斯" },
+          { word: "air", meaningZh: "空氣", kk: "/ɛr/", stressSyllable: "AIR", zhuyin: "ㄞˋ-ㄦ", homophone: "艾爾" },
+          { word: "filter", meaningZh: "濾芯／濾網", kk: "/ˈfɪltɚ/", stressSyllable: "FIL-ter", zhuyin: "ㄈㄟ-ㄦ-ㄊㄜ", homophone: "菲爾特" },
+        ],
+        practiceQuestions: [
+          {
+            question: "PM 保養單寫著要「更換空氣濾芯」，英文怎麼表達最道地？",
+            options: ["Replace the air filter.", "Hold the wafer lot.", "Stop the main pump.", "Open the load port."],
+            correctIndex: 0,
+            explanation: "Replace the air filter. 精準對應「更換空氣濾芯」。",
+          },
+          {
+            question: "裝妥新濾芯後向領班簡短說「濾芯已就緒」，應該說？",
+            options: ["The air filter is ready.", "The sensor is missing.", "The chamber is hot.", "The alarm is loud."],
+            correctIndex: 0,
+            explanation: "The air filter is ready. 表示安裝完成、狀態就緒。",
+          },
+        ],
+      },
+    ];
+
+    const chosen =
+      curatedPool.find(
+        (c) => !existingLowerSet.has(c.english_sentence.toLowerCase().replace(/[^a-z0-9\s]/g, "").replace(/\s+/g, " ").trim())
+      ) || curatedPool[Math.abs(dateStr.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0)) % curatedPool.length];
+
+    return res.json({
+      success: true,
+      dateStr,
+      themeTitle,
+      fallback: true,
+      unit: {
+        id: `ai-daily-${dateStr}-${Date.now().toString(36).slice(-4)}`,
+        ...chosen,
+        additional_context: themeTitle,
+      },
+    });
+  }
+});
+
+// POST /api/daily-generate-story - Gemini AI 4-Scene Bilingual Mini Story Generator for Drive Mode
+app.post("/api/daily-generate-story", async (req, res) => {
+  const dateStr =
+    String(req.body?.dateStr || "").trim().slice(0, 20) || new Date().toISOString().slice(0, 10);
+  const rawTheme = String(req.body?.theme || "cleanroom").trim().toLowerCase();
+  const theme: "cleanroom" | "workplace" | "daily" | "moto" =
+    rawTheme === "workplace" || rawTheme === "daily" || rawTheme === "moto"
+      ? rawTheme
+      : "cleanroom";
+  const themeMap: Record<
+    "cleanroom" | "workplace" | "daily" | "moto",
+    { label: string; setting: string }
+  > = {
+    cleanroom: {
+      label: "無塵室實戰",
+      setting: "晶圓廠無塵室機台巡檢、警報排錯、真空腔體、感測器清潔或 PM 保養現場",
+    },
+    workplace: {
+      label: "原廠溝通",
+      setting: "外籍原廠來訪、申請備品、請教軟體參數、遠端視訊簡報與跨部門協作",
+    },
+    daily: {
+      label: "生活通勤",
+      setting: "超商買咖啡、午休點餐、高架塞車通勤、下班散步舒壓與出國機場通關",
+    },
+    moto: {
+      label: "重機週末",
+      setting: "週末車庫保養愛車、量胎壓、清鏈條、雨後洗車、山路跑山或 DIY 換零件",
+    },
+  };
+  const themeInfo = themeMap[theme];
+
+  const seedSentences = Array.isArray(req.body?.seedSentences)
+    ? req.body.seedSentences
+        .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 6)
+    : [];
+  const existingTitles = Array.isArray(req.body?.existingTitles)
+    ? req.body.existingTitles
+        .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 45)
+    : [];
+  const existingSentences = Array.isArray(req.body?.existingSentences)
+    ? req.body.existingSentences
+        .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 40)
+    : [];
+  const topicPrompt = String(req.body?.topicPrompt || "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      throw new Error("Missing Gemini API key");
+    }
+
+    const promptText = `你是 FSE Studio 的雙語說書編劇，專為「開車邊聽邊學英文」的零基礎半導體工程師編寫 1 篇約 2.5 分鐘的 4 幕雙語有聲迷你故事。
+
+【日期】：${dateStr}
+【故事主題】：${themeInfo.label}（${topicPrompt || themeInfo.setting}）
+${seedSentences.length > 0 ? `【建議優先融入 1–2 句今日重點英文短句】：${seedSentences.join(" / ")}` : ""}
+${existingTitles.length > 0 ? `【嚴格避免重複以下標題】：${existingTitles.join("、")}` : ""}
+${existingSentences.length > 0 ? `【避免重複以下已聽過的英文短句】：${existingSentences.slice(0, 20).join(" / ")}` : ""}
+
+【嚴格規格】：
+1. title：生動有畫面感的繁體中文故事標題（8–15 字，不含特定企業或機密型號）。
+2. summaryZh：一句話故事簡介（20–36 字）。
+3. scenes：固定 4 幕（sceneIndex 1 到 4），劇情前後連貫、有起承轉合：
+   - keywordZh：該幕 2–3 字中文複述關鍵詞（例如：胎壓、鏈條、機油、出發）。
+   - narrationZh：1–2 句口語生動的台灣中文說書人旁白（約 30–55 字，用第二人稱「你」帶入主角視角，自然引出下面那句英文）。
+   - english：4–6 字超實用、零基礎好開口的日常或現場英文短句（嚴禁複雜長句或生僻詞，結尾加句點或問號）。
+   - chinese：自然精準的繁體中文翻譯。
+   - phonetic：用【】與｜分隔的台味諧音（例如：【 切-克 ｜ 德 ｜ 普-瑞雪 ｜ 給-吉 】）。
+   - kk：標準 KK 音標（例如：/tʃɛk ðə ˈprɛʃɚ gedʒ/）。
+   - speakerRole：若該句是主角說填 "protagonist"，若為搭檔/客戶/店員/外籍同事說填 "partner"（4 幕建議混合兩種角色讓電台更有對話感）。`;
+
+    const response = await generateContentWithRetry(
+      ai,
+      {
+        contents: promptText,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              summaryZh: { type: Type.STRING },
+              scenes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    sceneIndex: { type: Type.INTEGER },
+                    keywordZh: { type: Type.STRING },
+                    narrationZh: { type: Type.STRING },
+                    english: { type: Type.STRING },
+                    chinese: { type: Type.STRING },
+                    phonetic: { type: Type.STRING },
+                    kk: { type: Type.STRING },
+                    speakerRole: { type: Type.STRING },
+                  },
+                  required: ["sceneIndex", "keywordZh", "narrationZh", "english", "chinese", "phonetic", "kk"],
+                },
+              },
+            },
+            required: ["title", "summaryZh", "scenes"],
+          },
+        },
+      },
+      "gemini-4-hydrogen",
+      ["gemini-3.5-flash-lite"],
+      { primaryTimeoutMs: 11000, fallbackTimeoutMs: 7500 }
+    );
+
+    const parsed = safeParseJson<any>(response.text, null);
+    if (!parsed || !parsed.title || !Array.isArray(parsed.scenes) || parsed.scenes.length < 4) {
+      throw new Error("Incomplete AI mini story payload");
+    }
+
+    const safeTitle = sanitizeTextToPublicSafe(String(parsed.title)).text || String(parsed.title);
+    const safeSummary = sanitizeTextToPublicSafe(String(parsed.summaryZh || "")).text || "";
+    const safeScenes = parsed.scenes.slice(0, 4).map((sc: any, idx: number) => ({
+      sceneIndex: idx + 1,
+      keywordZh: sanitizeTextToPublicSafe(String(sc?.keywordZh || "")).text || `關鍵${idx + 1}`,
+      narrationZh:
+        sanitizeTextToPublicSafe(String(sc?.narrationZh || "")).text || String(sc?.narrationZh || ""),
+      english: sanitizeTextToPublicSafe(String(sc?.english || "")).text || String(sc?.english || ""),
+      chinese: sanitizeTextToPublicSafe(String(sc?.chinese || "")).text || String(sc?.chinese || ""),
+      phonetic: String(sc?.phonetic || ""),
+      kk: String(sc?.kk || ""),
+      speakerRole: String(sc?.speakerRole || "").toLowerCase() === "partner" ? "partner" : idx % 2 === 1 ? "partner" : "protagonist",
+    }));
+
+    return res.json({
+      success: true,
+      dateStr,
+      theme,
+      story: {
+        title: safeTitle,
+        summaryZh: safeSummary,
+        scenes: safeScenes,
+      },
+    });
+  } catch (err: any) {
+    const summary = sanitizeErrorSummary(err);
+    console.info("[Daily-Generate-Story] Upstream busy, serving curated mini story:", summary);
+
+    const curatedFallbacks: Record<"cleanroom" | "workplace" | "daily" | "moto", any[]> = {
+      cleanroom: [
+        {
+          title: "清晨五點的流量計回穩記",
+          summaryZh: "早班前氣體流量微幅跳動，4 個冷靜步驟快速穩住腔體製程。",
+          scenes: [
+            {
+              sceneIndex: 1,
+              keywordZh: "測漏",
+              narrationZh: "清晨五點剛進無塵室，監控螢幕跳出流量波動提示。你立刻走到氣體盤櫃前，提醒夥伴先檢查氣體外洩。",
+              english: "Check the gas leak.",
+              chinese: "檢查這個氣體外洩。",
+              phonetic: "【 切-克 ｜ 德 ｜ 蓋-斯 ｜ 立-克 】",
+              kk: "/tʃɛk ðə gæs lik/",
+            },
+            {
+              sceneIndex: 2,
+              keywordZh: "閥門",
+              narrationZh: "確定沒有漏氣後，你順手檢查進氣閥門發現螺母有點鬆動。你拿起板手穩穩鎖緊並說。",
+              english: "Tighten the loose valve.",
+              chinese: "鎖緊這個鬆掉的閥門。",
+              phonetic: "【 泰-頓 ｜ 德 ｜ 路-斯 ｜ 閥-夫 】",
+              kk: "/ˈtaɪtn ðə lus vælv/",
+            },
+            {
+              sceneIndex: 3,
+              keywordZh: "復歸",
+              narrationZh: "流量曲線馬上拉成一條漂亮的直線，你回到螢幕前把舊的警示清除掉。",
+              english: "Reset the error code.",
+              chinese: "重設這個錯誤代碼。",
+              phonetic: "【 瑞-賽特 ｜ 德 ｜ 艾-勒 ｜ 扣-德 】",
+              kk: "/riˈsɛt ðə ˈɛrɚ kod/",
+            },
+            {
+              sceneIndex: 4,
+              keywordZh: "放行",
+              narrationZh: "兩片測試晶圓順利過關，你微笑向產線確認機台可以正式放行生產。",
+              english: "Release the tool to run.",
+              chinese: "放行這台機台恢復生產。",
+              phonetic: "【 瑞-利斯 ｜ 德 ｜ 兔-歐 ｜ 土 ｜ 軟 】",
+              kk: "/rɪˈlis ðə tul tə rʌn/",
+            },
+          ],
+        },
+      ],
+      workplace: [
+        {
+          title: "三分鐘跨國視訊定案實戰",
+          summaryZh: "面對跨國技術會議不緊張，用 4 句簡短英文俐落完成問題確認與收斂。",
+          scenes: [
+            {
+              sceneIndex: 1,
+              keywordZh: "放慢",
+              narrationZh: "線上會議剛接通，對方語速有點快。你保持從容微笑，客氣地請對方放慢一點。",
+              english: "Please speak more slowly.",
+              chinese: "請你說慢一點。",
+              phonetic: "【 普-利斯 ｜ 斯-畢克 ｜ 莫-爾 ｜ 斯-樓利 】",
+              kk: "/pliz spik mɔr ˈslolɪ/",
+            },
+            {
+              sceneIndex: 2,
+              keywordZh: "照片",
+              narrationZh: "接著你直接分享剛拍好的機台特寫照片，讓雙方一眼就看到重點位置。",
+              english: "I sent you the photo.",
+              chinese: "我已經把照片傳給你了。",
+              phonetic: "【 愛 ｜ 仙-特 ｜ 優 ｜ 德 ｜ 佛-投 】",
+              kk: "/aɪ sɛnt ju ðə ˈfoto/",
+            },
+            {
+              sceneIndex: 3,
+              keywordZh: "真因",
+              narrationZh: "比對完照片與日誌數據，大家終於抓出真正異常點。你自信地向會議室宣告。",
+              english: "We found the root cause.",
+              chinese: "我們找到根本原因了。",
+              phonetic: "【 威 ｜ 放-德 ｜ 德 ｜ 路-特 ｜ 扣-斯 】",
+              kk: "/wi faʊnd ðə rut kɔz/",
+            },
+            {
+              sceneIndex: 4,
+              keywordZh: "致謝",
+              narrationZh: "問題清楚解決，結束通話前你誠懇向對方道謝，留下超專業的好印象。",
+              english: "Thanks for your quick help.",
+              chinese: "謝謝你的快速協助。",
+              phonetic: "【 三-克斯 ｜ 佛 ｜ 優爾 ｜ 虧-克 ｜ 亥-普 】",
+              kk: "/θæŋks fɔr jʊr kwɪk hɛlp/",
+            },
+          ],
+        },
+      ],
+      daily: [
+        {
+          title: "下班後的小雨與熱咖啡約會",
+          summaryZh: "結束忙碌輪班，用 4 句輕鬆日常英文感受下班後的溫暖小確幸。",
+          scenes: [
+            {
+              sceneIndex: 1,
+              keywordZh: "下雨",
+              narrationZh: "剛換下無塵衣走出大廳，玻璃門外飄起細細的小雨。你轉頭提醒身後同事。",
+              english: "It is raining outside now.",
+              chinese: "外面現在正在下雨。",
+              phonetic: "【 易-特 ｜ 易-斯 ｜ 瑞-寧 ｜ 奧-賽德 ｜ 鬧 】",
+              kk: "/ɪt ɪz ˈrenɪŋ ˈaʊtsaɪd naʊ/",
+            },
+            {
+              sceneIndex: 2,
+              keywordZh: "熱咖啡",
+              narrationZh: "冷冷的雨天特別想喝杯熱飲暖暖手，你拉著搭檔走進超商笑著說。",
+              english: "I need a hot coffee.",
+              chinese: "我需要一杯熱咖啡。",
+              phonetic: "【 愛 ｜ 尼-德 ｜ 額 ｜ 哈-特 ｜ 扣-菲 】",
+              kk: "/aɪ nid ə hɑt ˈkɔfɪ/",
+            },
+            {
+              sceneIndex: 3,
+              keywordZh: "晚餐",
+              narrationZh: "喝完熱咖啡肚子也餓了，兩人今天都辛苦了。你開心地提議去吃頓晚餐。",
+              english: "Let us grab some dinner.",
+              chinese: "我們去吃個晚餐吧。",
+              phonetic: "【 萊特 ｜ 阿斯 ｜ 格-瑞布 ｜ 三-姆 ｜ 迪-納 】",
+              kk: "/lɛt ʌs græb sʌm ˈdɪnɚ/",
+            },
+            {
+              sceneIndex: 4,
+              keywordZh: "平安",
+              narrationZh: "吃飽各自準備開車回家，你在停車場道別，暖心祝對方路上平安。",
+              english: "Have a safe trip home.",
+              chinese: "祝你回家路上平安。",
+              phonetic: "【 亥-夫 ｜ 額 ｜ 賽-夫 ｜ 缺-普 ｜ 轟 】",
+              kk: "/hæv ə sef trɪp hom/",
+            },
+          ],
+        },
+      ],
+      moto: [
+        {
+          title: "週日清晨海岸線追風記",
+          summaryZh: "週日早起跨上愛車，檢查胎壓、加滿油箱，沿著海線追風拍下帥氣合照。",
+          scenes: [
+            {
+              sceneIndex: 1,
+              keywordZh: "胎壓",
+              narrationZh: "週日清晨六點半天色微亮，你推車出車庫前先拿出胎壓計蹲下確認輪胎狀況。",
+              english: "Check the tire pressure.",
+              chinese: "檢查胎壓。",
+              phonetic: "【 切-克 ｜ 德 ｜ 泰-爾 ｜ 普-瑞雪 】",
+              kk: "/tʃɛk ðə taɪr ˈprɛʃɚ/",
+            },
+            {
+              sceneIndex: 2,
+              keywordZh: "加油",
+              narrationZh: "出門前轉進路口加油站，準備跑整趟濱海公路，先讓油箱喝飽再上路。",
+              english: "Fill up the tank.",
+              chinese: "把油箱加滿。",
+              phonetic: "【 菲-歐 ｜ 阿-普 ｜ 德 ｜ 探-克 】",
+              kk: "/fɪl ʌp ðə tæŋk/",
+            },
+            {
+              sceneIndex: 3,
+              keywordZh: "出發",
+              narrationZh: "戴好全罩安全帽扣上雙D扣，發動聽見低沉飽滿的聲浪，心情瞬間起飛。",
+              english: "Ready for a ride.",
+              chinese: "準備出發兜風囉。",
+              phonetic: "【 瑞-迪 ｜ 佛 ｜ 額 ｜ 軟-德 】",
+              kk: "/ˈrɛdɪ fɔr ə raɪd/",
+            },
+            {
+              sceneIndex: 4,
+              keywordZh: "拍照",
+              narrationZh: "停在湛藍海岸線旁的觀景平台，配著早晨陽光幫愛車留下一張最帥照片。",
+              english: "Take a nice photo.",
+              chinese: "拍張好看的照片。",
+              phonetic: "【 泰-克 ｜ 額 ｜ 奈-斯 ｜ 佛-投 】",
+              kk: "/tek ə naɪs ˈfoto/",
+            },
+          ],
+        },
+      ],
+    };
+
+    const list = curatedFallbacks[theme];
+    const picked = list[0];
+    return res.json({
+      success: true,
+      dateStr,
+      theme,
+      fallback: true,
+      story: picked,
+    });
+  }
+});
+
+// POST /api/daily-generate-story-batch - Generate 3 brand-new 4-scene bilingual stories in one batch via Gemini Interactions API
+app.post("/api/daily-generate-story-batch", async (req, res) => {
+  const dateStr =
+    String(req.body?.dateStr || "").trim().slice(0, 20) || new Date().toISOString().slice(0, 10);
+  const topicId = String(req.body?.topicId || "cleanroom_fun").trim().slice(0, 40);
+  const topicLabel = String(req.body?.topicLabel || "無塵室爆笑日常").trim().slice(0, 40);
+  const topicHint = String(req.body?.topicHint || "輕鬆實用的雙語生活與工作小故事").trim().slice(0, 160);
+  const rawTheme = String(req.body?.theme || "cleanroom").trim().toLowerCase();
+  const theme: "cleanroom" | "workplace" | "daily" | "moto" =
+    rawTheme === "workplace" || rawTheme === "daily" || rawTheme === "moto"
+      ? rawTheme
+      : "cleanroom";
+
+  const existingTitles = Array.isArray(req.body?.existingTitles)
+    ? req.body.existingTitles
+        .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 50)
+    : [];
+  const existingSentences = Array.isArray(req.body?.existingSentences)
+    ? req.body.existingSentences
+        .map((s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 45)
+    : [];
+
+  const batchJsonSchema = {
+    type: "object",
+    properties: {
+      stories: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            summaryZh: { type: "string" },
+            scenes: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  sceneIndex: { type: "integer" },
+                  keywordZh: { type: "string" },
+                  narrationZh: { type: "string" },
+                  english: { type: "string" },
+                  chinese: { type: "string" },
+                  phonetic: { type: "string" },
+                  kk: { type: "string" },
+                  speakerRole: { type: "string", enum: ["protagonist", "partner"] },
+                },
+                required: [
+                  "sceneIndex",
+                  "keywordZh",
+                  "narrationZh",
+                  "english",
+                  "chinese",
+                  "phonetic",
+                  "kk",
+                  "speakerRole",
+                ],
+              },
+            },
+          },
+          required: ["title", "summaryZh", "scenes"],
+        },
+      },
+    },
+    required: ["stories"],
+  };
+
+  const promptText = `你是 FSE Studio 的黃金雙語電台編劇，請為「開車邊聽邊學英文」的零基礎半導體工程師，一次連續編寫 **3 篇劇情完全不同、節奏輕快、讓人一聽上癮** 的 4 幕雙語有聲迷你故事。
+
+【日期】：${dateStr}
+【指定題材】：${topicLabel}（${topicHint}）
+${existingTitles.length > 0 ? `【嚴禁重複以下標題】：${existingTitles.slice(0, 35).join("、")}` : ""}
+${existingSentences.length > 0 ? `【盡量避開以下既有英文句型】：${existingSentences.slice(0, 25).join(" / ")}` : ""}
+
+【嚴格規格】：
+- 必須回傳恰好 3 篇故事（stories 陣列長度為 3），3 篇故事的劇情與 12 句英文彼此完全不可重複！
+- 每篇故事包含：
+  1. title：吸睛有畫面感的繁體中文標題（8–15 字，絕不提特定公司或機密型號）。
+  2. summaryZh：一句話簡介（20–36 字）。
+  3. scenes：恰好 4 幕（sceneIndex 1 到 4），起承轉合流暢有趣：
+     - keywordZh：2–3 字中文關鍵複述詞。
+     - narrationZh：1–2 句生動自然、像廣播說書人的台灣口語中文旁白（30–55 字，第二人稱「你」帶入）。
+     - english：4–6 字零基礎一聽就懂、馬上好開口的實用英文短句（結尾加句點或問號）。
+     - chinese：自然精準的繁體中文翻譯。
+     - phonetic：用【】與｜分隔的台味諧音（例如：【 切-克 ｜ 德 ｜ 普-瑞雪 】）。
+     - kk：標準 KK 音標。
+     - speakerRole：主角說填 "protagonist"，同事/客戶/店員/車友說填 "partner"（混合兩種角色營造雙聲線電台感）。`;
+
+  const extractInteractionText = (interaction: any): string => {
+    const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
+    const textItem = outputs.find((o: any) => o?.type === "text" && typeof o?.text === "string");
+    return textItem?.text || "";
+  };
+
+  const runBatchInteraction = async (ai: GoogleGenAI, model: string, timeoutMs: number) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const interaction = await (ai as any).interactions.create(
+        {
+          model,
+          input: promptText,
+          store: false,
+          generation_config: { thinking_level: "low" },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: batchJsonSchema,
+          },
+        },
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      return extractInteractionText(interaction);
+    } catch (e) {
+      clearTimeout(timer);
+      throw e;
+    }
+  };
+
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      throw new Error("Missing Gemini API key");
+    }
+
+    let rawText = "";
+    try {
+      rawText = await runBatchInteraction(ai, "gemini-4-hydrogen", 18000);
+    } catch (primaryErr) {
+      console.info(
+        "[Daily-Generate-Story-Batch] Primary model busy, trying fallback:",
+        sanitizeErrorSummary(primaryErr)
+      );
+      rawText = await runBatchInteraction(ai, "gemini-3.5-flash-lite", 11000);
+    }
+
+    const parsed = safeParseJson<any>(rawText, null);
+    const rawStories = Array.isArray(parsed?.stories) ? parsed.stories : [];
+    const safeStories = rawStories
+      .filter((st: any) => st && st.title && Array.isArray(st.scenes) && st.scenes.length >= 4)
+      .slice(0, 3)
+      .map((st: any) => ({
+        title: sanitizeTextToPublicSafe(String(st.title)).text || String(st.title),
+        summaryZh: sanitizeTextToPublicSafe(String(st.summaryZh || "")).text || "",
+        scenes: st.scenes.slice(0, 4).map((sc: any, idx: number) => ({
+          sceneIndex: idx + 1,
+          keywordZh: sanitizeTextToPublicSafe(String(sc?.keywordZh || "")).text || `關鍵${idx + 1}`,
+          narrationZh:
+            sanitizeTextToPublicSafe(String(sc?.narrationZh || "")).text || String(sc?.narrationZh || ""),
+          english: sanitizeTextToPublicSafe(String(sc?.english || "")).text || String(sc?.english || ""),
+          chinese: sanitizeTextToPublicSafe(String(sc?.chinese || "")).text || String(sc?.chinese || ""),
+          phonetic: String(sc?.phonetic || ""),
+          kk: String(sc?.kk || ""),
+          speakerRole: String(sc?.speakerRole || "").toLowerCase() === "partner" ? "partner" : "protagonist",
+        })),
+      }));
+
+    if (safeStories.length === 0) {
+      throw new Error("Incomplete batch mini stories payload");
+    }
+
+    return res.json({
+      success: true,
+      dateStr,
+      topicId,
+      theme,
+      stories: safeStories,
+    });
+  } catch (err: any) {
+    console.info("[Daily-Generate-Story-Batch] Serving curated 3-story fallback:", sanitizeErrorSummary(err));
+
+    const fallbackPacks: Record<string, any[]> = {
+      cleanroom_fun: [
+        {
+          title: "無塵衣穿反的爆笑晨間",
+          summaryZh: "早班趕時間差點穿反無塵衣，同事好心提醒笑成一團開心開工。",
+          scenes: [
+            { sceneIndex: 1, keywordZh: "快遲到", narrationZh: "早班差兩分鐘要點名，你衝進更衣室手忙腳亂套上無塵衣邊碎念。", english: "I am almost late.", chinese: "我差點就要遲到了。", phonetic: "【 愛 ｜ 安-姆 ｜ 歐-莫斯特 ｜ 類-特 】", kk: "/aɪ æm ˈɔlmost let/", speakerRole: "protagonist" },
+            { sceneIndex: 2, keywordZh: "穿反了", narrationZh: "正要拉拉鍊時，旁邊老同事盯著你忍住笑，輕輕指著你的領口說。", english: "Your suit is backwards.", chinese: "你的無塵衣穿反了。", phonetic: "【 優爾 ｜ 素-特 ｜ 易-斯 ｜ 貝-克沃茲 】", kk: "/jʊr sut ɪz ˈbækwɚdz/", speakerRole: "partner" },
+            { sceneIndex: 3, keywordZh: "好險", narrationZh: "你低頭一看忍不住大笑，趕快轉回來重拉好，真慶幸被及時攔截。", english: "Thanks for telling me.", chinese: "謝謝你告訴我。", phonetic: "【 三-克斯 ｜ 佛 ｜ 泰-靈 ｜ 咪 】", kk: "/θæŋks fɔr ˈtɛlɪŋ mi/", speakerRole: "protagonist" },
+            { sceneIndex: 4, keywordZh: "開心開工", narrationZh: "兩人笑著一起走過空氣浴塵室，精神瞬間全醒，準備帥氣開工。", english: "Let us start fresh.", chinese: "我們元氣滿滿開始吧。", phonetic: "【 萊特 ｜ 阿斯 ｜ 斯-大特 ｜ 佛-瑞許 】", kk: "/lɛt ʌs stɑrt frɛʃ/", speakerRole: "partner" },
+          ],
+        },
+        {
+          title: "眼鏡起霧的盲眼巡檢記",
+          summaryZh: "戴口罩護目鏡瞬間起霧像進雲海，擦防霧噴劑立刻重見清晰視野。",
+          scenes: [
+            { sceneIndex: 1, keywordZh: "起霧", narrationZh: "剛走進氣密門吐了一口氣，護目鏡瞬間白茫茫一片，你忍不住苦笑。", english: "I cannot see clearly.", chinese: "我看不清楚了。", phonetic: "【 愛 ｜ 肯-納特 ｜ 西 ｜ 克-利爾利 】", kk: "/aɪ ˈkænɑt si ˈklɪrlɪ/", speakerRole: "protagonist" },
+            { sceneIndex: 2, keywordZh: "壓緊鼻樑", narrationZh: "走在前頭的夥伴回頭看你摸牆走路，貼心提醒把口罩鼻樑條壓緊。", english: "Press your mask tight.", chinese: "把口罩壓緊一點。", phonetic: "【 普-瑞斯 ｜ 優爾 ｜ 梅-斯克 ｜ 泰-特 】", kk: "/prɛs jʊr mæsk taɪt/", speakerRole: "partner" },
+            { sceneIndex: 3, keywordZh: "擦拭乾淨", narrationZh: "你趕快拿無塵紙輕輕擦拭鏡片並壓好鼻樑條，世界瞬間恢復高清畫質。", english: "Now it looks clear.", chinese: "現在看起來好清楚。", phonetic: "【 鬧 ｜ 易-特 ｜ 路-克斯 ｜ 克-利爾 】", kk: "/naʊ ɪt lʊks klɪr/", speakerRole: "protagonist" },
+            { sceneIndex: 4, keywordZh: "繼續巡檢", narrationZh: "重見光明後你比出大拇指，兩個人默契十足繼續往下站機台巡檢。", english: "We are good now.", chinese: "我們現在沒問題了。", phonetic: "【 威 ｜ 阿 ｜ 古-德 ｜ 鬧 】", kk: "/wi ɑr gʊd naʊ/", speakerRole: "partner" },
+          ],
+        },
+        {
+          title: "找不到記號筆的烏龍尋寶",
+          summaryZh: "全組翻遍桌面找無塵筆，結果竟然就穩穩別在自己胸前口袋裡。",
+          scenes: [
+            { sceneIndex: 1, keywordZh: "找筆", narrationZh: "剛做完保養要簽核日誌，你摸遍全身卻找不到那支藍色無塵筆，急著問夥伴。", english: "Where is my pen?", chinese: "我的筆跑去哪了？", phonetic: "【 威-爾 ｜ 易-斯 ｜ 買 ｜ 盆 】", kk: "/wɛr ɪz maɪ pɛn/", speakerRole: "protagonist" },
+            { sceneIndex: 2, keywordZh: "看口袋", narrationZh: "夥伴只瞥了你一眼就嘴角上揚，伸手指了指你左胸前無塵衣的筆插袋。", english: "Check your front pocket.", chinese: "檢查一下你前面口袋。", phonetic: "【 切-克 ｜ 優爾 ｜ 佛-朗特 ｜ 帕-克特 】", kk: "/tʃɛk jʊr frʌnt ˈpɑkɪt/", speakerRole: "partner" },
+            { sceneIndex: 3, keywordZh: "在這兒", narrationZh: "一摸果然穩穩躺在那兒，你不好意思地把筆抽出來晃了兩下自嘲。", english: "It was right here.", chinese: "它原來就在這裡。", phonetic: "【 易-特 ｜ 瓦-斯 ｜ 軟-特 ｜ 希-爾 】", kk: "/ɪt wʌz raɪt hɪr/", speakerRole: "protagonist" },
+            { sceneIndex: 4, keywordZh: "簽名收工", narrationZh: "笑完之後俐落簽下大名與時間，把保養紀錄表整齊歸檔完美收工。", english: "Sign and wrap up.", chinese: "簽名然後收工吧。", phonetic: "【 賽-恩 ｜ 安-德 ｜ 瑞-普 ｜ 阿-普 】", kk: "/saɪn ænd ræp ʌp/", speakerRole: "partner" },
+          ],
+        },
+      ],
+      moto_ride: [
+        {
+          title: "北海岸晨光追風熱咖啡",
+          summaryZh: "週日清晨六點騎上濱海公路，海風配日出咖啡，跟車友開心合影。",
+          scenes: [
+            { sceneIndex: 1, keywordZh: "好天氣", narrationZh: "拉開窗簾看見藍天白雲陽光剛好，你迫不及待穿上防摔衣對車友喊。", english: "Today looks so sunny.", chinese: "今天看起來好晴朗。", phonetic: "【 土-戴 ｜ 路-克斯 ｜ 搜 ｜ 桑-尼 】", kk: "/təˈde lʊks so ˈsʌnɪ/", speakerRole: "protagonist" },
+            { sceneIndex: 2, keywordZh: "海線兜風", narrationZh: "引擎低沉聲浪一路伴隨海浪節奏，車友透過藍牙耳機興奮稱讚這條海景路。", english: "The sea view shines.", chinese: "這片海景閃閃發亮。", phonetic: "【 德 ｜ 西 ｜ 菲-優 ｜ 賽-恩斯 】", kk: "/ðə si vju ʃaɪnz/", speakerRole: "partner" },
+            { sceneIndex: 3, keywordZh: "停靠咖啡", narrationZh: "轉進海邊行動咖啡車旁停好愛車，兩人脫下安全帽點了兩杯冰拿鐵消暑。", english: "Two iced coffees, please.", chinese: "請給我們兩杯冰咖啡。", phonetic: "【 土 ｜ 愛-斯特 ｜ 扣-菲斯 ｜ 普-利斯 】", kk: "/tu aɪst ˈkɔfɪz pliz/", speakerRole: "protagonist" },
+            { sceneIndex: 4, keywordZh: "慢騎回家", narrationZh: "吹完海風充飽一週的能量，太陽升高前大家整裝出發，平安順順騎回家。", english: "Ride safe back home.", chinese: "安全騎車回家喔。", phonetic: "【 軟-德 ｜ 賽-夫 ｜ 貝-克 ｜ 轟 】", kk: "/raɪd sef bæk hom/", speakerRole: "partner" },
+          ],
+        },
+        {
+          title: "山道過彎的默契車隊",
+          summaryZh: "車友三台車清晨進山兜風，互相提醒路況、保持車距，山頂喝熱茶。",
+          scenes: [
+            { sceneIndex: 1, keywordZh: "熱車完畢", narrationZh: "在山腳集合完畢，大家發動愛車聽著穩定怠速聲，領隊比手勢確認全隊就緒。", english: "Are you all ready?", chinese: "大家都準備好了嗎？", phonetic: "【 阿 ｜ 優 ｜ 歐 ｜ 瑞-迪 】", kk: "/ɑr ju ɔl ˈrɛdɪ/", speakerRole: "partner" },
+            { sceneIndex: 2, keywordZh: "注意落葉", narrationZh: "剛進林蔭彎道，前車透過安全帽耳機立刻回報內線有潮濕落葉請減速。", english: "Watch out ahead now.", chinese: "現在注意前方路況。", phonetic: "【 哇-趣 ｜ 奧-特 ｜ 額-亥德 ｜ 鬧 】", kk: "/wɑtʃ aʊt əˈhɛd naʊ/", speakerRole: "partner" },
+            { sceneIndex: 3, keywordZh: "保持安全", narrationZh: "你立刻順順收油拉開安全距離，穩穩切過彎心並輕鬆回覆收到。", english: "Copy that, thank you.", chinese: "收到，謝謝你。", phonetic: "【 咖-皮 ｜ 賴-特 ｜ 三-克 ｜ 優 】", kk: "/ˈkɑpɪ ðæt θæŋk ju/", speakerRole: "protagonist" },
+            { sceneIndex: 4, keywordZh: "山頂打卡", narrationZh: "順利登上觀景涼亭，涼爽山風配熱茶，大家開心把愛車排成一排留念。", english: "What a great ride.", chinese: "真是趟超棒的騎行。", phonetic: "【 哇-特 ｜ 額 ｜ 格-瑞特 ｜ 軟-德 】", kk: "/wɑt ə gret raɪd/", speakerRole: "protagonist" },
+          ],
+        },
+        {
+          title: "黃昏河堤兜風看夕陽",
+          summaryZh: "下班後騎愛車沿河堤吹風，看橘紅夕陽沈落，一掃整週疲勞。",
+          scenes: [
+            { sceneIndex: 1, keywordZh: "下班兜風", narrationZh: "忙完一週最療癒的事，就是傍晚跨上愛車沿著河堤兜風，讓晚風吹走煩惱。", english: "Let us go riding.", chinese: "我們去騎車兜風吧。", phonetic: "【 萊特 ｜ 阿斯 ｜ 狗 ｜ 軟-丁 】", kk: "/lɛt ʌs go ˈraɪdɪŋ/", speakerRole: "protagonist" },
+            { sceneIndex: 2, keywordZh: "橘紅夕陽", narrationZh: "停在河岸草坪旁，整片天空被晚霞染成溫暖的橘紅色，美得讓人屏息。", english: "Look at that sunset.", chinese: "你看那片夕陽。", phonetic: "【 路-克 ｜ 艾-特 ｜ 賴-特 ｜ 桑-賽特 】", kk: "/lʊk æt ðæt ˈsʌnsɛt/", speakerRole: "partner" },
+            { sceneIndex: 3, keywordZh: "徹底放鬆", narrationZh: "坐在長椅上看著水面波光粼粼，肩膀完全鬆開，你輕輕吐氣覺得好紓壓。", english: "This feels so peaceful.", chinese: "這感覺真平靜。", phonetic: "【 利-斯 ｜ 菲-歐斯 ｜ 搜 ｜ 畢-斯佛 】", kk: "/ðɪs filz so ˈpisfəl/", speakerRole: "protagonist" },
+            { sceneIndex: 4, keywordZh: "下次再約", narrationZh: "天色暗下前點亮帥氣頭燈準備返程，你笑著和夥伴約好下週末再戰新路線。", english: "See you next weekend.", chinese: "下週末再見囉。", phonetic: "【 西 ｜ 優 ｜ 內-克斯特 ｜ 威-肯德 】", kk: "/si ju nɛkst ˈwikɛnd/", speakerRole: "partner" },
+          ],
+        },
+      ],
+    };
+
+    const defaultPack = fallbackPacks[topicId] || fallbackPacks.cleanroom_fun;
+    return res.json({
+      success: true,
+      dateStr,
+      topicId,
+      theme,
+      fallback: true,
+      stories: defaultPack,
     });
   }
 });

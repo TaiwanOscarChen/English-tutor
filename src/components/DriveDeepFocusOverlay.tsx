@@ -20,12 +20,28 @@ import { getSentenceKKPhonetic, lookupWordDefinition } from '../utils/wordDictio
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { playClickSound, playDriveMarkReviewCue } from '../utils/audioEffects';
+import { CAR_BOOST_PRESETS, CarBoostPreset } from '../utils/carAudioBooster';
 
 export interface HudCoPilotQuizState {
   active: boolean;
   promptZh: string;
   answerEn: string;
   revealed: boolean;
+}
+
+export interface HudMiniStoryState {
+  active: boolean;
+  title: string;
+  themeLabel: string;
+  round: 1 | 2;
+  sceneIndex: number;
+  totalScenes: number;
+  narrationZh: string;
+  english: string;
+  chinese: string;
+  isDailyAi?: boolean;
+  isBedtimeMode?: boolean;
+  protagonistLabel?: string;
 }
 
 export interface DriveDeepFocusOverlayProps {
@@ -42,10 +58,15 @@ export interface DriveDeepFocusOverlayProps {
   commuteStageLabel?: string;
   commuteRemainingText?: string;
   coPilotQuizState?: HudCoPilotQuizState | null;
+  activeMiniStoryHud?: HudMiniStoryState | null;
   isEchoCountdown: number | null;
   echoTotalSeconds?: number;
   hideEnglishForRecall?: boolean;
   isMarkedForReview?: boolean;
+  carBoostPreset?: CarBoostPreset;
+  onChangeCarBoostPreset?: (preset: CarBoostPreset) => void;
+  isRadioMixMode?: boolean;
+  radioSegmentLabel?: string;
   onExit: () => void;
   onTogglePlayPause: () => void;
   onReplayCurrent: () => void;
@@ -202,10 +223,15 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   commuteStageLabel = '',
   commuteRemainingText = '',
   coPilotQuizState = null,
+  activeMiniStoryHud = null,
   isEchoCountdown,
   echoTotalSeconds = 3,
   hideEnglishForRecall = false,
   isMarkedForReview = false,
+  carBoostPreset = 'loud',
+  onChangeCarBoostPreset,
+  isRadioMixMode = false,
+  radioSegmentLabel = '',
   onExit,
   onTogglePlayPause,
   onReplayCurrent,
@@ -637,6 +663,15 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
   if (typeof document === 'undefined') return null;
 
   const displayEnglish =
@@ -656,22 +691,26 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <motion.div
+        <div
           id="drive-deep-focus-overlay"
           role="dialog"
           aria-modal="true"
           aria-label="行車安全 HUD 全螢幕盲操介面"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
-          className="fixed inset-0 z-[100] bg-black text-slate-100 select-none overflow-hidden flex flex-col h-dvh"
+          style={{ backgroundColor: '#000000', opacity: 1 }}
+          className="fixed inset-0 z-[9999] bg-[#000000] opacity-100 text-slate-100 select-none overflow-hidden flex flex-col h-dvh w-screen isolate"
         >
+          {/* 100% Solid Opaque Black Backing (prevents any bleed-through of underlying page text) */}
+          <div
+            aria-hidden="true"
+            style={{ backgroundColor: '#000000' }}
+            className="pointer-events-none absolute inset-0 bg-[#000000] z-0"
+          />
+
           {/* Low-glare Ambient Waveform Background */}
           <canvas
             ref={canvasRef}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 block w-full h-full"
+            className="pointer-events-none absolute inset-0 z-[1] block w-full h-full"
           />
 
           {/* 1. Always-Accessible Anti-Glare Top Header (Zero-bubble Exit Trigger) */}
@@ -679,17 +718,33 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="relative z-30 flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-2.5 border-b border-slate-900 bg-black shrink-0"
+            className="relative z-30 flex items-center justify-between gap-2 px-4 sm:px-6 pt-3.5 pb-2.5 border-b border-slate-900 bg-[#000000] shrink-0"
           >
             <div className="min-w-0 flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-400 tabular-nums overflow-hidden">
               <span className="text-amber-300/95 font-bold whitespace-nowrap">行車安全 HUD</span>
               <span aria-hidden="true">·</span>
-              <span className="truncate">{coPilotQuizState?.active ? '🎙️ 副駕抽考中' : modeLabel}</span>
+              <span className="truncate">
+                {isRadioMixMode
+                  ? `📻 電台綜合${radioSegmentLabel ? ` · ${radioSegmentLabel}` : ''}`
+                  : activeMiniStoryHud?.active
+                  ? `🎧 迷你故事館 · ${activeMiniStoryHud.round === 1 ? '說書跟讀' : '純英串播'}`
+                  : coPilotQuizState?.active
+                  ? '🎙️ 副駕抽考中'
+                  : modeLabel}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono whitespace-nowrap">
                 {currentTrackNumber} / {totalTracks}
               </span>
-              {repeatProgressText && !coPilotQuizState?.active && (
+              {activeMiniStoryHud?.active && (
+                <>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span className="hidden sm:inline text-cyan-300/90 whitespace-nowrap">
+                    第 {activeMiniStoryHud.sceneIndex + 1}/{activeMiniStoryHud.totalScenes} 幕
+                  </span>
+                </>
+              )}
+              {!activeMiniStoryHud?.active && repeatProgressText && !coPilotQuizState?.active && (
                 <>
                   <span aria-hidden="true" className="hidden sm:inline">·</span>
                   <span className="hidden sm:inline text-cyan-300/90 whitespace-nowrap">
@@ -697,7 +752,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   </span>
                 </>
               )}
-              {activeAccentLabel && !coPilotQuizState?.active && (
+              {!activeMiniStoryHud?.active && activeAccentLabel && !coPilotQuizState?.active && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-emerald-300 font-bold whitespace-nowrap">
@@ -707,7 +762,47 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {onChangeCarBoostPreset && (
+                <div
+                  id="drive-hud-car-boost-switch"
+                  role="group"
+                  aria-label="車載音量增幅"
+                  className="inline-flex items-center rounded-xl bg-slate-950 border border-amber-500/45 p-0.5 shrink-0"
+                >
+                  <span className="hidden md:inline-flex items-center gap-1 px-2 text-[11px] font-black text-amber-300 whitespace-nowrap">
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>車載增幅</span>
+                  </span>
+                  {CAR_BOOST_PRESETS.map((preset) => {
+                    const active = carBoostPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={active}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          playClickSound();
+                          onChangeCarBoostPreset(preset.id);
+                          showWhisper(`🔊 車載音量增幅：${preset.label}（限幅防破音）`);
+                        }}
+                        className={`min-h-[36px] px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                        title={preset.desc}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {flashcards.length > 0 && (
                 <button
                   type="button"
@@ -754,7 +849,52 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             )}
 
             <div className="max-w-3xl w-full space-y-2">
-              {coPilotQuizState?.active ? (
+              {activeMiniStoryHud?.active ? (
+                <div className="py-1 space-y-2">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-bold text-amber-300/95">
+                    <span>{activeMiniStoryHud.isDailyAi ? '✨ 今日新故事' : activeMiniStoryHud.themeLabel}</span>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span className="truncate max-w-[240px] sm:max-w-md">{activeMiniStoryHud.title}</span>
+                    {activeMiniStoryHud.protagonistLabel && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span className="text-emerald-300 whitespace-nowrap">
+                          主角：{activeMiniStoryHud.protagonistLabel}
+                        </span>
+                      </>
+                    )}
+                    {activeMiniStoryHud.isBedtimeMode && (
+                      <>
+                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span className="text-indigo-300 whitespace-nowrap">🌙 睡前 0.85x</span>
+                      </>
+                    )}
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span className="text-cyan-300 font-mono whitespace-nowrap">
+                      {activeMiniStoryHud.round === 1
+                        ? `第 1 輪 · 第 ${activeMiniStoryHud.sceneIndex + 1}/${activeMiniStoryHud.totalScenes} 幕`
+                        : `🎬 閉眼過電影 · ${activeMiniStoryHud.sceneIndex + 1}/${activeMiniStoryHud.totalScenes}`}
+                    </span>
+                  </div>
+                  {activeMiniStoryHud.round === 2 ? (
+                    <p className="text-xs sm:text-sm font-black text-emerald-300/95 tracking-wide">
+                      🎬 閉眼過電影，你一定全聽得懂
+                    </p>
+                  ) : (
+                    activeMiniStoryHud.narrationZh && (
+                      <p className="text-xs sm:text-sm text-slate-300/90 leading-relaxed max-w-2xl mx-auto line-clamp-2">
+                        {activeMiniStoryHud.narrationZh}
+                      </p>
+                    )
+                  )}
+                  <div className="font-en text-2xl sm:text-4xl md:text-5xl font-extrabold text-slate-100 leading-tight tracking-[0.015em] text-balance">
+                    {activeMiniStoryHud.english}
+                  </div>
+                  <div className="text-base sm:text-xl font-semibold text-amber-300/90 leading-snug">
+                    {activeMiniStoryHud.chinese}
+                  </div>
+                </div>
+              ) : coPilotQuizState?.active ? (
                 <div className="py-1.5 space-y-2">
                   <div className="text-xs sm:text-sm font-black text-amber-300 tracking-wide">
                     🎙️ 副駕抽考中 · {coPilotQuizState.revealed ? '標準英文正解（播 2 遍）' : '請憑記憶說出英文'}
@@ -1216,7 +1356,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
       )}
     </AnimatePresence>,
     document.body
