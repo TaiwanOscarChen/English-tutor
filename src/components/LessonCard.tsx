@@ -2562,7 +2562,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           <div className="flex items-center justify-between gap-2 mb-1.5">
                             <div className="flex items-center gap-1.5 text-cyan-300 font-black text-xs min-w-0">
                               <BookOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                              <span className="truncate">📖 現場小故事</span>
+                              <span className="truncate">現場小故事</span>
                             </div>
                             <button
                               type="button"

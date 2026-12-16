@@ -594,7 +594,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                 title="把目前篩選的單字直接帶到駕車隨身聽「📚 單字講堂」立即開播"
               >
                 <Car className="w-3.5 h-3.5 shrink-0" />
-                <span>🚗 帶去車上聽</span>
+                <span>帶去車上聽</span>
               </button>
             )}
 
@@ -809,7 +809,8 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                   className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                   title="把今日核心單字帶到車上用「單字講堂」邊開車邊聽"
                 >
-                  <span>🚗 車上聽今日詞</span>
+                  <Car className="w-3.5 h-3.5 shrink-0" />
+                  <span>車上聽今日詞</span>
                 </button>
               )}
               <span className="text-[11px] font-mono text-amber-200/80 tabular-nums">

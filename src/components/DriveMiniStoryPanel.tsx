@@ -302,7 +302,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               title="迷你故事 → 2 題快問快答抽考 → 雙速聽力衝擊 → 下一篇故事，打破單調像聽英文廣播電台"
             >
               <Radio className="w-3.5 h-3.5 shrink-0" />
-              <span>{isRadioMixMode ? '📻 電台綜合中' : '📻 電台綜合'}</span>
+              <span>{isRadioMixMode ? '電台綜合中' : '電台綜合'}</span>
             </button>
 
             {/* ♾️ 無限連續故事模式（第 3 幕靜默預載全新下一篇） */}
@@ -322,7 +322,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               title="開啟後播到第 3 幕自動背景預先生成全新下一篇故事，長途開幾小時都聽不完"
             >
               <InfinityIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>♾️ 無限續寫：{infiniteStoryMode ? '開' : '關'}</span>
+              <span>無限續寫：{infiniteStoryMode ? '開' : '關'}</span>
             </button>
 
             {/* Feature 4: 🌙 睡前 3 分鐘助眠模式 */}
@@ -339,7 +339,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               title="0.85x 柔聲語速、關閉叮咚提示音、播完今日 1 篇（約 2–3 分鐘）自動靜音停止"
             >
               <Moon className="w-3.5 h-3.5 shrink-0" />
-              <span>{isBedtimeMode ? '🌙 睡前模式中 (0.85x·1篇即停)' : '🌙 睡前 3 分鐘'}</span>
+              <span>{isBedtimeMode ? '睡前模式中 (0.85x·1篇即停)' : '睡前 3 分鐘'}</span>
             </button>
 
             <button
@@ -364,7 +364,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             {isPreloadingNextStory && (
               <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/45 text-cyan-200 flex items-center gap-1">
                 <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                <span>♾️ 背景正為你靜默續寫下一篇全新故事…</span>
+                <span>背景正為你靜默續寫下一篇全新故事…</span>
               </span>
             )}
             {!isPreloadingNextStory && preloadedNextTitle && (
@@ -421,7 +421,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             ) : (
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{isGeneratingBatch ? '正在連生 3 篇新故事…' : '🎲 一次連生 3 篇故事'}</span>
+            <span>{isGeneratingBatch ? '正在連生 3 篇新故事…' : '一次連生 3 篇故事'}</span>
           </button>
         </div>
 
@@ -468,7 +468,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             ) : (
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{isGeneratingStory ? 'AI 編劇寫作中...' : '✨ AI 再寫 1 篇'}</span>
+            <span>{isGeneratingStory ? 'AI 編劇寫作中...' : 'AI 再寫 1 篇'}</span>
           </button>
         </div>
       </div>
@@ -616,7 +616,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               ) : (
                 <Eye className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>🧩 關鍵詞複述：{isKeywordRetellMode ? '開' : '關'}</span>
+              <span>關鍵詞複述：{isKeywordRetellMode ? '開' : '關'}</span>
             </button>
 
             <button
@@ -707,8 +707,8 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             )}
             <span className="truncate">
               {activeRound === 2 && isPlaying
-                ? '🎬 閉眼過電影，你一定全聽得懂 — 4 句純英連播中'
-                : stepPrompt}
+                ? '閉眼過電影，你一定全聽得懂 — 4 句純英連播中'
+                : (stepPrompt || '').replace(/^(?:📻|🔊|📖|🎧|🎙️|🎬|⚡)\s*/, '')}
             </span>
           </span>
           {countdownSec !== null && (

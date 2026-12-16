@@ -359,7 +359,7 @@ export const AoiStudyGuidePanel: React.FC<AoiStudyGuidePanelProps> = ({
                   title="切到駕車隨身聽「📖 AOI 有聲課」並立刻播放本章有聲短講"
                 >
                   <Car className="w-3.5 h-3.5 shrink-0" />
-                  <span>🚗 帶去車上聽</span>
+                  <span>帶去車上聽</span>
                 </button>
               )}
 

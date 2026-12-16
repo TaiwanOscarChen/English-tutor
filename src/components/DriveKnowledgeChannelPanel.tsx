@@ -178,7 +178,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
             <Radio className="w-4 h-4 text-amber-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-black text-amber-300 truncate">
-                {activeRadio?.segmentBadge || '📻 綜合電台 · 自動編排循環'}
+                {(activeRadio?.segmentBadge || '綜合電台 · 自動編排循環').replace(/^📻\s*/, '')}
               </div>
               <div className="text-[11px] text-slate-400 truncate">
                 循環課表：2 今日特訓 → 3 單字 → 1 故事 → 1 AOI 短講 → 2 快問快答
@@ -319,7 +319,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
             className="min-h-[42px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center gap-2 cursor-pointer shadow-md"
           >
             <Radio className="w-4 h-4" />
-            <span>📻 回到綜合電台</span>
+            <span>回到綜合電台</span>
           </button>
         </div>
       ) : (
@@ -331,7 +331,10 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-900 border border-slate-700/80 text-xs font-bold text-cyan-300 min-w-0">
                 <Headphones className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
-                  {stepPrompt || (isPlaying ? '正在播音中...' : '按下方「開始播音」或直接進入純黑行車 HUD')}
+                  {(stepPrompt || (isPlaying ? '正在播音中...' : '按下方「開始播音」或直接進入純黑行車 HUD')).replace(
+                    /^(?:📻|🔊|📖|🎧|🎙️|★)\s*/,
+                    ''
+                  )}
                 </span>
               </div>
 

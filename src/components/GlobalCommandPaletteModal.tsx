@@ -523,7 +523,7 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
       role="dialog"
       aria-modal="true"
       aria-label="全域指令與術語快搜"
-      className="fixed inset-0 z-[70] pointer-events-auto flex items-start justify-center pt-10 sm:pt-16 p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md"
+      className="fixed inset-0 z-[9995] pointer-events-auto flex items-start justify-center pt-10 sm:pt-16 p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md"
       onPointerDown={(e) => {
         backdropPointerDownRef.current = e.target === e.currentTarget;
       }}

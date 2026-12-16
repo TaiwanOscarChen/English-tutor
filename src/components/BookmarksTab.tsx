@@ -205,7 +205,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                 title="切換到駕車隨身聽「⭐ 收藏與筆記」並立即開始溫和強化播放"
               >
                 <Car className="w-3.5 h-3.5 shrink-0" />
-                <span>🚗 帶去車上聽</span>
+                <span>帶去車上聽</span>
               </button>
             )}
 

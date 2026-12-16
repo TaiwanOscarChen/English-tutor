@@ -317,7 +317,7 @@ function makeNegativeChinese(zh: string, kind: 'imperative' | 'be' | 'modal' | '
     return `別${base}。`;
   }
 
-  if (base.includes('還沒') || base.includes('沒有') || base.includes('不是') || base.includes('不能')) {
+  if (base.includes('還沒') || base.includes('沒有') || base.includes('不是') || base.includes('不能') || base.includes('不要')) {
     return `${base}。`;
   }
   if (base.includes('正在')) {
@@ -344,16 +344,29 @@ function makeNegativeChinese(zh: string, kind: 'imperative' | 'be' | 'modal' | '
   if (base.includes('應該')) {
     return `${base.replace('應該', '不應該')}。`;
   }
+  if (/(?<![主重必需概摘紀提])要/.test(base)) {
+    return `${base.replace(/(?<![主重必需概摘紀提])要/, '不要')}。`;
+  }
+  if (/(?<![開機誤體])會(?!議)/.test(base)) {
+    return `${base.replace(/(?<![開機誤體])會(?!議)/, '不會')}。`;
+  }
   if (base.includes('好了') || base.includes('就緒')) {
     return `${base.replace(/好了|就緒/, '還沒好')}。`;
   }
-  if (base.includes('是')) {
-    return `${base.replace('是', '不是')}。`;
+  if (/(?<![總是])是(?!否)/.test(base)) {
+    return `${base.replace(/(?<![總是])是(?!否)/, '不是')}。`;
   }
   if (base.includes('很')) {
     return `${base.replace('很', '不太')}。`;
   }
-  return `沒有${base}（否定說法）。`;
+  // 若原中文以「我們 / 你們 / 他們 / 她們 / 它們 / 我 / 你 / 他 / 她 / 它」開頭，將「沒有 / 不要」自然插在主詞後面
+  const subjectMatch = base.match(/^(我們|你們|他們|她們|它們|大家|我|你|他|她|它)(.+)$/);
+  if (subjectMatch) {
+    const [, subject, predicate] = subjectMatch;
+    const negWord = kind === 'modal' ? '不要' : '沒有';
+    return `${subject}${negWord}${predicate}。`;
+  }
+  return `沒有${base}。`;
 }
 
 function makeQuestionChinese(zh: string, kind: 'imperative' | 'be' | 'modal' | 'general'): string {

@@ -82,7 +82,7 @@ const VoiceSettingsModal = lazyWithRetry(() => import('./components/VoiceSetting
 const OfflineCacheModal = lazyWithRetry(() => import('./components/OfflineCacheModal').then((m) => ({ default: m.OfflineCacheModal })));
 const FabEmergencyModal = lazyWithRetry(() => import('./components/FabEmergencyModal').then((m) => ({ default: m.FabEmergencyModal })));
 const FabScenarioSimulatorModal = lazyWithRetry(() => import('./components/FabScenarioSimulatorModal').then((m) => ({ default: m.FabScenarioSimulatorModal })));
-const GlobalCommandPaletteModal = lazyWithRetry(() => import('./components/GlobalCommandPaletteModal').then((m) => ({ default: m.GlobalCommandPaletteModal })));
+import { GlobalCommandPaletteModal } from './components/GlobalCommandPaletteModal';
 const VocabMatchGameModal = lazyWithRetry(() => import('./components/VocabMatchGameModal').then((m) => ({ default: m.VocabMatchGameModal })));
 const KeyboardShortcutsModal = lazyWithRetry(() => import('./components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal })));
 const SystemDataBackupModal = lazyWithRetry(() => import('./components/SystemDataBackupModal').then((m) => ({ default: m.SystemDataBackupModal })));
@@ -3305,60 +3305,6 @@ export default function App() {
           />
         )}
 
-        {isSearchModalOpen && (
-          <GlobalCommandPaletteModal
-            isOpen={isSearchModalOpen}
-            onClose={() => setIsSearchModalOpen(false)}
-            speechSpeed={speechSpeed}
-            onNavigateTab={(tab, subTab) => handleSetActiveTab(tab, subTab)}
-            onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
-            onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
-            onOpenScenarioModal={() => setIsScenarioModalOpen(true)}
-            onOpenMatchGameModal={() => setIsMatchGameModalOpen(true)}
-            onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-            onOpenSystemHealth={() => setIsSystemHealthModalOpen(true)}
-            onOpenDecomposerModal={(initialSentence?: string) => {
-              setDecomposerInitialSentence(initialSentence ? initialSentence : undefined);
-              setIsDecomposerModalOpen(true);
-            }}
-            onOpenErrorCodeModal={() => setIsErrorCodeModalOpen(true)}
-            onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
-            onPracticeDueLessons={() => {
-              setShowOnlyDueLessons(true);
-              handleSetActiveTab('daily');
-            }}
-            importedVocab={importedVocab}
-            importedLessons={importedLessons}
-            aiDailyLessons={aiDailyLessons}
-            bookmarkedLessons={bookmarkedLessons}
-            autoVocab={threeDayBundle?.vocab}
-            autoLessons={threeDayBundle?.lessons}
-            autoArticles={threeDayBundle?.articles}
-            onSelectLesson={(lessonId) => {
-              const foundInDisplayed = displayedLessons.findIndex((l) => l.id === lessonId);
-              if (foundInDisplayed >= 0) {
-                setCurrentDailyIndex(foundInDisplayed);
-              } else {
-                const foundInBase = baseLessons.findIndex((l) => l.id === lessonId);
-                if (foundInBase >= 0) {
-                  setShowOnlyImportedLessons(false);
-                  setSelectedShift('all');
-                  setCurrentDailyIndex(foundInBase);
-                } else {
-                  const target = bookmarkedLessons.find((l) => l.id === lessonId);
-                  if (target) {
-                    handleSaveImportedData([], [target]);
-                    setShowOnlyImportedLessons(false);
-                    setSelectedShift('all');
-                    setCurrentDailyIndex(0);
-                  }
-                }
-              }
-              handleSetActiveTab('daily');
-            }}
-          />
-        )}
-
         {isMatchGameModalOpen && (
           <VocabMatchGameModal
             isOpen={isMatchGameModalOpen}
@@ -3497,6 +3443,61 @@ export default function App() {
 
       <FloatingFeedbackLayer />
         </div>
+
+        {/* Outermost Unified Global Quick Search Modal (Accessible across every tab & sub-mode) */}
+        {isSearchModalOpen && (
+          <GlobalCommandPaletteModal
+            isOpen={isSearchModalOpen}
+            onClose={() => setIsSearchModalOpen(false)}
+            speechSpeed={speechSpeed}
+            onNavigateTab={(tab, subTab) => handleSetActiveTab(tab, subTab)}
+            onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
+            onOpenEmergencyModal={() => setIsEmergencyModalOpen(true)}
+            onOpenScenarioModal={() => setIsScenarioModalOpen(true)}
+            onOpenMatchGameModal={() => setIsMatchGameModalOpen(true)}
+            onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
+            onOpenSystemHealth={() => setIsSystemHealthModalOpen(true)}
+            onOpenDecomposerModal={(initialSentence?: string) => {
+              setDecomposerInitialSentence(initialSentence ? initialSentence : undefined);
+              setIsDecomposerModalOpen(true);
+            }}
+            onOpenErrorCodeModal={() => setIsErrorCodeModalOpen(true)}
+            onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
+            onPracticeDueLessons={() => {
+              setShowOnlyDueLessons(true);
+              handleSetActiveTab('daily');
+            }}
+            importedVocab={importedVocab}
+            importedLessons={importedLessons}
+            aiDailyLessons={aiDailyLessons}
+            bookmarkedLessons={bookmarkedLessons}
+            autoVocab={threeDayBundle?.vocab}
+            autoLessons={threeDayBundle?.lessons}
+            autoArticles={threeDayBundle?.articles}
+            onSelectLesson={(lessonId) => {
+              const foundInDisplayed = displayedLessons.findIndex((l) => l.id === lessonId);
+              if (foundInDisplayed >= 0) {
+                setCurrentDailyIndex(foundInDisplayed);
+              } else {
+                const foundInBase = baseLessons.findIndex((l) => l.id === lessonId);
+                if (foundInBase >= 0) {
+                  setShowOnlyImportedLessons(false);
+                  setSelectedShift('all');
+                  setCurrentDailyIndex(foundInBase);
+                } else {
+                  const target = bookmarkedLessons.find((l) => l.id === lessonId);
+                  if (target) {
+                    handleSaveImportedData([], [target]);
+                    setShowOnlyImportedLessons(false);
+                    setSelectedShift('all');
+                    setCurrentDailyIndex(0);
+                  }
+                }
+              }
+              handleSetActiveTab('daily');
+            }}
+          />
+        )}
       </ToastProvider>
     </MotionConfig>
   );

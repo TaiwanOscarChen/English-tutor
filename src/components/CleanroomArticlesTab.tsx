@@ -291,7 +291,7 @@ export const CleanroomArticlesTab: React.FC<CleanroomArticlesTabProps> = ({
                 title="把 SOP 與實戰文章帶去駕車隨身聽「📖 AOI 有聲課」立即開播"
               >
                 <Car className="w-3.5 h-3.5 shrink-0" />
-                <span>🚗 帶去車上聽</span>
+                <span>帶去車上聽</span>
               </button>
             )}
             <button
