@@ -23,6 +23,8 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { FAB_VOCAB } from '../data/fabVocab';
+import { getWordVariations } from '../data/wordVariations';
+import { getWordFamily } from '../data/wordFamilies';
 import { PRESET_ARTICLES } from '../data/presetArticles';
 import { PRESET_LESSONS } from '../data/presetLessons';
 import { Article, Lesson, VocabItem } from '../types';
@@ -373,10 +375,10 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
       action: () => void;
     }>;
 
-  // 2. Vocabularies
-  const matchedVocab = mergedVocab.filter(
-    (v) =>
-      !query ||
+  // 2. Vocabularies (null-safe matching across word, translation, word variations & word families)
+  const matchedVocab = mergedVocab.filter((v) => {
+    if (!query) return true;
+    const baseMatch =
       safeLower(v?.word).includes(query) ||
       safeLower(v?.translation).includes(query) ||
       safeLower(v?.category).includes(query) ||
@@ -384,8 +386,36 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
       safeLower(v?.taiwanPhonetic).includes(query) ||
       safeLower(v?.memoryTrick).includes(query) ||
       safeLower(v?.exampleSentence).includes(query) ||
-      safeLower(v?._sourceTag).includes(query)
-  ).slice(0, query ? 10 : 6);
+      safeLower(v?._sourceTag).includes(query);
+    if (baseMatch) return true;
+    const fam = getWordFamily(v?.word);
+    if (
+      fam &&
+      (safeLower(fam.rootWord).includes(query) ||
+        safeLower(fam.rootMeaningZh).includes(query) ||
+        fam.members.some(
+          (m) =>
+            safeLower(m?.word).includes(query) ||
+            safeLower(m?.meaningZh).includes(query)
+        ))
+    ) {
+      return true;
+    }
+    const vars = getWordVariations(v?.word);
+    if (
+      vars &&
+      (safeLower(vars.summaryZh).includes(query) ||
+        vars.variations.some(
+          (vr) =>
+            safeLower(vr?.en).includes(query) ||
+            safeLower(vr?.zh).includes(query) ||
+            safeLower(vr?.meaningZh).includes(query)
+        ))
+    ) {
+      return true;
+    }
+    return false;
+  }).slice(0, query ? 10 : 6);
 
   // 3. Articles
   const matchedArticles = mergedArticles.filter(

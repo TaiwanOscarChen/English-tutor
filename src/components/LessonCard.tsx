@@ -26,6 +26,10 @@ import { SrsCardState, MemoryRating, formatNextReviewLabel, recordLessonMistake,
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { buildDrivePlaylist, buildDriveStoryScript, sleepWithCancel, speakAsync } from '../utils/drivingAudioPlayer';
 import { buildThreeToneVariants, matchChinglishAlert } from '../utils/bilingualBridgeEngine';
+import {
+  buildSentencePolarityForms,
+  SentencePolarityMode,
+} from '../utils/sentencePolarityEngine';
 
 interface LessonCardProps {
   lesson: Lesson;
@@ -130,6 +134,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   const [builderBurstKey, setBuilderBurstKey] = useState<number>(0);
   const [quizSubMode, setQuizSubMode] = useState<'quiz' | 'laser'>('quiz');
   const [fusionSubMode, setFusionSubMode] = useState<TrainingMethodId | 'echo'>('backchaining');
+  const [polarityMode, setPolarityMode] = useState<SentencePolarityMode>('affirmative');
   const [draggedTileId, setDraggedTileId] = useState<string | null>(null);
   const [dragOverSlotIdx, setDragOverSlotIdx] = useState<number | null>(null);
   const audioActionBarRef = useRef<HTMLDivElement | null>(null);
@@ -1180,6 +1185,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
     setHighlightSvo(null);
     setIsSvoAssembled(false);
     setEchoStage('idle');
+    setPolarityMode('affirmative');
   }, [lesson.id, activeSentenceIndex]);
 
   // 切換右側分頁 / 4.變換子模式 / 句型時強制歸零水平捲動，防止任何卡片水平偏移裁切
@@ -3205,6 +3211,12 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       }
                     };
 
+                    const polaritySet = buildSentencePolarityForms(
+                      currentSentence.english,
+                      currentSentence.chinese
+                    );
+                    const activePolarityForm = polaritySet[polarityMode];
+
                     return (
                       <motion.div
                         key={`fusion-tab-${activeSentenceIndex}`}
@@ -3213,6 +3225,110 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         transition={{ duration: 0.14 }}
                         className="flex flex-col gap-2.5 flex-1 min-h-0 min-w-0 max-w-full overflow-x-hidden"
                       >
+                        {/* ⚡ 一秒三態轉換（✅ 肯定 / ❌ 否定 / ❓ 疑問） */}
+                        <div
+                          id="daily-fusion-polarity-panel"
+                          className="rounded-xl bg-slate-950/95 border border-cyan-500/35 p-2.5 space-y-2 shrink-0 min-w-0 max-w-full overflow-x-hidden"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <span className="text-[11px] font-black text-cyan-300 flex items-center gap-1 whitespace-nowrap">
+                              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                              <span>一秒三態轉換</span>
+                            </span>
+                            <div
+                              className="inline-flex items-center gap-1 bg-slate-900 p-0.5 rounded-lg border border-slate-800 max-w-full"
+                              role="group"
+                              aria-label="肯定否定疑問三態切換"
+                            >
+                              {(
+                                [
+                                  {
+                                    mode: 'affirmative' as const,
+                                    label: '✅ 肯定',
+                                    activeClass: 'bg-emerald-400 text-slate-950 font-black',
+                                  },
+                                  {
+                                    mode: 'negative' as const,
+                                    label: '❌ 否定',
+                                    activeClass: 'bg-rose-400 text-slate-950 font-black',
+                                  },
+                                  {
+                                    mode: 'question' as const,
+                                    label: '❓ 疑問',
+                                    activeClass: 'bg-cyan-400 text-slate-950 font-black',
+                                  },
+                                ] as const
+                              ).map((opt) => {
+                                const isSel = polarityMode === opt.mode;
+                                return (
+                                  <button
+                                    key={opt.mode}
+                                    id={`polarity-btn-${opt.mode}`}
+                                    type="button"
+                                    aria-pressed={isSel}
+                                    onClick={() => {
+                                      playSnap();
+                                      setPolarityMode(opt.mode);
+                                      speakEnglish(polaritySet[opt.mode].english, currentSpeed);
+                                    }}
+                                    className={`px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                                      isSel
+                                        ? opt.activeClass
+                                        : 'font-bold text-slate-300 hover:text-white hover:bg-slate-800'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 min-w-0">
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="font-en text-sm sm:text-base font-extrabold text-white leading-snug break-words flex flex-wrap items-baseline gap-x-1 gap-y-0.5">
+                                {activePolarityForm.tokens.map((tok, tIdx) => {
+                                  const isPunct = /^[?!.,]$/.test(tok.text);
+                                  return (
+                                    <span
+                                      key={`pol-tok-${tIdx}`}
+                                      className={
+                                        tok.changed
+                                          ? polarityMode === 'negative'
+                                            ? 'px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 border border-rose-400/50 font-black'
+                                            : 'px-1.5 py-0.5 rounded bg-cyan-500/25 text-cyan-200 border border-cyan-400/50 font-black'
+                                          : isPunct
+                                          ? '-ml-1'
+                                          : ''
+                                      }
+                                    >
+                                      {tok.text}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                              <div className="text-xs font-bold text-amber-200/95 break-words">
+                                {activePolarityForm.chinese}
+                              </div>
+                              <div className="text-[10.5px] text-slate-400 leading-snug break-words">
+                                💡 {activePolarityForm.grammarHintZh}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playSnap();
+                                speakEnglish(activePolarityForm.english, currentSpeed);
+                              }}
+                              aria-label={`朗讀${activePolarityForm.label}句型`}
+                              className="shrink-0 w-8 h-8 rounded-lg bg-slate-950 hover:bg-amber-400/20 text-amber-300 border border-slate-700 hover:border-amber-400/60 flex items-center justify-center cursor-pointer transition-colors"
+                              title="再聽一次這句"
+                            >
+                              <Volume2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
                         {/* 4 大國際語言學學句法 + 回音替換 切換條 */}
                         <div className="grid grid-cols-5 gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 shrink-0 min-w-0 max-w-full">
                           {[

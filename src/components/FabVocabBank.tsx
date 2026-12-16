@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { FAB_VOCAB } from '../data/fabVocab';
 import { VocabItem, UserDiagnostics } from '../types';
-import { Search, Volume2, Zap, Timer, CheckCircle2, XCircle, Trophy, RefreshCw, X, ShieldAlert, Gamepad2, FileText, StickyNote, Copy, Check, Layers, Cpu, Activity, Wrench, Upload, FolderOpen, ChevronDown, SlidersHorizontal, Square } from 'lucide-react';
+import { Search, Volume2, Zap, Timer, CheckCircle2, XCircle, Trophy, RefreshCw, X, ShieldAlert, Gamepad2, FileText, StickyNote, Copy, Check, Layers, Cpu, Activity, Wrench, Upload, FolderOpen, ChevronDown, SlidersHorizontal, Square, Car } from 'lucide-react';
 import { speakEnglish, speakSingleEnglishWord, speakChinese, cancelSpeech } from '../utils/speech';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
@@ -19,6 +19,11 @@ import { queueAutoServerSync } from '../utils/serverSyncService';
 import { mergeDedupedVocab } from '../utils/vocabMerge';
 import { DailyPack } from '../utils/dailySyncHub';
 import { getDualWorldWordUsage } from '../utils/bilingualBridgeEngine';
+import { DriveVocabFilterId } from '../utils/driveKnowledgeRadioEngine';
+import { getWordVariations } from '../data/wordVariations';
+import { WordVariationCard } from './WordVariationCard';
+import { getWordFamily } from '../data/wordFamilies';
+import { WordFamilyCard } from './WordFamilyCard';
 
 interface FabVocabBankProps {
   speechSpeed: number;
@@ -28,6 +33,7 @@ interface FabVocabBankProps {
   importedVocab?: VocabItem[];
   onOpenMediaImportModal?: () => void;
   dailyPack?: DailyPack;
+  onSendToDrive?: (req: { vocabFilter: DriveVocabFilterId; vocabSearch?: string }) => void;
 }
 
 interface QuestionItem {
@@ -58,6 +64,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
   importedVocab = [],
   onOpenMediaImportModal,
   dailyPack,
+  onSendToDrive,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -276,6 +283,28 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
     const qLower = String(searchTerm ?? '').toLowerCase();
     const list = allVocabList.filter((item) => {
       const exZh = String(item.exampleTranslation || item.exampleSentenceZh || '');
+      const wordVar = getWordVariations(item.word);
+      const matchesVariations = wordVar
+        ? String(wordVar.summaryZh ?? '').toLowerCase().includes(qLower) ||
+          wordVar.variations.some(
+            (v) =>
+              String(v.en ?? '').toLowerCase().includes(qLower) ||
+              String(v.zh ?? '').toLowerCase().includes(qLower) ||
+              String(v.meaningZh ?? '').toLowerCase().includes(qLower) ||
+              String(v.role ?? '').toLowerCase().includes(qLower)
+          )
+        : false;
+      const wordFam = getWordFamily(item.word);
+      const matchesFamily = wordFam
+        ? String(wordFam.rootWord ?? '').toLowerCase().includes(qLower) ||
+          String(wordFam.rootMeaningZh ?? '').toLowerCase().includes(qLower) ||
+          wordFam.members.some(
+            (m) =>
+              String(m.word ?? '').toLowerCase().includes(qLower) ||
+              String(m.meaningZh ?? '').toLowerCase().includes(qLower) ||
+              String(m.morphTipZh ?? '').toLowerCase().includes(qLower)
+          )
+        : false;
       const matchesSearch =
         !qLower ||
         String(item.word ?? '').toLowerCase().includes(qLower) ||
@@ -283,7 +312,9 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
         String(item.taiwanPhonetic ?? '').toLowerCase().includes(qLower) ||
         String(item.exampleSentence ?? '').toLowerCase().includes(qLower) ||
         exZh.toLowerCase().includes(qLower) ||
-        String(userNotes[item.id] ?? '').toLowerCase().includes(qLower);
+        String(userNotes[item.id] ?? '').toLowerCase().includes(qLower) ||
+        matchesVariations ||
+        matchesFamily;
 
       const matchesCategory =
         selectedCategory === 'all' ||
@@ -541,6 +572,32 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
             )}
           </div>
 
+          <div className="flex items-center gap-2 shrink-0">
+            {onSendToDrive && (
+              <button
+                id="vocab-btn-send-to-drive"
+                type="button"
+                onClick={() => {
+                  playClickSound();
+                  const mappedFilter: DriveVocabFilterId =
+                    selectedCategory === 'imported'
+                      ? 'imported'
+                      : selectedCategory === 'equipment' || selectedCategory === 'process'
+                      ? 'equipment'
+                      : 'all';
+                  onSendToDrive({
+                    vocabFilter: mappedFilter,
+                    vocabSearch: searchTerm.trim() || undefined,
+                  });
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-black bg-amber-400 hover:bg-amber-300 text-slate-950 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+                title="把目前篩選的單字直接帶到駕車隨身聽「📚 單字講堂」立即開播"
+              >
+                <Car className="w-3.5 h-3.5 shrink-0" />
+                <span>🚗 帶去車上聽</span>
+              </button>
+            )}
+
           <div ref={studyToolsRef} className="relative z-50 shrink-0">
             <button
               type="button"
@@ -647,6 +704,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
               </div>
             )}
           </div>
+          </div>
         </div>
 
         {/* Category Pills Filter */}
@@ -740,9 +798,24 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                 同步自今日 5 句特訓 · 點擊立刻朗讀
               </span>
             </div>
-            <span className="text-[11px] font-mono text-amber-200/80 tabular-nums">
-              {dailyCoreVocabItems.length} 詞置頂
-            </span>
+            <div className="flex items-center gap-2">
+              {onSendToDrive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    onSendToDrive({ vocabFilter: 'daily-core' });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                  title="把今日核心單字帶到車上用「單字講堂」邊開車邊聽"
+                >
+                  <span>🚗 車上聽今日詞</span>
+                </button>
+              )}
+              <span className="text-[11px] font-mono text-amber-200/80 tabular-nums">
+                {dailyCoreVocabItems.length} 詞置頂
+              </span>
+            </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {dailyCoreVocabItems.map((v) => {
@@ -1251,6 +1324,30 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                       </div>
                     );
                   })()}
+
+                  {/* 🔄 一字多用變身（同字 3 句連學） */}
+                  <WordVariationCard
+                    word={item.word}
+                    speechSpeed={speechSpeed}
+                    compact
+                    onSpeakSentence={(en) => {
+                      playClickSound();
+                      stopPhonicsSequence();
+                      speakEnglish(en, speechSpeed);
+                    }}
+                  />
+
+                  {/* 🌳 字族親戚串聯（Word Families） */}
+                  <WordFamilyCard
+                    word={item.word}
+                    speechSpeed={speechSpeed}
+                    compact
+                    onSpeakWord={(w) => {
+                      playClickSound();
+                      stopPhonicsSequence();
+                      speakSingleEnglishWord(w, Math.max(0.75, Math.min(1.0, speechSpeed)));
+                    }}
+                  />
 
                   {/* Personal User Note preview if exists */}
                   {hasUserNote && (

@@ -191,22 +191,26 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
         </div>
 
         {/* Action Controls */}
-        {bookmarkedLessons.length > 0 && (
+        {(bookmarkedLessons.length > 0 || Boolean(onSendToDriveBookmarks)) && (
           <div className="flex items-center gap-2 self-stretch sm:self-auto shrink-0 flex-wrap">
             {onSendToDriveBookmarks && (
               <button
+                id="bookmarks-btn-send-to-drive"
                 type="button"
                 onClick={() => {
                   playClickSound();
                   onSendToDriveBookmarks();
                 }}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer shadow-sm whitespace-nowrap"
-                title="切換到隨身聽並僅針對收藏金句進行背景連播"
+                title="切換到駕車隨身聽「⭐ 收藏與筆記」並立即開始溫和強化播放"
               >
                 <Car className="w-3.5 h-3.5 shrink-0" />
-                <span>隨身聽連播收藏</span>
+                <span>🚗 帶去車上聽</span>
               </button>
             )}
+
+            {bookmarkedLessons.length > 0 && (
+            <>
 
             <button
               type="button"
@@ -249,6 +253,8 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
               {copiedAll ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-amber-400" />}
               <span>{copiedAll ? '已複製全部！' : '匯出文字筆記'}</span>
             </button>
+            </>
+            )}
           </div>
         )}
       </div>

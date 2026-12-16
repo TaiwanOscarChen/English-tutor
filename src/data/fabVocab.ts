@@ -1,7 +1,10 @@
 import { VocabItem } from "../types";
 export type { VocabItem } from "../types";
-import { getWordKKPhonetic } from "../utils/wordDictionary";
+import { getWordKKPhonetic, lookupWordDefinition } from "../utils/wordDictionary";
 import { sanitizeVocabItemToPublicSafe } from "../utils/pipSanitizer";
+import { CORE_WORD_VARIATIONS } from "./wordVariations";
+import { CORE_WORD_FAMILIES } from "./wordFamilies";
+import { getMandarinPhoneticFromSentence } from "../utils/lessonSentenceHelper";
 
 const RAW_FAB_VOCAB: VocabItem[] = [
   {
@@ -501,7 +504,118 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   }
 ];
 
-export const FAB_VOCAB: VocabItem[] = RAW_FAB_VOCAB.map((item) => {
+const existingRawWordKeys = new Set(
+  RAW_FAB_VOCAB.map((item) =>
+    String(item.word ?? '')
+      .replace(/\s*[\(（][^\)）]*[\)）]/g, '')
+      .trim()
+      .toLowerCase()
+  )
+);
+
+const POLYSEMOUS_CORE_VOCAB: VocabItem[] = CORE_WORD_VARIATIONS.filter(
+  (entry) => !existingRawWordKeys.has(entry.word.toLowerCase())
+).map((entry, idx) => {
+  const dict = lookupWordDefinition(entry.word);
+  const firstVar = entry.variations[0];
+  const displayWord = entry.word.charAt(0).toUpperCase() + entry.word.slice(1);
+  const roleParts = Array.from(
+    new Set(
+      entry.variations.map((v) =>
+        v.role === '動作 V' ? 'v.' : v.role === '東西 O' ? 'n.' : 'adj.'
+      )
+    )
+  ).join(' / ');
+  const meaningsSummary = entry.variations.map((v) => v.meaningZh).join(' / ');
+  const kkPhonetic = dict?.kkPhonetic || getWordKKPhonetic(entry.word) || '';
+  const mandarinSound =
+    dict?.mandarinPhonetic || getMandarinPhoneticFromSentence(entry.word) || `【 ${displayWord} 】`;
+  const category: VocabItem['category'] =
+    firstVar.scene === '🏭 廠區'
+      ? idx % 2 === 0
+        ? 'equipment'
+        : 'maintenance'
+      : 'communication';
+
+  return {
+    id: `v-var-${entry.word}`,
+    word: displayWord,
+    kkPhonetic,
+    partOfSpeech: roleParts || 'v. / n.',
+    translation: meaningsSummary,
+    taiwanPhonetic: mandarinSound,
+    mandarinPhonetic: mandarinSound,
+    memoryTrick: `🔄 一字變身：${entry.summaryZh}（換位置就換意思，一次記 3 句！）`,
+    cleanroomContext: `高頻變身核心字：在廠區與日常常依句中位置切換詞性（${entry.summaryZh}）。`,
+    exampleSentence: firstVar.en,
+    exampleTranslation: firstVar.zh,
+    exampleSentenceZh: firstVar.zh,
+    category,
+  };
+});
+
+const coveredVocabKeys = new Set([
+  ...existingRawWordKeys,
+  ...POLYSEMOUS_CORE_VOCAB.map((item) => item.word.trim().toLowerCase()),
+]);
+
+const WORD_FAMILY_CORE_VOCAB: VocabItem[] = CORE_WORD_FAMILIES.filter(
+  (fam) => !coveredVocabKeys.has(fam.rootWord.toLowerCase())
+).map((fam) => {
+  const dict = lookupWordDefinition(fam.rootWord);
+  const displayWord = fam.rootWord.charAt(0).toUpperCase() + fam.rootWord.slice(1);
+  const kkPhonetic = dict?.kkPhonetic || getWordKKPhonetic(fam.rootWord) || '';
+  const mandarinSound =
+    dict?.mandarinPhonetic || getMandarinPhoneticFromSentence(fam.rootWord) || `【 ${displayWord} 】`;
+  const memberListText = fam.members.map((m) => `${m.word}（${m.meaningZh}）`).join('、');
+  const exampleByRoot: Record<string, { en: string; zh: string; pos: string; cat: VocabItem['category'] }> = {
+    align: {
+      en: 'Align the wafer stage.',
+      zh: '對準晶圓載台。',
+      pos: 'v.',
+      cat: 'equipment',
+    },
+    safe: {
+      en: 'Keep the area safe.',
+      zh: '保持現場區域安全。',
+      pos: 'adj.',
+      cat: 'safety',
+    },
+    inspect: {
+      en: 'Inspect the wafer surface.',
+      zh: '檢測晶圓表面。',
+      pos: 'v.',
+      cat: 'process',
+    },
+  };
+  const ex = exampleByRoot[fam.rootWord.toLowerCase()] || {
+    en: `Check the ${fam.rootWord.toLowerCase()} status.`,
+    zh: `確認${fam.rootMeaningZh}狀態。`,
+    pos: 'v. / n.',
+    cat: 'equipment' as VocabItem['category'],
+  };
+  return {
+    id: `v-fam-${fam.rootWord}`,
+    word: displayWord,
+    kkPhonetic,
+    partOfSpeech: ex.pos,
+    translation: fam.rootMeaningZh,
+    taiwanPhonetic: mandarinSound,
+    mandarinPhonetic: mandarinSound,
+    memoryTrick: `🌳 字族親戚：${fam.rootWord}（${fam.rootMeaningZh}）→ ${memberListText}`,
+    cleanroomContext: `晶圓廠與日常核心字根，記住 ${fam.rootWord} 就能一次看懂 ${fam.members.map((m) => m.word).join(' / ')}。`,
+    exampleSentence: ex.en,
+    exampleTranslation: ex.zh,
+    exampleSentenceZh: ex.zh,
+    category: ex.cat,
+  };
+});
+
+export const FAB_VOCAB: VocabItem[] = [
+  ...RAW_FAB_VOCAB,
+  ...POLYSEMOUS_CORE_VOCAB,
+  ...WORD_FAMILY_CORE_VOCAB,
+].map((item) => {
   const sanitized = sanitizeVocabItemToPublicSafe(item).item;
   return {
     ...sanitized,

@@ -27,6 +27,8 @@ import {
 import { TiltCard } from './TiltCard';
 import { DualCodingIcon } from './DualCodingIcon';
 import { buildCodeSwitchingBridge, getDualWorldWordUsage } from '../utils/bilingualBridgeEngine';
+import { WordVariationCard } from './WordVariationCard';
+import { WordFamilyCard } from './WordFamilyCard';
 
 export type AnnotationLevel = 'full' | 'kk' | 'raw';
 
@@ -1408,6 +1410,36 @@ export const InteractiveSentenceViewer = React.forwardRef<
                   </div>
                 );
               })()}
+
+              {/* 🔄 一字多用變身（同字 3 句連學） */}
+              <WordVariationCard
+                word={selectedWord.word}
+                speechSpeed={speechSpeed}
+                onSpeakSentence={(en) => {
+                  playSnap();
+                  isStartingStepRef.current = true;
+                  try {
+                    speakEnglish(en, speechSpeed);
+                  } finally {
+                    isStartingStepRef.current = false;
+                  }
+                }}
+              />
+
+              {/* 🌳 字族親戚串聯（Word Families） */}
+              <WordFamilyCard
+                word={selectedWord.word}
+                speechSpeed={speechSpeed}
+                onSpeakWord={(w) => {
+                  playSnap();
+                  isStartingStepRef.current = true;
+                  try {
+                    speakSingleEnglishWord(w, Math.max(0.75, Math.min(1.0, speechSpeed)));
+                  } finally {
+                    isStartingStepRef.current = false;
+                  }
+                }}
+              />
 
               {/* 外部免費權威詞典與真人影音發音快連 */}
               <div className="pt-2 mt-1 border-t border-slate-800/80 flex flex-wrap items-center gap-2">

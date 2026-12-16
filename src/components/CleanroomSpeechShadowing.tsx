@@ -38,6 +38,7 @@ import { playSnap, playSuccess } from '../utils/uiSound';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { Lesson } from '../types';
 import { DailyPack, getDailyPackSignature, seededShuffle } from '../utils/dailySyncHub';
+import { isSelfTalkLesson } from '../data/driveExpandedLessons';
 
 const SHADOWING_SCORES_KEY = 'fse_shadowing_scores_v1';
 
@@ -62,7 +63,7 @@ function loadShadowingScores(): Record<string, number> {
 
 export interface ShadowingScenario {
   id: string;
-  category: 'aoi' | 'handover' | 'pm' | 'defect' | 'recipe' | 'daily';
+  category: 'aoi' | 'handover' | 'pm' | 'defect' | 'recipe' | 'daily' | 'self_talk';
   categoryLabel: string;
   title: string;
   targetEnglish: string;
@@ -226,7 +227,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   const [matchedKeywords, setMatchedKeywords] = useState<string[]>([]);
   const [missingKeywords, setMissingKeywords] = useState<string[]>([]);
   const [audioLevel, setAudioLevel] = useState<number>(0);
-  const [activeCategory, setActiveCategory] = useState<'all' | 'daily' | 'aoi' | 'machine' | 'handover' | 'pm' | 'defect' | 'recipe'>('all');
+  const [activeCategory, setActiveCategory] = useState<'all' | 'daily' | 'self_talk' | 'aoi' | 'machine' | 'handover' | 'pm' | 'defect' | 'recipe'>('all');
   const [isPlayingReference, setIsPlayingReference] = useState<boolean>(false);
   const [speechSupported, setSpeechSupported] = useState<boolean>(true);
 
@@ -278,10 +279,13 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
       if (!cleanEn) return null;
       const words = cleanEn.replace(/[^a-zA-Z0-9\s-]/g, '').split(/\s+/).filter((w) => w.length >= 3);
       const keywords = words.slice(-Math.min(2, words.length));
+      const isSelfTalk = isSelfTalkLesson(l);
       return {
         id: `sh-lesson-${l.id}`,
-        category: 'daily',
-        categoryLabel: isToday
+        category: isSelfTalk ? 'self_talk' : 'daily',
+        categoryLabel: isSelfTalk
+          ? '🗣️ 自言自語'
+          : isToday
           ? `今日精選 (${dailyPack?.mmdd || '今日'})`
           : l.isImported || l.category === 'custom-imported'
           ? '自訂導入句型'
@@ -291,7 +295,9 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         chinese: l.chinese_translation || '晶圓廠工程實戰句型',
         phoneticNotes: l.phonetic_taiwan || '',
         fabKeywords: keywords.length > 0 ? keywords : [cleanEn],
-        tips: l.memory_trick || '注意核心動詞與晶圓廠機台受詞的重音節奏。',
+        tips: isSelfTalk
+          ? `🗣️ 實況自言自語：試著跟著現在的動作，用英文轉播給自己聽！${l.memory_trick ? ` ${l.memory_trick}` : ''}`
+          : l.memory_trick || '注意核心動詞與晶圓廠機台受詞的重音節奏。',
         difficulty: cleanEn.split(/\s+/).length > 6 ? 'Medium' : 'Easy',
         isToday,
       };
@@ -1222,11 +1228,12 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
       ) : (
         <>
 
-      {/* Simplified 4-Group Category Tabs with Gliding Active Pill */}
-      <div className="grid grid-cols-4 gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/90 text-xs">
+      {/* Simplified 5-Group Category Tabs with Gliding Active Pill */}
+      <div className="grid grid-cols-5 gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800/90 text-xs">
         {[
           { id: 'all', label: '全部' },
           { id: 'daily', label: '每日教材' },
+          { id: 'self_talk', label: '🗣️ 自言自語' },
           { id: 'aoi', label: 'AOI 光學' },
           { id: 'machine', label: '機台實務' },
         ].map(cat => {

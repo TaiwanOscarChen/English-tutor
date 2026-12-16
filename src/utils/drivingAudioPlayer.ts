@@ -1,4 +1,5 @@
 import { Lesson } from '../types';
+import { isSelfTalkLesson } from '../data/driveExpandedLessons';
 import {
   cleanEnglishText,
   preprocessSpeechText,
@@ -1020,13 +1021,19 @@ function buildElementaryLessonPlan(
 
   const easyUpgradeZh = `前面加一個 Please，就變成「${easyUpgradeTranslationZh.replace(/。$/, '')}」，現場請同事幫忙超自然。`;
 
-  // 5. 自然口語情境導入（像資深同事在副駕聊天，完全對應真實中文與真實英文）
+  // 5. 自然口語情境導入（像資深同事在副駕聊天，自言自語句集則啟動專屬實況轉播引導）
+  const isSelfTalk = isSelfTalkLesson(item.rawLesson);
   const buddyIntros = [
     `開車放輕鬆，想像一下，${sceneBackdrop}，這時候想表達「${simpleChinese}」，先聽這句道地英文怎麼唸。`,
     `來，帶入一下現場畫面，${sceneBackdrop}，要跟同事說「${simpleChinese}」，我們拆開來聽超好記。`,
     `這句在現場非常實用，當${sceneBackdrop}，你想說「${simpleChinese}」，先跟著耳朵聽一次。`,
   ];
-  const buddyIntroZh = preprocessSpeechText(buddyIntros[trackIndex % buddyIntros.length], false);
+  const buddyIntroZh = isSelfTalk
+    ? preprocessSpeechText(
+        `試著跟著現在的動作，用英文轉播給自己聽！想說「${simpleChinese}」，先聽這句道地英文。`,
+        false
+      )
+    : preprocessSpeechText(buddyIntros[trackIndex % buddyIntros.length], false);
 
   // 6. 逐塊對應的流暢中文統整（精準對應 2 塊或 3 塊，絕不硬湊不存在的第三拍）
   const beatLabels = ['第一塊', '第二塊', '第三塊', '第四塊'];
@@ -1077,7 +1084,12 @@ export function buildDriveStoryScript(
   let chapterTag = '無塵室現場應用';
   let sceneBackdrop = '剛巡檢到機台旁邊，正好要跟同事確認進度';
 
-  if (combined.includes('log') || combined.includes('secs') || combined.includes('cim') || combined.includes('日誌') || combined.includes('通訊')) {
+  const isSelfTalk = isSelfTalkLesson(item.rawLesson);
+  if (isSelfTalk) {
+    domain = 'self-talk';
+    chapterTag = '🗣️ 自言自語';
+    sceneBackdrop = '就在當下，把眼前正在做的動作直接用英文講給自己聽';
+  } else if (combined.includes('log') || combined.includes('secs') || combined.includes('cim') || combined.includes('日誌') || combined.includes('通訊')) {
     domain = 'log';
     chapterTag = '日誌與連線查修';
     sceneBackdrop = '機台跟主機剛好不同步，你正盯著電腦翻查紀錄';
@@ -1112,7 +1124,7 @@ export function buildDriveStoryScript(
   }
 
   const epNum = safeTrackIndex + 1;
-  const episodeTitle = `實戰 ${epNum} · ${cleanScene}`;
+  const episodeTitle = isSelfTalk ? `🗣️ 自言自語 ${epNum} · ${cleanScene}` : `實戰 ${epNum} · ${cleanScene}`;
 
   // 第 1 拍：自然口語情境引入
   const openingStyles = [
@@ -1120,7 +1132,9 @@ export function buildDriveStoryScript(
     `現場情境：${sceneBackdrop}，當你要講「${cleanZh}」，英文這樣說最自然。`,
     `帶入一下畫面，${sceneBackdrop}，要跟同事說「${cleanZh}」，來聽聽看。`,
   ];
-  const openingNarration = openingStyles[safeTrackIndex % openingStyles.length];
+  const openingNarration = isSelfTalk
+    ? `試著跟著現在的動作，用英文轉播給自己聽！想表達「${cleanZh}」，先聽一次道地英文。`
+    : openingStyles[safeTrackIndex % openingStyles.length];
 
   // 情境語塊拆解法（預設輕鬆學習模式，確保每個語塊 100% 與真實英文原句逐字對齊）
   const elementary = buildElementaryLessonPlan(item, sceneBackdrop, safeTrackIndex);

@@ -17,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Trophy,
   Volume2,
 } from 'lucide-react';
 import {
@@ -31,7 +32,38 @@ import {
   STORY_BATCH_TOPICS,
 } from '../data/driveMiniStories';
 import { speakEnglish } from '../utils/speech';
-import { playClickSound } from '../utils/audioEffects';
+import {
+  playClickSound,
+  playDriveSpeakStartCue,
+  playSuccessChime,
+} from '../utils/audioEffects';
+
+const FLUENCY_ROUNDS = [
+  {
+    round: 1,
+    seconds: 20,
+    title: '第 1 輪（20 秒）',
+    guidance: '慢慢看詞順完 4 句，不用急，先把故事脈絡說出來。',
+    badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50',
+    ringColor: '#22d3ee',
+  },
+  {
+    round: 2,
+    seconds: 15,
+    title: '第 2 輪（15 秒）',
+    guidance: '減少停頓再講一遍，語氣比剛才更順一點！',
+    badgeClass: 'bg-amber-400/20 text-amber-200 border-amber-400/50',
+    ringColor: '#fbbf24',
+  },
+  {
+    round: 3,
+    seconds: 10,
+    title: '第 3 輪（10 秒）',
+    guidance: '最後衝刺！流利脫口說完 4 句就立刻過關慶祝！',
+    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
+    ringColor: '#34d399',
+  },
+] as const;
 
 export type MiniStoryCatalogFilter = 'all' | DriveMiniStoryTheme | 'ai';
 
@@ -106,14 +138,92 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
   const [isKeywordRetellMode, setIsKeywordRetellMode] = useState<boolean>(false);
   const [revealedSceneMap, setRevealedSceneMap] = useState<Record<number, boolean>>({});
 
+  // Feature 4: 🏃 20→15→10 秒流利度三輪挑戰（Paul Nation 4-3-2 迷你版）
+  const [isFluencyMode, setIsFluencyMode] = useState<boolean>(false);
+  const [fluencyRoundIdx, setFluencyRoundIdx] = useState<number>(0); // 0 -> 20s, 1 -> 15s, 2 -> 10s
+  const [fluencyPhase, setFluencyPhase] = useState<'ready' | 'running' | 'paused' | 'celebrate'>('ready');
+  const [fluencyMsLeft, setFluencyMsLeft] = useState<number>(FLUENCY_ROUNDS[0].seconds * 1000);
+
   const safeIdx = stories.length > 0 ? Math.min(activeStoryIndex, stories.length - 1) : 0;
   const activeStory = stories[safeIdx] || stories[0];
   const activeScene = activeStory?.scenes?.[activeSceneIndex] || activeStory?.scenes?.[0];
 
-  // Reset per-scene answer reveals when switching to another story
+  // Reset per-scene answer reveals & fluency challenge when switching to another story
   useEffect(() => {
     setRevealedSceneMap({});
+    setFluencyRoundIdx(0);
+    setFluencyPhase('ready');
+    setFluencyMsLeft(FLUENCY_ROUNDS[0].seconds * 1000);
   }, [activeStory?.id]);
+
+  // Smooth 100ms rhythm halo timer for 20→15→10s fluency rounds (no fail state, gentle positive progression)
+  useEffect(() => {
+    if (!isFluencyMode || fluencyPhase !== 'running') return;
+    const tick = window.setInterval(() => {
+      setFluencyMsLeft((prev) => {
+        if (prev <= 100) {
+          return 0;
+        }
+        return prev - 100;
+      });
+    }, 100);
+    return () => window.clearInterval(tick);
+  }, [isFluencyMode, fluencyPhase]);
+
+  // Auto-advance smoothly when a round finishes
+  useEffect(() => {
+    if (!isFluencyMode || fluencyPhase !== 'running' || fluencyMsLeft > 0) return;
+    if (fluencyRoundIdx < FLUENCY_ROUNDS.length - 1) {
+      const nextRound = fluencyRoundIdx + 1;
+      playDriveSpeakStartCue();
+      setFluencyRoundIdx(nextRound);
+      setFluencyMsLeft(FLUENCY_ROUNDS[nextRound].seconds * 1000);
+    } else {
+      playSuccessChime();
+      setFluencyPhase('celebrate');
+    }
+  }, [isFluencyMode, fluencyPhase, fluencyMsLeft, fluencyRoundIdx]);
+
+  const handleToggleFluencyMode = () => {
+    playClickSound();
+    setIsFluencyMode((prev) => {
+      const next = !prev;
+      if (next) {
+        if (isPlaying) {
+          onTogglePlayPause();
+        }
+        setIsKeywordRetellMode(false);
+        setFluencyRoundIdx(0);
+        setFluencyMsLeft(FLUENCY_ROUNDS[0].seconds * 1000);
+        setFluencyPhase('running');
+        playDriveSpeakStartCue();
+      } else {
+        setFluencyPhase('ready');
+      }
+      return next;
+    });
+  };
+
+  const handleAdvanceFluencyRound = () => {
+    playClickSound();
+    if (fluencyRoundIdx < FLUENCY_ROUNDS.length - 1) {
+      const nextRound = fluencyRoundIdx + 1;
+      playDriveSpeakStartCue();
+      setFluencyRoundIdx(nextRound);
+      setFluencyMsLeft(FLUENCY_ROUNDS[nextRound].seconds * 1000);
+      setFluencyPhase('running');
+    } else {
+      playSuccessChime();
+      setFluencyPhase('celebrate');
+    }
+  };
+
+  const handleRestartFluency = () => {
+    playDriveSpeakStartCue();
+    setFluencyRoundIdx(0);
+    setFluencyMsLeft(FLUENCY_ROUNDS[0].seconds * 1000);
+    setFluencyPhase('running');
+  };
 
   const aiStoriesCount = useMemo(
     () => stories.filter((s) => Boolean(s.isDailyAi)).length,
@@ -478,14 +588,16 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             </div>
           </div>
 
-          {/* Keyword Retell Toggle */}
-          <div className="flex items-center gap-1.5">
+          {/* Keyword Retell Toggle + 🏃 Paul Nation 4-3-2 Mini Fluency Challenge */}
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               id="drive-btn-keyword-retell"
               type="button"
               aria-pressed={isKeywordRetellMode}
               onClick={() => {
                 playClickSound();
+                setIsFluencyMode(false);
+                setFluencyPhase('ready');
                 setIsKeywordRetellMode((prev) => {
                   const next = !prev;
                   if (next) setRevealedSceneMap({});
@@ -505,6 +617,21 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                 <Eye className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>🧩 關鍵詞複述：{isKeywordRetellMode ? '開' : '關'}</span>
+            </button>
+
+            <button
+              id="drive-btn-fluency-432"
+              type="button"
+              aria-pressed={isFluencyMode}
+              onClick={handleToggleFluencyMode}
+              className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                isFluencyMode
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
+                  : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-400/45'
+              }`}
+              title="Paul Nation 4-3-2 迷你版：只看 4 個中文關鍵詞，用 20 秒 → 15 秒 → 10 秒連講三輪練出脫口流利度"
+            >
+              <span>🏃 三輪流利練</span>
             </button>
 
             {isKeywordRetellMode && anyRevealed && (
@@ -591,7 +718,256 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
           )}
         </div>
 
-        {/* 4-Scene Interactive Script Timeline */}
+        {/* 🏃 20→15→10 秒流利度三輪挑戰舞台 OR 4-Scene Interactive Script Timeline */}
+        {isFluencyMode ? (() => {
+          const currentRoundMeta = FLUENCY_ROUNDS[fluencyRoundIdx] || FLUENCY_ROUNDS[0];
+          const totalMs = currentRoundMeta.seconds * 1000;
+          const remainingRatio = Math.max(0, Math.min(1, fluencyMsLeft / totalMs));
+          const elapsedRatio = 1 - remainingRatio;
+          const activeBeatIdx =
+            fluencyPhase === 'celebrate'
+              ? 3
+              : Math.min(3, Math.floor(elapsedRatio * Math.max(1, storyKeywords.length)));
+          const ringRadius = 42;
+          const ringCircumference = 2 * Math.PI * ringRadius;
+          const ringDashOffset = ringCircumference * (1 - remainingRatio);
+          const secondsDisplay = Math.ceil(fluencyMsLeft / 1000);
+
+          return (
+            <div
+              id="drive-story-fluency-432-stage"
+              className="rounded-2xl bg-slate-950/95 border border-amber-400/45 p-3.5 sm:p-4 space-y-3.5 min-w-0 max-w-full"
+            >
+              {/* Round Stepper Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {FLUENCY_ROUNDS.map((r, rIdx) => {
+                    const isDone = fluencyPhase === 'celebrate' || rIdx < fluencyRoundIdx;
+                    const isCurr = fluencyPhase !== 'celebrate' && rIdx === fluencyRoundIdx;
+                    return (
+                      <button
+                        key={r.round}
+                        type="button"
+                        onClick={() => {
+                          playDriveSpeakStartCue();
+                          setFluencyRoundIdx(rIdx);
+                          setFluencyMsLeft(r.seconds * 1000);
+                          setFluencyPhase('running');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap ${
+                          isCurr
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : isDone
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
+                            : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+                        }`}
+                      >
+                        {isDone ? '✓ ' : ''}
+                        {r.title}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setIsFluencyMode(false);
+                    setFluencyPhase('ready');
+                  }}
+                  className="text-[11px] font-bold text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer whitespace-nowrap"
+                >
+                  回到故事腳本
+                </button>
+              </div>
+
+              {fluencyPhase === 'celebrate' ? (
+                <div className="rounded-2xl bg-emerald-950/35 border border-emerald-400/50 p-4 text-center space-y-3">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-400/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300">
+                    <Trophy className="w-6 h-6" />
+                  </div>
+                  <div className="space-y-1">
+                    <h4 className="text-base sm:text-lg font-black text-emerald-200">
+                      🎉 20 → 15 → 10 秒流利度三輪過關！
+                    </h4>
+                    <p className="text-xs text-slate-300">
+                      你剛剛用 3 輪加速把《{activeStory.title}》自然講完，這 4 句英文已經轉成口語反射！
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRestartFluency}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>再練一次三輪</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSound();
+                        setIsFluencyMode(false);
+                        setFluencyPhase('ready');
+                      }}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      看回完整英文對照
+                    </button>
+                    {stories.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClickSound();
+                          const nextStoryIdx = (safeIdx + 1) % stories.length;
+                          onSelectStory(nextStoryIdx, false);
+                        }}
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-400/45 text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <span>挑戰下一篇故事</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row items-center gap-4">
+                  {/* Breathing Rhythm Halo Ring */}
+                  <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
+                    <svg className="w-28 h-28 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="rgba(51,65,85,0.55)"
+                        strokeWidth="7"
+                      />
+                      <circle
+                        cx="50"
+                        cy="50"
+                        r={ringRadius}
+                        fill="none"
+                        stroke={currentRoundMeta.ringColor}
+                        strokeWidth="7"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringDashOffset}
+                        style={{ transition: 'stroke-dashoffset 100ms linear' }}
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="text-2xl font-mono font-black text-white tabular-nums leading-none">
+                        {secondsDisplay}s
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400 mt-1">
+                        第 {currentRoundMeta.round}/3 輪
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Right Side: Guidance + 4 Chinese Keyword Cards ONLY */}
+                  <div className="flex-1 min-w-0 w-full space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-lg border text-xs font-black ${currentRoundMeta.badgeClass}`}
+                      >
+                        🏃 {currentRoundMeta.title}
+                      </span>
+                      <span className="text-[11px] text-slate-300 font-bold">
+                        {currentRoundMeta.guidance}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {storyKeywords.map((kw, kIdx) => {
+                        const isBeatActive = fluencyPhase === 'running' && kIdx === activeBeatIdx;
+                        const isBeatDone = fluencyPhase === 'running' && kIdx < activeBeatIdx;
+                        return (
+                          <div
+                            key={`${activeStory.id}-fluency-kw-${kIdx}`}
+                            className={`rounded-xl px-3 py-3 border text-center transition-all ${
+                              isBeatActive
+                                ? 'bg-amber-400/20 border-amber-400 ring-1 ring-amber-400/60 scale-[1.02]'
+                                : isBeatDone
+                                ? 'bg-emerald-950/35 border-emerald-500/40'
+                                : 'bg-slate-900/90 border-slate-800'
+                            }`}
+                          >
+                            <div className="text-[10px] font-mono font-bold text-slate-400 mb-1">
+                              第 {kIdx + 1} 幕
+                            </div>
+                            <div
+                              className={`text-base sm:text-lg font-black ${
+                                isBeatActive
+                                  ? 'text-amber-300'
+                                  : isBeatDone
+                                  ? 'text-emerald-300'
+                                  : 'text-white'
+                              }`}
+                            >
+                              {kw}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playClickSound();
+                            setFluencyPhase((p) => (p === 'running' ? 'paused' : 'running'));
+                          }}
+                          className="min-h-[34px] px-3 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {fluencyPhase === 'running' ? (
+                            <>
+                              <Pause className="w-3.5 h-3.5 text-amber-300" />
+                              <span>暫停節奏</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3.5 h-3.5 text-emerald-300" />
+                              <span>繼續計時</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playClickSound();
+                            setFluencyMsLeft(currentRoundMeta.seconds * 1000);
+                            setFluencyPhase('running');
+                          }}
+                          className="min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-slate-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>重跑這輪</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleAdvanceFluencyRound}
+                        className="min-h-[34px] px-3.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span>
+                          {fluencyRoundIdx < FLUENCY_ROUNDS.length - 1
+                            ? `講完了！直接進第 ${fluencyRoundIdx + 2} 輪 (${FLUENCY_ROUNDS[fluencyRoundIdx + 1].seconds}s)`
+                            : '講完了！過關慶祝 🎉'}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })() : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {activeStory.scenes.map((scene, sIdx) => {
             const isCurrentScene = sIdx === activeSceneIndex;
@@ -708,6 +1084,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             );
           })}
         </div>
+        )}
       </div>
 
       {/* 5-Category Story Catalog Selector */}

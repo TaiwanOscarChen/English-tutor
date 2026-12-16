@@ -21,6 +21,31 @@ import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { playClickSound, playDriveMarkReviewCue } from '../utils/audioEffects';
 import { CAR_BOOST_PRESETS, CarBoostPreset } from '../utils/carAudioBooster';
+import { DualCodingIcon } from './DualCodingIcon';
+import { SyllableSegment } from '../utils/syllableStress';
+
+export interface HudKnowledgeChannelState {
+  active: boolean;
+  kind: 'vocab' | 'aoi' | 'radio' | 'bookmarks';
+  badge: string;
+  primaryEn: string;
+  primaryZh: string;
+  subtitleZh?: string;
+  stressedParts?: SyllableSegment[] | null;
+  dualWorldFabEn?: string;
+  dualWorldLifeEn?: string;
+  activeAoiTermEn?: string;
+  noteZh?: string;
+  activeVariation?: {
+    role: string;
+    scene: string;
+    meaningZh: string;
+    en: string;
+    zh: string;
+    index: number;
+    total: number;
+  } | null;
+}
 
 export interface HudCoPilotQuizState {
   active: boolean;
@@ -59,6 +84,7 @@ export interface DriveDeepFocusOverlayProps {
   commuteRemainingText?: string;
   coPilotQuizState?: HudCoPilotQuizState | null;
   activeMiniStoryHud?: HudMiniStoryState | null;
+  activeChannelHud?: HudKnowledgeChannelState | null;
   isEchoCountdown: number | null;
   echoTotalSeconds?: number;
   hideEnglishForRecall?: boolean;
@@ -224,6 +250,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   commuteRemainingText = '',
   coPilotQuizState = null,
   activeMiniStoryHud = null,
+  activeChannelHud = null,
   isEchoCountdown,
   echoTotalSeconds = 3,
   hideEnglishForRecall = false,
@@ -849,7 +876,129 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             )}
 
             <div className="max-w-3xl w-full space-y-2">
-              {activeMiniStoryHud?.active ? (
+              {activeChannelHud?.active ? (
+                <div className="py-1 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-black text-amber-300">
+                    <span>{activeChannelHud.badge}</span>
+                    {activeChannelHud.kind === 'vocab' && (
+                      <DualCodingIcon
+                        text={activeChannelHud.primaryEn}
+                        fallbackText={activeChannelHud.primaryZh}
+                        size={24}
+                        showLabel
+                      />
+                    )}
+                  </div>
+
+                  {activeChannelHud.kind === 'vocab' ? (
+                    <>
+                      <div className="font-en text-4xl sm:text-6xl font-black tracking-tight leading-tight">
+                        {activeChannelHud.stressedParts && activeChannelHud.stressedParts.length > 0 ? (
+                          <span className="inline-flex flex-wrap items-baseline justify-center gap-0.5">
+                            {activeChannelHud.stressedParts.map((seg, i) => (
+                              <React.Fragment key={`hud-syl-${i}`}>
+                                {i > 0 && <span className="text-slate-600 text-2xl">·</span>}
+                                <span
+                                  className={
+                                    seg.stressed
+                                      ? 'text-amber-300 underline decoration-amber-400/75 decoration-2 underline-offset-4'
+                                      : 'text-slate-100'
+                                  }
+                                >
+                                  {seg.text}
+                                </span>
+                              </React.Fragment>
+                            ))}
+                          </span>
+                        ) : (
+                          <span className="text-amber-300">{activeChannelHud.primaryEn}</span>
+                        )}
+                      </div>
+                      <div className="text-xl sm:text-2xl font-bold text-slate-100">
+                        {activeChannelHud.primaryZh}
+                      </div>
+                      {activeChannelHud.activeVariation ? (
+                        <div className="mt-2 mx-auto max-w-2xl rounded-2xl bg-slate-950 border-2 border-amber-400/70 px-4 py-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-black">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-lg border ${
+                                activeChannelHud.activeVariation.role === '動作 V'
+                                  ? 'bg-amber-400 text-slate-950 border-amber-300'
+                                  : activeChannelHud.activeVariation.role === '東西 O'
+                                  ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                                  : 'bg-emerald-400 text-slate-950 border-emerald-300'
+                              }`}
+                            >
+                              {activeChannelHud.activeVariation.role}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200">
+                              {activeChannelHud.activeVariation.scene}
+                            </span>
+                            <span className="text-amber-300">
+                              ＝ {activeChannelHud.activeVariation.meaningZh}
+                            </span>
+                            <span className="text-slate-500 font-mono text-[11px]">
+                              ({activeChannelHud.activeVariation.index + 1}/
+                              {activeChannelHud.activeVariation.total})
+                            </span>
+                          </div>
+                          <div className="font-en text-2xl sm:text-4xl font-extrabold text-cyan-200 leading-tight tracking-[0.015em] text-balance">
+                            {activeChannelHud.activeVariation.en}
+                          </div>
+                          <div className="text-base sm:text-xl font-bold text-amber-200">
+                            {activeChannelHud.activeVariation.zh}
+                          </div>
+                        </div>
+                      ) : (
+                        (activeChannelHud.dualWorldFabEn || activeChannelHud.dualWorldLifeEn) && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs sm:text-sm">
+                            {activeChannelHud.dualWorldFabEn && (
+                              <span className="px-3 py-1 rounded-xl bg-slate-950 border border-cyan-500/45 text-cyan-200 font-bold max-w-full truncate">
+                                🏭 {activeChannelHud.dualWorldFabEn}
+                              </span>
+                            )}
+                            {activeChannelHud.dualWorldLifeEn && (
+                              <span className="px-3 py-1 rounded-xl bg-slate-950 border border-amber-400/45 text-amber-200 font-bold max-w-full truncate">
+                                ☕ {activeChannelHud.dualWorldLifeEn}
+                              </span>
+                            )}
+                          </div>
+                        )
+                      )}
+                    </>
+                  ) : activeChannelHud.kind === 'aoi' ? (
+                    <>
+                      <div className="text-xl sm:text-3xl font-black text-white leading-snug text-balance">
+                        {activeChannelHud.primaryZh}
+                      </div>
+                      {activeChannelHud.activeAoiTermEn && (
+                        <div className="font-en text-2xl sm:text-4xl font-extrabold text-cyan-300 leading-tight tracking-[0.015em] text-balance">
+                          {activeChannelHud.activeAoiTermEn}
+                        </div>
+                      )}
+                      {activeChannelHud.subtitleZh && (
+                        <p className="text-xs sm:text-base text-slate-300 leading-relaxed max-w-2xl mx-auto line-clamp-2">
+                          {activeChannelHud.subtitleZh}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-en text-2xl sm:text-4xl md:text-5xl font-extrabold text-slate-100 leading-tight tracking-[0.015em] text-balance">
+                        {activeChannelHud.primaryEn}
+                      </div>
+                      <div className="text-base sm:text-xl font-semibold text-amber-300/90 leading-snug">
+                        {activeChannelHud.primaryZh}
+                      </div>
+                      {activeChannelHud.noteZh && (
+                        <div className="text-xs sm:text-sm text-amber-200/90 bg-slate-950 border border-amber-400/40 rounded-xl px-3 py-1.5 inline-block max-w-2xl truncate">
+                          📝 {activeChannelHud.noteZh}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : activeMiniStoryHud?.active ? (
                 <div className="py-1 space-y-2">
                   <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-bold text-amber-300/95">
                     <span>{activeMiniStoryHud.isDailyAi ? '✨ 今日新故事' : activeMiniStoryHud.themeLabel}</span>

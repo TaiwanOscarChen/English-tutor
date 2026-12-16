@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Article,
   Lesson,
+  VocabItem,
   DriveMiniStory,
   DriveMiniStoryProtagonist,
   DriveMiniStoryTheme,
   StoryBatchTopicId,
 } from '../types';
+import { FAB_VOCAB } from '../data/fabVocab';
 import {
   Car,
   Headphones,
@@ -130,8 +133,25 @@ import {
 } from '../utils/audioKeepAlive';
 import { VoiceSettingsModal } from './VoiceSettingsModal';
 import { DriveTutorialModal } from './DriveTutorialModal';
-import { DriveDeepFocusOverlay, HudCoPilotQuizState, HudMiniStoryState } from './DriveDeepFocusOverlay';
+import { DriveDeepFocusOverlay, HudCoPilotQuizState, HudKnowledgeChannelState, HudMiniStoryState } from './DriveDeepFocusOverlay';
 import { DriveMiniStoryPanel } from './DriveMiniStoryPanel';
+import { DriveKnowledgeChannelPanel } from './DriveKnowledgeChannelPanel';
+import { isSelfTalkLesson } from '../data/driveExpandedLessons';
+import {
+  DRIVE_AUDIO_CHANNELS,
+  DRIVE_LAUNCH_EVENT,
+  DriveAudioChannelId,
+  DriveLaunchRequest,
+  DriveVocabFilterId,
+  buildDriveAoiAudioChapters,
+  buildDriveSavedReviewTracks,
+  buildDriveVocabTracks,
+  buildMixedRadioProgram,
+  consumePendingDriveLaunch,
+  findAoiChapterIndex,
+  isDriveMarkedKbItem,
+  toggleDriveMarkedKbItem,
+} from '../utils/driveKnowledgeRadioEngine';
 import {
   adaptMiniStorySentence,
   getMergedMiniStories,
@@ -166,12 +186,45 @@ interface DriveModeTabProps {
   currentDailyLessonId?: string;
   dailyMissionLessonIds?: string[];
   dailyPack?: DailyPack;
+  allVocab?: VocabItem[];
+  importedVocab?: VocabItem[];
+  autoArticles?: Article[];
+  pendingDriveLaunch?: DriveLaunchRequest | null;
+  onConsumeDriveLaunch?: () => void;
 }
 
 type PacingMode = 'compact' | 'standard' | 'relaxed';
 type DriveRepeatMode = 'all' | 'one' | 'shuffle';
 
 const DRIVE_PREFS_STORAGE_KEY = 'fse_drive_prefs_v3';
+const DRIVE_SINGLE_REPEAT_STORAGE_KEY = 'fse_drive_single_repeat_count_v1';
+
+function parseRepeatCount(raw: unknown): 1 | 2 | 3 | null {
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (num === 1 || num === 2 || num === 3) return num;
+  return null;
+}
+
+function loadSavedSingleRepeatCount(fallbackPref?: unknown): 1 | 2 | 3 {
+  try {
+    const dedicated = parseRepeatCount(localStorage.getItem(DRIVE_SINGLE_REPEAT_STORAGE_KEY));
+    if (dedicated !== null) return dedicated;
+  } catch {}
+  const fromPref = parseRepeatCount(fallbackPref);
+  return fromPref !== null ? fromPref : 2;
+}
+
+function persistSingleRepeatCount(cnt: 1 | 2 | 3): void {
+  try {
+    localStorage.setItem(DRIVE_SINGLE_REPEAT_STORAGE_KEY, String(cnt));
+    const raw = localStorage.getItem(DRIVE_PREFS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as StoredDrivePrefs) : {};
+    localStorage.setItem(
+      DRIVE_PREFS_STORAGE_KEY,
+      JSON.stringify({ ...parsed, singleRepeatCount: cnt })
+    );
+  } catch {}
+}
 
 type ShadowPauseSec = 0 | 2 | 3 | 4;
 
@@ -408,6 +461,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   currentDailyLessonId,
   dailyMissionLessonIds,
   dailyPack,
+  allVocab,
+  importedVocab = [],
+  autoArticles = [],
+  pendingDriveLaunch = null,
+  onConsumeDriveLaunch,
 }) => {
   const initialPrefs = useMemo(() => loadDrivePrefs(), []);
   const [storedDailyMissionIds, setStoredDailyMissionIds] = useState<string[]>(() =>
@@ -467,11 +525,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const [repeatMode, setRepeatMode] = useState<DriveRepeatMode>(
     initialPrefs.repeatMode === 'one' || initialPrefs.repeatMode === 'shuffle' ? initialPrefs.repeatMode : 'all'
   );
-  // 單句自動複讀次數（預設 2 次，提供 1 / 2 / 3 次切換）
-  const [singleRepeatCount, setSingleRepeatCount] = useState<1 | 2 | 3>(
-    initialPrefs.singleRepeatCount === 1 || initialPrefs.singleRepeatCount === 2 || initialPrefs.singleRepeatCount === 3
-      ? initialPrefs.singleRepeatCount
-      : 2
+  // 單句自動複讀次數（預設 2 次，提供 1 / 2 / 3 次切換，獨立持久化不受臨時通勤課表覆寫）
+  const [singleRepeatCount, setSingleRepeatCount] = useState<1 | 2 | 3>(() =>
+    loadSavedSingleRepeatCount(initialPrefs.singleRepeatCount)
   );
   const [speedMultiplier, setSpeedMultiplier] = useState<number>(
     typeof initialPrefs.speedMultiplier === 'number' ? initialPrefs.speedMultiplier : 0.85
@@ -493,6 +549,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           'drive-handover',
           'drive-vendor',
           'drive-daily',
+          'drive-self-talk',
           'due',
           'bookmarks',
           'micro3',
@@ -760,13 +817,16 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     };
   }, []);
 
-  // Persist user preferences cleanly
+  // Persist user preferences cleanly (never let temporary commute stage overwrite saved singleRepeatCount)
   useEffect(() => {
     try {
+      const persistedRepeat = activeCommuteRef.current
+        ? loadSavedSingleRepeatCount(singleRepeatCount)
+        : singleRepeatCount;
       const payload: StoredDrivePrefs = {
         playbackMode,
         repeatMode,
-        singleRepeatCount,
+        singleRepeatCount: persistedRepeat,
         speedMultiplier,
         pacingMode,
         selectedCategory,
@@ -781,6 +841,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         dualAccentEnabled,
       };
       localStorage.setItem(DRIVE_PREFS_STORAGE_KEY, JSON.stringify(payload));
+      if (!activeCommuteRef.current) {
+        localStorage.setItem(DRIVE_SINGLE_REPEAT_STORAGE_KEY, String(singleRepeatCount));
+      }
     } catch {}
   }, [playbackMode, repeatMode, singleRepeatCount, speedMultiplier, pacingMode, selectedCategory, includeChineseCue, blindMode, currentIndex, elementarySimpleMode, autoDeepFocusMask, shadowPauseSec, audioCueBeepsEnabled, coPilotQuizEnabled, dualAccentEnabled]);
 
@@ -943,6 +1006,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       }
       if (selectedCategory === 'drive-daily') {
         return rawCat === 'drive-daily' || text.includes('coffee') || text.includes('traffic') || text.includes('break') || text.includes('trip home') || text.includes('lunch') || text.includes('通勤') || text.includes('日常');
+      }
+      if (selectedCategory === 'drive-self-talk') {
+        return isSelfTalkLesson(item.rawLesson);
       }
       if (selectedCategory === 'aoi') return text.includes('aoi') || text.includes('substrate') || text.includes('bump') || text.includes('underfill') || text.includes('golden sample') || text.includes('sucker') || text.includes('roller') || text.includes('jig') || text.includes('ocv') || text.includes('ocr') || text.includes('光學') || text.includes('基板') || text.includes('錫球') || text.includes('公開單元');
       if (selectedCategory === 'machine') return text.includes('foup') || text.includes('arm') || text.includes('robot') || text.includes('vacuum') || text.includes('chamber') || text.includes('rf') || text.includes('plasma') || text.includes('mfc') || text.includes('gas') || text.includes('valve') || text.includes('alarm') || text.includes('error') || text.includes('sensor') || text.includes('motor') || text.includes('腔體') || text.includes('手臂') || text.includes('閥門') || text.includes('警報');
@@ -2317,6 +2383,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     setActiveCommute(null);
     pendingStageAnnouncementRef.current = null;
     recentQuizBatchRef.current = [];
+    const savedRepeat = loadSavedSingleRepeatCount(singleRepeatCountRef.current);
+    singleRepeatCountRef.current = savedRepeat;
+    setSingleRepeatCount(savedRepeat);
     stopPlayback();
     setBookmarkToast('已結束通勤課表，恢復自由選單模式');
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -3337,8 +3406,1141 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     }
   }, [stopMiniStoryPlayback, startMiniStoryPlayback]);
 
+  // ============================================================================
+  // 全知識庫 6 大有聲頻道引擎（📻綜合電台 / 📅今日精選 / 🎧故事館 / 📚單字講堂 / 📖AOI有聲課 / ⭐收藏與筆記）
+  // ============================================================================
+  const [activeChannel, setActiveChannel] = useState<DriveAudioChannelId>('radio');
+  const activeChannelRef = useRef<DriveAudioChannelId>('radio');
+  activeChannelRef.current = activeChannel;
+
+  const [vocabFilter, setVocabFilter] = useState<DriveVocabFilterId>('daily-core');
+  const [vocabSearch, setVocabSearch] = useState<string>('');
+  const [vocabIndex, setVocabIndex] = useState<number>(0);
+  const [aoiIndex, setAoiIndex] = useState<number>(0);
+  const [savedIndex, setSavedIndex] = useState<number>(0);
+  const [radioIndex, setRadioIndex] = useState<number>(0);
+  const [radioStorySceneIdx, setRadioStorySceneIdx] = useState<number>(0);
+  const [radioQuizRevealed, setRadioQuizRevealed] = useState<boolean>(false);
+  const [activeAoiTermText, setActiveAoiTermText] = useState<string>('');
+  const [activeVocabVariationIdx, setActiveVocabVariationIdx] = useState<number | null>(null);
+  const [kbBookmarkRevision, setKbBookmarkRevision] = useState<number>(0);
+
+  const [isKbPlaying, setIsKbPlaying] = useState<boolean>(false);
+  const isKbPlayingRef = useRef<boolean>(false);
+  const kbSessionRef = useRef<number>(0);
+  const [kbStepPrompt, setKbStepPrompt] = useState<string>('');
+  const [kbEchoCountdown, setKbEchoCountdown] = useState<number | null>(null);
+
+  const effectiveVocabPool = useMemo(
+    () => (allVocab && allVocab.length > 0 ? allVocab : FAB_VOCAB),
+    [allVocab]
+  );
+
+  const vocabTracks = useMemo(
+    () =>
+      buildDriveVocabTracks({
+        allVocab: effectiveVocabPool,
+        importedVocab,
+        dailyCoreWords: dailyPack?.coreVocabWords || [],
+        filter: vocabFilter,
+        searchTerm: vocabSearch,
+      }),
+    [effectiveVocabPool, importedVocab, dailyPack?.coreVocabWords, vocabFilter, vocabSearch]
+  );
+
+  const radioVocabPool = useMemo(
+    () =>
+      buildDriveVocabTracks({
+        allVocab: effectiveVocabPool,
+        importedVocab,
+        dailyCoreWords: dailyPack?.coreVocabWords || [],
+        filter: 'all',
+      }),
+    [effectiveVocabPool, importedVocab, dailyPack?.coreVocabWords]
+  );
+
+  const aoiChapters = useMemo(
+    () => buildDriveAoiAudioChapters(autoArticles),
+    [autoArticles]
+  );
+
+  const savedTracks = useMemo(
+    () =>
+      buildDriveSavedReviewTracks({
+        bookmarkedLessons,
+        allLessons: lessons,
+        allVocab: effectiveVocabPool,
+        srsMap,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bookmarkedLessons, lessons, effectiveVocabPool, srsMap, kbBookmarkRevision]
+  );
+
+  const dailyLessonsForRadio = useMemo(() => {
+    const idSet = new Set(effectiveDailyMissionIds);
+    const matched = lessons.filter((l) => idSet.has(l.id));
+    return matched.length > 0 ? matched : lessons.slice(0, 10);
+  }, [lessons, effectiveDailyMissionIds]);
+
+  const radioSegments = useMemo(
+    () =>
+      buildMixedRadioProgram({
+        dailyLessons: dailyLessonsForRadio,
+        allLessons: lessons,
+        vocabTracks: radioVocabPool,
+        miniStories,
+        aoiChapters,
+        blocks: 3,
+      }),
+    [dailyLessonsForRadio, lessons, radioVocabPool, miniStories, aoiChapters]
+  );
+
+  const safeVocabIndex = vocabTracks.length > 0 ? Math.min(vocabIndex, vocabTracks.length - 1) : 0;
+  const safeAoiIndex = aoiChapters.length > 0 ? Math.min(aoiIndex, aoiChapters.length - 1) : 0;
+  const safeSavedIndex = savedTracks.length > 0 ? Math.min(savedIndex, savedTracks.length - 1) : 0;
+  const safeRadioIndex = radioSegments.length > 0 ? Math.min(radioIndex, radioSegments.length - 1) : 0;
+
+  const vocabTracksRef = useRef(vocabTracks);
+  vocabTracksRef.current = vocabTracks;
+  const aoiChaptersRef = useRef(aoiChapters);
+  aoiChaptersRef.current = aoiChapters;
+  const savedTracksRef = useRef(savedTracks);
+  savedTracksRef.current = savedTracks;
+  const radioSegmentsRef = useRef(radioSegments);
+  radioSegmentsRef.current = radioSegments;
+
+  const stopKnowledgeChannelPlayback = useCallback(() => {
+    kbSessionRef.current += 1;
+    isKbPlayingRef.current = false;
+    setIsKbPlaying(false);
+    setKbEchoCountdown(null);
+    setActiveAoiTermText('');
+    setActiveVocabVariationIdx(null);
+    setRadioQuizRevealed(false);
+    clearSpeechQueue();
+    stopLoFiRadioBed();
+    pauseCarMediaSession();
+  }, []);
+
+  const stopAllChannelAudio = useCallback(() => {
+    stopKnowledgeChannelPlayback();
+    stopMiniStoryPlayback();
+    stopPlaybackRef.current();
+    activeCommuteRef.current = null;
+    setActiveCommute(null);
+    clearSpeechQueue();
+    stopLoFiRadioBed();
+  }, [stopKnowledgeChannelPlayback, stopMiniStoryPlayback]);
+
+  // 離開駕車隨身聽時確保停止知識庫有聲頻道播音
+  useEffect(() => {
+    return () => {
+      kbSessionRef.current += 1;
+      isKbPlayingRef.current = false;
+      clearSpeechQueue();
+      stopLoFiRadioBed();
+    };
+  }, []);
+
+  const runCountdownWithCancel = useCallback(
+    async (seconds: number, label: string, isCancelled: () => boolean): Promise<boolean> => {
+      if (audioCueBeepsEnabledRef.current) {
+        playDriveSpeakStartCue();
+      }
+      const steps = Math.max(1, Math.round(seconds * 2));
+      try {
+        for (let s = steps; s >= 1; s -= 1) {
+          if (isCancelled()) return false;
+          const remaining = s / 2;
+          setKbEchoCountdown(remaining);
+          setKbStepPrompt(`${label}（${remaining.toFixed(1)}s）`);
+          await sleepWithCancel(500, isCancelled);
+        }
+      } finally {
+        setKbEchoCountdown(null);
+      }
+      return !isCancelled();
+    },
+    []
+  );
+
+  const kbPlaybackNavRef = useRef<{
+    toggle: () => void;
+    next: () => void;
+    prev: () => void;
+    replay: () => void;
+  }>({
+    toggle: () => {},
+    next: () => {},
+    prev: () => {},
+    replay: () => {},
+  });
+
+  const startKnowledgeChannelPlayback = useCallback(
+    async (
+      channel: Extract<DriveAudioChannelId, 'radio' | 'vocab' | 'aoi' | 'bookmarks'>,
+      startIdx: number
+    ) => {
+      stopMiniStoryPlayback();
+      stopPlaybackRef.current();
+      activeCommuteRef.current = null;
+      setActiveCommute(null);
+      setIsMiniStoryMode(false);
+      isRadioMixModeRef.current = false;
+      setIsRadioMixMode(false);
+
+      const session = ++kbSessionRef.current;
+      beginSpeechSession();
+      setDriveModeAudioActive(true);
+      unlockAudioContext();
+      primeMobileSpeechEngine();
+      startAudioKeepAlive();
+      if (isLoFiRadioBedEnabled()) {
+        startLoFiRadioBed();
+      }
+
+      isKbPlayingRef.current = true;
+      setIsKbPlaying(true);
+
+      const isCancelled = () =>
+        kbSessionRef.current !== session || !isKbPlayingRef.current;
+
+      const speakVocabTrack = async (
+        track: typeof vocabTracks[number],
+        maxVariations: 2 | 3 = 3
+      ): Promise<boolean> => {
+        if (!track || isCancelled()) return false;
+        setActiveVocabVariationIdx(null);
+        updateCarMediaSession(
+          {
+            title: `${track.cleanWord} · ${track.translation}`,
+            artist: track.wordVariations ? 'FSE 單字講堂 · 一字變身' : 'FSE 單字講堂',
+            album: '全知識庫有聲電台',
+          },
+          {
+            onPlay: () => kbPlaybackNavRef.current.toggle(),
+            onPause: () => kbPlaybackNavRef.current.toggle(),
+            onNext: () => kbPlaybackNavRef.current.next(),
+            onPrev: () => kbPlaybackNavRef.current.prev(),
+            playbackState: 'playing',
+          }
+        );
+
+        setKbStepPrompt(`🔊 0.85x 單字發音：${track.cleanWord}`);
+        await speakAsync(track.cleanWord, 'en-US', 0.85, isCancelled, 220, RADIO_VOICE_PITCH.protagonist);
+        if (isCancelled()) return false;
+
+        setKbStepPrompt(`🗣️ 中文意義：${track.translation}`);
+        await speakAsync(track.translation, 'zh-TW', 1.0, isCancelled, 180, RADIO_VOICE_PITCH.host);
+        if (isCancelled()) return false;
+
+        if (!(await runCountdownWithCancel(2, `🎙️ 叮！換你跟讀 ${track.cleanWord}`, isCancelled))) {
+          return false;
+        }
+
+        if (track.wordVariations && track.wordVariations.variations.length > 0) {
+          const allVars = track.wordVariations.variations;
+          // 挑選 2–3 組不同位置／詞性對比句（綜合電台挑 2 組跨詞性最精煉，單字講堂完整播 3 組）
+          let chosenIndices: number[] = allVars.map((_, i) => i);
+          if (maxVariations === 2 && allVars.length >= 3) {
+            const firstRole = allVars[0].role;
+            const contrastingIdx = allVars.findIndex((v, i) => i > 0 && v.role !== firstRole);
+            chosenIndices = contrastingIdx > 0 ? [0, contrastingIdx] : [0, 2];
+          }
+
+          for (let step = 0; step < chosenIndices.length; step += 1) {
+            if (isCancelled()) return false;
+            const origIdx = chosenIndices[step];
+            const v = allVars[origIdx];
+            setActiveVocabVariationIdx(origIdx);
+
+            const introZh =
+              step === 0
+                ? `${track.cleanWord}，${v.audioLeadZh}`
+                : `換個位置，${v.audioLeadZh}`;
+            setKbStepPrompt(`🔄 [${v.role} · ${v.scene}] ${track.cleanWord}＝${v.meaningZh}：${v.en}`);
+            await speakAsync(introZh, 'zh-TW', 1.0, isCancelled, 160, RADIO_VOICE_PITCH.host);
+            if (isCancelled()) return false;
+
+            await speakAsync(
+              v.en,
+              'en-US',
+              0.88,
+              isCancelled,
+              220,
+              step % 2 === 0 ? RADIO_VOICE_PITCH.protagonist : RADIO_VOICE_PITCH.partner
+            );
+            if (isCancelled()) return false;
+
+            if (
+              !(await runCountdownWithCancel(
+                2,
+                `🎙️ 叮！[${v.role}] 跟唸：${v.en}`,
+                isCancelled
+              ))
+            ) {
+              return false;
+            }
+          }
+          setActiveVocabVariationIdx(null);
+        } else {
+          setKbStepPrompt(`🏭 廠區用法：${track.fabExample.en}`);
+          await speakAsync('廠區用法', 'zh-TW', 1.02, isCancelled, 140, RADIO_VOICE_PITCH.host);
+          if (isCancelled()) return false;
+          await speakAsync(track.fabExample.en, 'en-US', 0.9, isCancelled, 240, RADIO_VOICE_PITCH.protagonist);
+          if (isCancelled()) return false;
+          if (track.fabExample.zh) {
+            await speakAsync(track.fabExample.zh, 'zh-TW', 1.02, isCancelled, 200, RADIO_VOICE_PITCH.host);
+            if (isCancelled()) return false;
+          }
+
+          if (track.lifeExample) {
+            setKbStepPrompt(`☕ 生活用法：${track.lifeExample.en}`);
+            await speakAsync('生活用法', 'zh-TW', 1.02, isCancelled, 140, RADIO_VOICE_PITCH.host);
+            if (isCancelled()) return false;
+            await speakAsync(track.lifeExample.en, 'en-US', 0.9, isCancelled, 240, RADIO_VOICE_PITCH.partner);
+            if (isCancelled()) return false;
+            if (track.lifeExample.zh) {
+              await speakAsync(track.lifeExample.zh, 'zh-TW', 1.02, isCancelled, 200, RADIO_VOICE_PITCH.host);
+              if (isCancelled()) return false;
+            }
+          }
+        }
+
+        setKbStepPrompt(`✅ 1.0x 原速定型：${track.cleanWord}`);
+        await speakAsync(track.cleanWord, 'en-US', 1.0, isCancelled, 350, RADIO_VOICE_PITCH.protagonist);
+        if (isCancelled()) return false;
+        if (audioCueBeepsEnabledRef.current) playDriveStepEndCue();
+        return true;
+      };
+
+      const speakAoiChapter = async (chapter: typeof aoiChapters[number]): Promise<boolean> => {
+        if (!chapter || isCancelled()) return false;
+        updateCarMediaSession(
+          {
+            title: chapter.chapterTitle,
+            artist: `FSE ${chapter.sourceBadge}`,
+            album: 'AOI 有聲課',
+          },
+          {
+            onPlay: () => kbPlaybackNavRef.current.toggle(),
+            onPause: () => kbPlaybackNavRef.current.toggle(),
+            onNext: () => kbPlaybackNavRef.current.next(),
+            onPrev: () => kbPlaybackNavRef.current.prev(),
+            playbackState: 'playing',
+          }
+        );
+
+        setActiveAoiTermText('');
+        setKbStepPrompt(`📖 中文說書導讀：${chapter.chapterTitle}`);
+        await speakAsync(
+          `${chapter.chapterTitle}。${chapter.zhNarration}`,
+          'zh-TW',
+          1.0,
+          isCancelled,
+          260,
+          RADIO_VOICE_PITCH.host
+        );
+        if (isCancelled()) return false;
+
+        // 自動切換清晰英文 0.85x 朗讀關鍵技術術語（最多前 3 個避免拖長）
+        const termsToSpeak = chapter.keyTerms.slice(0, 3);
+        for (const term of termsToSpeak) {
+          if (isCancelled()) return false;
+          setActiveAoiTermText(term.en);
+          setKbStepPrompt(`🔊 0.85x 英文術語：${term.en}（${term.zh}）`);
+          await speakAsync(
+            term.spokenEn || term.en,
+            'en-US',
+            0.85,
+            isCancelled,
+            240,
+            RADIO_VOICE_PITCH.protagonist
+          );
+          if (isCancelled()) return false;
+          if (term.zh) {
+            await speakAsync(term.zh, 'zh-TW', 1.02, isCancelled, 180, RADIO_VOICE_PITCH.host);
+            if (isCancelled()) return false;
+          }
+        }
+
+        if (chapter.exampleEn) {
+          setActiveAoiTermText(chapter.exampleEn);
+          setKbStepPrompt(`🔊 0.85x 現場例句：${chapter.exampleEn}`);
+          await speakAsync(
+            chapter.exampleEn,
+            'en-US',
+            0.85,
+            isCancelled,
+            240,
+            RADIO_VOICE_PITCH.protagonist
+          );
+          if (isCancelled()) return false;
+          if (
+            !(await runCountdownWithCancel(
+              2.5,
+              `🎙️ 叮！換你跟讀關鍵句`,
+              isCancelled
+            ))
+          ) {
+            return false;
+          }
+        } else if (termsToSpeak[0]) {
+          if (
+            !(await runCountdownWithCancel(
+              2.5,
+              `🎙️ 叮！換你跟讀 ${termsToSpeak[0].en}`,
+              isCancelled
+            ))
+          ) {
+            return false;
+          }
+        }
+
+        setActiveAoiTermText('');
+        if (audioCueBeepsEnabledRef.current) playDriveStepEndCue();
+        return true;
+      };
+
+      try {
+        if (channel === 'vocab') {
+          let idx = Math.max(0, startIdx);
+          while (!isCancelled()) {
+            const list = vocabTracksRef.current;
+            if (list.length === 0) break;
+            idx = idx % list.length;
+            setVocabIndex(idx);
+            const ok = await speakVocabTrack(list[idx], 3);
+            if (!ok || isCancelled()) break;
+            await sleepWithCancel(450, isCancelled);
+            idx += 1;
+          }
+        } else if (channel === 'aoi') {
+          let idx = Math.max(0, startIdx);
+          while (!isCancelled()) {
+            const list = aoiChaptersRef.current;
+            if (list.length === 0) break;
+            idx = idx % list.length;
+            setAoiIndex(idx);
+            const ok = await speakAoiChapter(list[idx]);
+            if (!ok || isCancelled()) break;
+            await sleepWithCancel(550, isCancelled);
+            idx += 1;
+          }
+        } else if (channel === 'bookmarks') {
+          let idx = Math.max(0, startIdx);
+          while (!isCancelled()) {
+            const list = savedTracksRef.current;
+            if (list.length === 0) break;
+            idx = idx % list.length;
+            setSavedIndex(idx);
+            const item = list[idx];
+            updateCarMediaSession(
+              {
+                title: item.english,
+                artist: item.badge,
+                album: 'FSE 收藏與筆記',
+              },
+              {
+                onPlay: () => kbPlaybackNavRef.current.toggle(),
+                onPause: () => kbPlaybackNavRef.current.toggle(),
+                onNext: () => kbPlaybackNavRef.current.next(),
+                onPrev: () => kbPlaybackNavRef.current.prev(),
+                playbackState: 'playing',
+              }
+            );
+
+            setKbStepPrompt(`⭐ ${item.badge}：${item.title}`);
+            await speakAsync(item.chinese, 'zh-TW', 1.0, isCancelled, 180, RADIO_VOICE_PITCH.host);
+            if (isCancelled()) break;
+            setKbStepPrompt(`🔊 0.85x 溫和強化：${item.english}`);
+            await speakAsync(item.english, 'en-US', 0.85, isCancelled, 240, RADIO_VOICE_PITCH.protagonist);
+            if (isCancelled()) break;
+            if (item.noteZh) {
+              setKbStepPrompt(`📝 我的交接筆記：${item.noteZh}`);
+              await speakAsync(`筆記提醒：${item.noteZh}`, 'zh-TW', 1.0, isCancelled, 220, RADIO_VOICE_PITCH.host);
+              if (isCancelled()) break;
+            }
+            if (!(await runCountdownWithCancel(2.5, '🎙️ 叮！開口跟讀強化', isCancelled))) break;
+            setKbStepPrompt(`✅ 1.0x 原速定型：${item.english}`);
+            await speakAsync(item.english, 'en-US', 1.0, isCancelled, 380, RADIO_VOICE_PITCH.protagonist);
+            if (isCancelled()) break;
+            if (audioCueBeepsEnabledRef.current) playDriveStepEndCue();
+            await sleepWithCancel(450, isCancelled);
+            idx += 1;
+          }
+        } else if (channel === 'radio') {
+          let idx = Math.max(0, startIdx);
+          if (idx === 0 && audioCueBeepsEnabledRef.current) {
+            playRadioOpeningJingle();
+            await sleepWithCancel(520, isCancelled);
+          }
+          while (!isCancelled()) {
+            const list = radioSegmentsRef.current;
+            if (list.length === 0) break;
+            idx = idx % list.length;
+            setRadioIndex(idx);
+            const seg = list[idx];
+
+            if (seg.playTransitionCue && audioCueBeepsEnabledRef.current) {
+              playRadioSceneTransitionCue();
+              await sleepWithCancel(420, isCancelled);
+            }
+            if (isCancelled()) break;
+
+            if (seg.hostIntroZh) {
+              setKbStepPrompt(`📻 主持人：${seg.hostIntroZh}`);
+              await speakAsync(seg.hostIntroZh, 'zh-TW', 1.0, isCancelled, 220, RADIO_VOICE_PITCH.host);
+              if (isCancelled()) break;
+            }
+
+            if (seg.kind === 'daily-sentence' && seg.lesson) {
+              const en = String(seg.lesson.english_sentence ?? '');
+              const zh = String(seg.lesson.chinese_translation ?? '');
+              updateCarMediaSession(
+                {
+                  title: en,
+                  artist: seg.segmentBadge,
+                  album: 'FSE 綜合電台',
+                },
+                {
+                  onPlay: () => kbPlaybackNavRef.current.toggle(),
+                  onPause: () => kbPlaybackNavRef.current.toggle(),
+                  onNext: () => kbPlaybackNavRef.current.next(),
+                  onPrev: () => kbPlaybackNavRef.current.prev(),
+                  playbackState: 'playing',
+                }
+              );
+              if (isSelfTalkLesson(seg.lesson)) {
+                setKbStepPrompt('🗣️ 自言自語實況：試著跟著現在的動作，用英文轉播給自己聽！');
+                await speakAsync(
+                  '試著跟著現在的動作，用英文轉播給自己聽！',
+                  'zh-TW',
+                  1.0,
+                  isCancelled,
+                  180,
+                  RADIO_VOICE_PITCH.host
+                );
+                if (isCancelled()) break;
+              }
+              setKbStepPrompt(`📅 今日特訓 0.85x：${en}`);
+              await speakAsync(en, 'en-US', 0.85, isCancelled, 220, RADIO_VOICE_PITCH.protagonist);
+              if (isCancelled()) break;
+              setKbStepPrompt(`🗣️ 中文句意：${zh}`);
+              await speakAsync(zh, 'zh-TW', 1.0, isCancelled, 200, RADIO_VOICE_PITCH.host);
+              if (isCancelled()) break;
+              if (!(await runCountdownWithCancel(2.5, '🎙️ 叮！開口跟讀今日新句', isCancelled))) break;
+              setKbStepPrompt(`✅ 1.0x 原速定型：${en}`);
+              await speakAsync(en, 'en-US', 1.0, isCancelled, 340, RADIO_VOICE_PITCH.protagonist);
+              if (isCancelled()) break;
+            } else if (seg.kind === 'vocab-spot' && seg.vocabTrack) {
+              const ok = await speakVocabTrack(seg.vocabTrack, 2);
+              if (!ok || isCancelled()) break;
+            } else if (seg.kind === 'mini-story' && seg.miniStory) {
+              updateCarMediaSession(
+                {
+                  title: seg.miniStory.title,
+                  artist: seg.segmentBadge,
+                  album: 'FSE 綜合電台',
+                },
+                {
+                  onPlay: () => kbPlaybackNavRef.current.toggle(),
+                  onPause: () => kbPlaybackNavRef.current.toggle(),
+                  onNext: () => kbPlaybackNavRef.current.next(),
+                  onPrev: () => kbPlaybackNavRef.current.prev(),
+                  playbackState: 'playing',
+                }
+              );
+              for (let sIdx = 0; sIdx < seg.miniStory.scenes.length; sIdx += 1) {
+                if (isCancelled()) break;
+                setRadioStorySceneIdx(sIdx);
+                const scene = seg.miniStory.scenes[sIdx];
+                const adaptedEn = adaptMiniStorySentence(scene.english, storyProtagonist);
+                setKbStepPrompt(`🎧 第 ${sIdx + 1}/${seg.miniStory.scenes.length} 幕：${scene.narrationZh}`);
+                await speakAsync(scene.narrationZh, 'zh-TW', 1.0, isCancelled, 200, RADIO_VOICE_PITCH.host);
+                if (isCancelled()) break;
+                setKbStepPrompt(`🔊 故事英文：${adaptedEn}`);
+                await speakAsync(adaptedEn, 'en-US', 0.88, isCancelled, 220, RADIO_VOICE_PITCH.protagonist);
+                if (isCancelled()) break;
+                if (!(await runCountdownWithCancel(2, '🎙️ 叮！跟讀這幕英文', isCancelled))) break;
+              }
+              setRadioStorySceneIdx(0);
+              if (isCancelled()) break;
+            } else if (seg.kind === 'aoi-brief' && seg.aoiChapter) {
+              const ok = await speakAoiChapter(seg.aoiChapter);
+              if (!ok || isCancelled()) break;
+            } else if (seg.kind === 'copilot-quiz' && seg.quizPromptZh && seg.quizAnswerEn) {
+              setRadioQuizRevealed(false);
+              updateCarMediaSession(
+                {
+                  title: `快問快答：${seg.quizPromptZh}`,
+                  artist: seg.segmentBadge,
+                  album: 'FSE 綜合電台',
+                },
+                {
+                  onPlay: () => kbPlaybackNavRef.current.toggle(),
+                  onPause: () => kbPlaybackNavRef.current.toggle(),
+                  onNext: () => kbPlaybackNavRef.current.next(),
+                  onPrev: () => kbPlaybackNavRef.current.prev(),
+                  playbackState: 'playing',
+                }
+              );
+              setKbStepPrompt(`🎙️ 副駕提問：「${seg.quizPromptZh}」英文怎麼說？`);
+              await speakAsync(
+                `請問，${seg.quizPromptZh}，英文怎麼說？`,
+                'zh-TW',
+                1.0,
+                isCancelled,
+                220,
+                RADIO_VOICE_PITCH.host
+              );
+              if (isCancelled()) break;
+              if (!(await runCountdownWithCancel(3, '🎙️ 叮！搶答倒數', isCancelled))) break;
+              setRadioQuizRevealed(true);
+              setKbStepPrompt(`✅ 正解揭曉：${seg.quizAnswerEn}`);
+              await speakAsync(seg.quizAnswerEn, 'en-US', 0.92, isCancelled, 280, RADIO_VOICE_PITCH.protagonist);
+              if (isCancelled()) break;
+              await speakAsync(seg.quizAnswerEn, 'en-US', 1.0, isCancelled, 360, RADIO_VOICE_PITCH.partner);
+              if (isCancelled()) break;
+              setRadioQuizRevealed(false);
+            }
+
+            await sleepWithCancel(420, isCancelled);
+            idx += 1;
+          }
+        }
+      } finally {
+        if (kbSessionRef.current === session) {
+          isKbPlayingRef.current = false;
+          setIsKbPlaying(false);
+          setKbEchoCountdown(null);
+          setActiveAoiTermText('');
+          setActiveVocabVariationIdx(null);
+          stopLoFiRadioBed();
+        }
+      }
+    },
+    [
+      stopMiniStoryPlayback,
+      runCountdownWithCancel,
+      storyProtagonist,
+    ]
+  );
+
+  const getActiveKbIndexAndLength = useCallback(() => {
+    const ch = activeChannelRef.current;
+    if (ch === 'radio') return { idx: safeRadioIndex, len: radioSegmentsRef.current.length };
+    if (ch === 'vocab') return { idx: safeVocabIndex, len: vocabTracksRef.current.length };
+    if (ch === 'aoi') return { idx: safeAoiIndex, len: aoiChaptersRef.current.length };
+    if (ch === 'bookmarks') return { idx: safeSavedIndex, len: savedTracksRef.current.length };
+    return { idx: 0, len: 0 };
+  }, [safeRadioIndex, safeVocabIndex, safeAoiIndex, safeSavedIndex]);
+
+  const setActiveKbIndex = useCallback((ch: DriveAudioChannelId, nextIdx: number) => {
+    if (ch === 'radio') setRadioIndex(nextIdx);
+    else if (ch === 'vocab') setVocabIndex(nextIdx);
+    else if (ch === 'aoi') setAoiIndex(nextIdx);
+    else if (ch === 'bookmarks') setSavedIndex(nextIdx);
+  }, []);
+
+  const handleKbTogglePlayPause = useCallback(() => {
+    const ch = activeChannelRef.current;
+    if (ch !== 'radio' && ch !== 'vocab' && ch !== 'aoi' && ch !== 'bookmarks') return;
+    if (isKbPlayingRef.current) {
+      stopKnowledgeChannelPlayback();
+      return;
+    }
+    const { idx } = getActiveKbIndexAndLength();
+    void startKnowledgeChannelPlayback(ch, idx);
+  }, [stopKnowledgeChannelPlayback, getActiveKbIndexAndLength, startKnowledgeChannelPlayback]);
+
+  const handleKbStepNav = useCallback(
+    (delta: number) => {
+      const ch = activeChannelRef.current;
+      if (ch !== 'radio' && ch !== 'vocab' && ch !== 'aoi' && ch !== 'bookmarks') return;
+      const { idx, len } = getActiveKbIndexAndLength();
+      if (len === 0) return;
+      const nextIdx = (idx + delta + len) % len;
+      const wasPlaying = isKbPlayingRef.current;
+      stopKnowledgeChannelPlayback();
+      setActiveKbIndex(ch, nextIdx);
+      if (wasPlaying) {
+        setTimeout(() => void startKnowledgeChannelPlayback(ch, nextIdx), 55);
+      }
+    },
+    [getActiveKbIndexAndLength, stopKnowledgeChannelPlayback, setActiveKbIndex, startKnowledgeChannelPlayback]
+  );
+
+  const handleKbReplay = useCallback(() => {
+    const ch = activeChannelRef.current;
+    if (ch !== 'radio' && ch !== 'vocab' && ch !== 'aoi' && ch !== 'bookmarks') return;
+    const { idx } = getActiveKbIndexAndLength();
+    stopKnowledgeChannelPlayback();
+    setTimeout(() => void startKnowledgeChannelPlayback(ch, idx), 55);
+  }, [getActiveKbIndexAndLength, stopKnowledgeChannelPlayback, startKnowledgeChannelPlayback]);
+
+  kbPlaybackNavRef.current = {
+    toggle: handleKbTogglePlayPause,
+    next: () => handleKbStepNav(1),
+    prev: () => handleKbStepNav(-1),
+    replay: handleKbReplay,
+  };
+
+  const handleMarkCurrentKnowledgeReview = useCallback(() => {
+    const ch = activeChannelRef.current;
+    playDriveMarkReviewCue();
+
+    const showReviewToast = (msg: string) => {
+      setBookmarkToast(msg);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setBookmarkToast(null), 2600);
+    };
+
+    if (ch === 'vocab') {
+      const tr = vocabTracksRef.current[safeVocabIndex];
+      if (!tr) return;
+      const { marked } = toggleDriveMarkedKbItem({
+        id: `hud-vocab-${tr.id}`,
+        kind: 'bookmark-vocab',
+        title: `${tr.cleanWord} · ${tr.translation}`,
+        english: tr.fabExample.en || tr.cleanWord,
+        chinese: `${tr.translation}（${tr.fabExample.zh}）`,
+        badge: '⭐ HUD 標記單字',
+        sourceRefId: tr.id,
+      });
+      setKbBookmarkRevision((r) => r + 1);
+      showReviewToast(
+        marked
+          ? `★ 已將單字「${tr.cleanWord}」收進「⭐ 收藏與筆記」待複習！`
+          : `已從待複習移除單字「${tr.cleanWord}」`
+      );
+      return;
+    }
+
+    if (ch === 'aoi') {
+      const chap = aoiChaptersRef.current[safeAoiIndex];
+      if (!chap) return;
+      const { marked } = toggleDriveMarkedKbItem({
+        id: `hud-aoi-${chap.id}`,
+        kind: 'bookmark-aoi',
+        title: chap.chapterTitle,
+        english: chap.exampleEn || chap.keyTerms[0]?.en || chap.chapterTitle,
+        chinese: chap.chapterTitle,
+        badge: `⭐ HUD 標記 ${chap.sourceBadge}`,
+        sourceRefId: chap.id,
+      });
+      setKbBookmarkRevision((r) => r + 1);
+      showReviewToast(
+        marked
+          ? `★ 已將「${chap.chapterTitle}」收進「⭐ 收藏與筆記」待複習！`
+          : `已從待複習移除「${chap.chapterTitle}」`
+      );
+      return;
+    }
+
+    if (ch === 'radio') {
+      const seg = radioSegmentsRef.current[safeRadioIndex];
+      if (!seg) return;
+      if (seg.vocabTrack) {
+        const tr = seg.vocabTrack;
+        toggleDriveMarkedKbItem({
+          id: `hud-vocab-${tr.id}`,
+          kind: 'bookmark-vocab',
+          title: `${tr.cleanWord} · ${tr.translation}`,
+          english: tr.fabExample.en || tr.cleanWord,
+          chinese: `${tr.translation}（${tr.fabExample.zh}）`,
+          badge: '⭐ HUD 標記單字',
+          sourceRefId: tr.id,
+        });
+        setKbBookmarkRevision((r) => r + 1);
+        showReviewToast(`★ 已將電台單字「${tr.cleanWord}」加入收藏待複習！`);
+      } else if (seg.aoiChapter) {
+        const chap = seg.aoiChapter;
+        toggleDriveMarkedKbItem({
+          id: `hud-aoi-${chap.id}`,
+          kind: 'bookmark-aoi',
+          title: chap.chapterTitle,
+          english: chap.exampleEn || chap.chapterTitle,
+          chinese: chap.chapterTitle,
+          badge: `⭐ HUD 標記 ${chap.sourceBadge}`,
+          sourceRefId: chap.id,
+        });
+        setKbBookmarkRevision((r) => r + 1);
+        showReviewToast(`★ 已將「${chap.chapterTitle}」加入收藏待複習！`);
+      } else if (seg.lesson) {
+        const { map: nextMap } = rateLessonMemory(seg.lesson.id, 'hard');
+        setSrsMap(nextMap);
+        if (onToggleBookmark && !bookmarkedLessons.some((b) => b.id === seg.lesson!.id)) {
+          onToggleBookmark(seg.lesson);
+        }
+        setKbBookmarkRevision((r) => r + 1);
+        showReviewToast(`★ 已將電台句型標記待複習並收進「⭐ 收藏與筆記」！`);
+      }
+      return;
+    }
+
+    if (ch === 'bookmarks') {
+      const tr = savedTracksRef.current[safeSavedIndex];
+      if (tr?.lessonId) {
+        const { map: nextMap } = rateLessonMemory(tr.lessonId, 'hard');
+        setSrsMap(nextMap);
+      }
+      showReviewToast('★ 已優先排入下一輪重點複習！');
+      return;
+    }
+
+    handleQuickRateCurrent('hard');
+  }, [
+    safeVocabIndex,
+    safeAoiIndex,
+    safeRadioIndex,
+    safeSavedIndex,
+    onToggleBookmark,
+    bookmarkedLessons,
+    handleQuickRateCurrent,
+  ]);
+
+  const isCurrentKbItemMarked = useMemo(() => {
+    void kbBookmarkRevision;
+    if (activeChannel === 'vocab') {
+      const tr = vocabTracks[safeVocabIndex];
+      return tr ? isDriveMarkedKbItem(`hud-vocab-${tr.id}`) : false;
+    }
+    if (activeChannel === 'aoi') {
+      const chap = aoiChapters[safeAoiIndex];
+      return chap ? isDriveMarkedKbItem(`hud-aoi-${chap.id}`) : false;
+    }
+    if (activeChannel === 'radio') {
+      const seg = radioSegments[safeRadioIndex];
+      if (seg?.vocabTrack) return isDriveMarkedKbItem(`hud-vocab-${seg.vocabTrack.id}`);
+      if (seg?.aoiChapter) return isDriveMarkedKbItem(`hud-aoi-${seg.aoiChapter.id}`);
+      if (seg?.lesson) return srsMap[seg.lesson.id]?.lastRating === 'hard';
+    }
+    if (activeChannel === 'bookmarks') return true;
+    return currentItem ? srsMap[currentItem.lessonId]?.lastRating === 'hard' : false;
+  }, [
+    kbBookmarkRevision,
+    activeChannel,
+    vocabTracks,
+    safeVocabIndex,
+    aoiChapters,
+    safeAoiIndex,
+    radioSegments,
+    safeRadioIndex,
+    srsMap,
+    currentItem,
+  ]);
+
+  const switchAudioChannel = useCallback(
+    (nextChannel: DriveAudioChannelId, options?: { autoPlay?: boolean; targetIndex?: number }) => {
+      // 切換頻道一律先呼叫全通道停音，絕不讓雙音軌重疊
+      stopAllChannelAudio();
+      activeChannelRef.current = nextChannel;
+      setActiveChannel(nextChannel);
+      setKbStepPrompt('');
+
+      if (nextChannel === 'stories') {
+        isRadioMixModeRef.current = false;
+        setIsRadioMixMode(false);
+        setIsMiniStoryMode(true);
+        if (options?.autoPlay) {
+          setTimeout(() => void startMiniStoryPlayback(activeStoryIndexRef.current, 0), 70);
+        }
+        return;
+      }
+
+      setIsMiniStoryMode(false);
+      isRadioMixModeRef.current = false;
+      setIsRadioMixMode(false);
+
+      if (nextChannel === 'daily') {
+        setSelectedCategory('today_pack');
+        currentIndexRef.current = 0;
+        setCurrentIndex(0);
+        if (options?.autoPlay) {
+          scheduleDelayedStart(0);
+        }
+        return;
+      }
+
+      const startIdx = typeof options?.targetIndex === 'number' ? options.targetIndex : 0;
+      if (typeof options?.targetIndex === 'number') {
+        setActiveKbIndex(nextChannel, startIdx);
+      }
+      if (options?.autoPlay) {
+        setTimeout(() => void startKnowledgeChannelPlayback(nextChannel, startIdx), 80);
+      }
+    },
+    [
+      stopAllChannelAudio,
+      startMiniStoryPlayback,
+      scheduleDelayedStart,
+      setActiveKbIndex,
+      startKnowledgeChannelPlayback,
+    ]
+  );
+
+  // 雙向串聯：接收知識庫「🚗 帶去車上聽」啟動請求並自動定位頻道／篩選／章節立即開播
+  const applyDriveLaunchRequest = useCallback(
+    (req: DriveLaunchRequest | null) => {
+      if (!req || !req.channel) return;
+      stopAllChannelAudio();
+
+      if (req.channel === 'vocab') {
+        const nextFilter = req.vocabFilter || 'all';
+        const nextSearch = String(req.vocabSearch ?? '').trim();
+        setVocabFilter(nextFilter);
+        setVocabSearch(nextSearch);
+        setVocabIndex(0);
+        activeChannelRef.current = 'vocab';
+        setActiveChannel('vocab');
+        setIsMiniStoryMode(false);
+        // 同步重建最新目標清單立即播放
+        const immediateTracks = buildDriveVocabTracks({
+          allVocab: effectiveVocabPool,
+          importedVocab,
+          dailyCoreWords: dailyPack?.coreVocabWords || [],
+          filter: nextFilter,
+          searchTerm: nextSearch,
+        });
+        vocabTracksRef.current = immediateTracks;
+        if (req.openHud) {
+          deepFocusDismissedRef.current = false;
+          setIsDeepFocusOpen(true);
+        }
+        if (req.autoPlay !== false && immediateTracks.length > 0) {
+          setTimeout(() => void startKnowledgeChannelPlayback('vocab', 0), 90);
+        }
+        return;
+      }
+
+      if (req.channel === 'aoi') {
+        const targetIdx = findAoiChapterIndex(aoiChaptersRef.current, req.aoiChapterId);
+        setAoiIndex(targetIdx);
+        activeChannelRef.current = 'aoi';
+        setActiveChannel('aoi');
+        setIsMiniStoryMode(false);
+        if (req.openHud) {
+          deepFocusDismissedRef.current = false;
+          setIsDeepFocusOpen(true);
+        }
+        if (req.autoPlay !== false && aoiChaptersRef.current.length > 0) {
+          setTimeout(() => void startKnowledgeChannelPlayback('aoi', targetIdx), 90);
+        }
+        return;
+      }
+
+      if (req.channel === 'bookmarks') {
+        setSavedIndex(0);
+        activeChannelRef.current = 'bookmarks';
+        setActiveChannel('bookmarks');
+        setIsMiniStoryMode(false);
+        setKbBookmarkRevision((r) => r + 1);
+        if (req.openHud) {
+          deepFocusDismissedRef.current = false;
+          setIsDeepFocusOpen(true);
+        }
+        if (req.autoPlay !== false) {
+          setTimeout(() => void startKnowledgeChannelPlayback('bookmarks', 0), 90);
+        }
+        return;
+      }
+
+      switchAudioChannel(req.channel, { autoPlay: req.autoPlay !== false });
+      if (req.openHud) {
+        deepFocusDismissedRef.current = false;
+        setIsDeepFocusOpen(true);
+      }
+    },
+    [
+      stopAllChannelAudio,
+      effectiveVocabPool,
+      importedVocab,
+      dailyPack?.coreVocabWords,
+      startKnowledgeChannelPlayback,
+      switchAudioChannel,
+    ]
+  );
+
+  const lastHandledLaunchTsRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (pendingDriveLaunch && pendingDriveLaunch.timestamp !== lastHandledLaunchTsRef.current) {
+      lastHandledLaunchTsRef.current = pendingDriveLaunch.timestamp;
+      consumePendingDriveLaunch();
+      applyDriveLaunchRequest(pendingDriveLaunch);
+      onConsumeDriveLaunch?.();
+    }
+  }, [pendingDriveLaunch, applyDriveLaunchRequest, onConsumeDriveLaunch]);
+
+  useEffect(() => {
+    const stored = consumePendingDriveLaunch();
+    if (stored && stored.timestamp !== lastHandledLaunchTsRef.current) {
+      lastHandledLaunchTsRef.current = stored.timestamp;
+      applyDriveLaunchRequest(stored);
+    }
+
+    const onCustomLaunch = (e: Event) => {
+      const detail = (e as CustomEvent<DriveLaunchRequest>).detail;
+      if (detail && detail.timestamp !== lastHandledLaunchTsRef.current) {
+        lastHandledLaunchTsRef.current = detail.timestamp;
+        consumePendingDriveLaunch();
+        applyDriveLaunchRequest(detail);
+      }
+    };
+    window.addEventListener(DRIVE_LAUNCH_EVENT, onCustomLaunch as EventListener);
+    return () => {
+      window.removeEventListener(DRIVE_LAUNCH_EVENT, onCustomLaunch as EventListener);
+    };
+  }, [applyDriveLaunchRequest]);
+
+  const activeChannelHud: HudKnowledgeChannelState | null = useMemo(() => {
+    if (activeChannel === 'vocab') {
+      const tr = vocabTracks[safeVocabIndex];
+      if (!tr) return null;
+      const activeVar =
+        tr.wordVariations &&
+        typeof activeVocabVariationIdx === 'number' &&
+        tr.wordVariations.variations[activeVocabVariationIdx]
+          ? {
+              ...tr.wordVariations.variations[activeVocabVariationIdx],
+              index: activeVocabVariationIdx,
+              total: tr.wordVariations.variations.length,
+            }
+          : null;
+      return {
+        active: true,
+        kind: 'vocab',
+        badge: tr.wordVariations ? '📚 單字講堂 · 🔄 一字多用變身' : '📚 單字講堂 · 一字雙世界',
+        primaryEn: tr.cleanWord,
+        primaryZh: tr.translation,
+        stressedParts: tr.stressedParts,
+        dualWorldFabEn: tr.fabExample.en,
+        dualWorldLifeEn: tr.lifeExample?.en,
+        activeVariation: activeVar,
+      };
+    }
+
+    if (activeChannel === 'aoi') {
+      const chap = aoiChapters[safeAoiIndex];
+      if (!chap) return null;
+      return {
+        active: true,
+        kind: 'aoi',
+        badge: `📖 AOI 有聲課 · ${chap.sourceBadge}`,
+        primaryEn: activeAoiTermText || chap.exampleEn || chap.keyTerms[0]?.en || '',
+        primaryZh: chap.chapterTitle,
+        activeAoiTermEn: activeAoiTermText || chap.exampleEn || chap.keyTerms[0]?.en || '',
+        subtitleZh: chap.zhNarration,
+      };
+    }
+
+    if (activeChannel === 'bookmarks') {
+      const tr = savedTracks[safeSavedIndex];
+      if (!tr) return null;
+      return {
+        active: true,
+        kind: 'bookmarks',
+        badge: `⭐ 收藏與筆記 · ${tr.badge}`,
+        primaryEn: tr.english,
+        primaryZh: tr.chinese,
+        noteZh: tr.noteZh,
+      };
+    }
+
+    if (activeChannel === 'radio') {
+      const seg = radioSegments[safeRadioIndex];
+      if (!seg) return null;
+      if (seg.kind === 'vocab-spot' && seg.vocabTrack) {
+        const activeVar =
+          seg.vocabTrack.wordVariations &&
+          typeof activeVocabVariationIdx === 'number' &&
+          seg.vocabTrack.wordVariations.variations[activeVocabVariationIdx]
+            ? {
+                ...seg.vocabTrack.wordVariations.variations[activeVocabVariationIdx],
+                index: activeVocabVariationIdx,
+                total: seg.vocabTrack.wordVariations.variations.length,
+              }
+            : null;
+        return {
+          active: true,
+          kind: 'vocab',
+          badge: seg.vocabTrack.wordVariations ? `${seg.segmentBadge} · 🔄 一字變身` : seg.segmentBadge,
+          primaryEn: seg.vocabTrack.cleanWord,
+          primaryZh: seg.vocabTrack.translation,
+          stressedParts: seg.vocabTrack.stressedParts,
+          dualWorldFabEn: seg.vocabTrack.fabExample.en,
+          dualWorldLifeEn: seg.vocabTrack.lifeExample?.en,
+          activeVariation: activeVar,
+        };
+      }
+      if (seg.kind === 'aoi-brief' && seg.aoiChapter) {
+        return {
+          active: true,
+          kind: 'aoi',
+          badge: seg.segmentBadge,
+          primaryEn: activeAoiTermText || seg.aoiChapter.exampleEn,
+          primaryZh: seg.aoiChapter.chapterTitle,
+          activeAoiTermEn: activeAoiTermText || seg.aoiChapter.exampleEn,
+          subtitleZh: seg.aoiChapter.zhNarration,
+        };
+      }
+      if (seg.kind === 'mini-story' && seg.miniStory) {
+        const sc = seg.miniStory.scenes[radioStorySceneIdx] || seg.miniStory.scenes[0];
+        return {
+          active: true,
+          kind: 'radio',
+          badge: `${seg.segmentBadge} · ${seg.miniStory.title}`,
+          primaryEn: sc ? adaptMiniStorySentence(sc.english, storyProtagonist) : seg.miniStory.title,
+          primaryZh: sc ? sc.chinese : '',
+        };
+      }
+      if (seg.kind === 'copilot-quiz') {
+        return {
+          active: true,
+          kind: 'radio',
+          badge: seg.segmentBadge,
+          primaryEn: radioQuizRevealed
+            ? String(seg.quizAnswerEn ?? '')
+            : `「${String(seg.quizPromptZh ?? '')}」怎麼說？`,
+          primaryZh: radioQuizRevealed ? String(seg.quizPromptZh ?? '') : '聽見「叮」直接開口回答…',
+        };
+      }
+      return {
+        active: true,
+        kind: 'radio',
+        badge: seg.segmentBadge,
+        primaryEn: String(seg.lesson?.english_sentence ?? ''),
+        primaryZh: String(seg.lesson?.chinese_translation ?? ''),
+      };
+    }
+
+    return null;
+  }, [
+    activeChannel,
+    vocabTracks,
+    safeVocabIndex,
+    aoiChapters,
+    safeAoiIndex,
+    activeAoiTermText,
+    savedTracks,
+    safeSavedIndex,
+    radioSegments,
+    safeRadioIndex,
+    radioStorySceneIdx,
+    storyProtagonist,
+    radioQuizRevealed,
+    activeVocabVariationIdx,
+  ]);
+
+  const isKnowledgeChannelActive =
+    activeChannel === 'radio' ||
+    activeChannel === 'vocab' ||
+    activeChannel === 'aoi' ||
+    activeChannel === 'bookmarks';
+
   const activeMiniStoryHud: HudMiniStoryState | null = useMemo(() => {
-    if (!isMiniStoryMode) return null;
+    if (activeChannel !== 'stories' && !isMiniStoryMode) return null;
     const safeIdx = miniStories.length > 0 ? Math.min(activeStoryIndex, miniStories.length - 1) : 0;
     const story = miniStories[safeIdx];
     if (!story) return null;
@@ -3361,6 +4563,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         storyProtagonist === 'I' ? 'I 我' : storyProtagonist === 'We' ? 'We 我們' : undefined,
     };
   }, [
+    activeChannel,
     isMiniStoryMode,
     miniStories,
     activeStoryIndex,
@@ -3379,12 +4582,30 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     handleToggleBookmarkCurrent: () => {},
   });
   keyActionsRef.current = {
-    togglePlayPause: isMiniStoryMode ? toggleMiniStoryPlayPause : togglePlayPause,
-    stopPlayback: isMiniStoryMode ? stopMiniStoryPlayback : stopPlayback,
-    handleNextTrack: isMiniStoryMode ? handleNextMiniStory : handleNextTrack,
-    handlePrevTrack: isMiniStoryMode ? handlePrevMiniStory : handlePrevTrack,
-    handleReplayCurrent: isMiniStoryMode ? handleReplayMiniStory : handleReplayCurrent,
-    handleToggleBookmarkCurrent,
+    togglePlayPause: isKnowledgeChannelActive
+      ? handleKbTogglePlayPause
+      : isMiniStoryMode
+      ? toggleMiniStoryPlayPause
+      : togglePlayPause,
+    stopPlayback: stopAllChannelAudio,
+    handleNextTrack: isKnowledgeChannelActive
+      ? () => handleKbStepNav(1)
+      : isMiniStoryMode
+      ? handleNextMiniStory
+      : handleNextTrack,
+    handlePrevTrack: isKnowledgeChannelActive
+      ? () => handleKbStepNav(-1)
+      : isMiniStoryMode
+      ? handlePrevMiniStory
+      : handlePrevTrack,
+    handleReplayCurrent: isKnowledgeChannelActive
+      ? handleKbReplay
+      : isMiniStoryMode
+      ? handleReplayMiniStory
+      : handleReplayCurrent,
+    handleToggleBookmarkCurrent: isKnowledgeChannelActive
+      ? handleMarkCurrentKnowledgeReview
+      : handleToggleBookmarkCurrent,
   };
 
   // Step names synced dynamically with current mode, shadow pause & Chinese cue setting
@@ -3747,10 +4968,22 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               setIsTracklistOpen(true);
             }}
             className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-cyan-300 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
-            title="隨身聽選集 (L)"
+            title={activeChannel === 'stories' || isMiniStoryMode ? '故事館選集 (L)' : '隨身聽選集 (L)'}
           >
             <ListMusic className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="font-mono">{safeCurrentIndex + 1}/{playlist.length}</span>
+            <span className="font-mono">
+              {activeChannel === 'stories' || isMiniStoryMode
+                ? `${miniStories.length > 0 ? Math.min(activeStoryIndex + 1, miniStories.length) : 0}/${miniStories.length}`
+                : activeChannel === 'radio'
+                ? `${radioSegments.length > 0 ? safeRadioIndex + 1 : 0}/${radioSegments.length}`
+                : activeChannel === 'vocab'
+                ? `${vocabTracks.length > 0 ? safeVocabIndex + 1 : 0}/${vocabTracks.length}`
+                : activeChannel === 'aoi'
+                ? `${aoiChapters.length > 0 ? safeAoiIndex + 1 : 0}/${aoiChapters.length}`
+                : activeChannel === 'bookmarks'
+                ? `${savedTracks.length > 0 ? safeSavedIndex + 1 : 0}/${savedTracks.length}`
+                : `${playlist.length > 0 ? safeCurrentIndex + 1 : 0}/${playlist.length}`}
+            </span>
             <span className="hidden md:inline">選集</span>
           </button>
 
@@ -3779,7 +5012,63 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         </div>
       </div>
 
-      {/* 一鍵通勤課表 & 單趟 3 句微特訓快捷啟動列（單行緊湊 shrink-0，絕不將底部 4 鍵擠出首屏） */}
+      {/* 6 大全知識庫有聲頻道列 (Single-row whitespace-nowrap Channel Switcher) */}
+      <div
+        id="drive-6channel-switcher"
+        role="tablist"
+        aria-label="駕車隨身聽 6 大有聲頻道"
+        className="shrink-0 flex items-center gap-1.5 pt-2 pb-1.5 border-b border-slate-800/80 overflow-x-auto no-scrollbar"
+      >
+        {DRIVE_AUDIO_CHANNELS.map((ch) => {
+          const isSelected = activeChannel === ch.id;
+          const badgeCount =
+            ch.id === 'stories'
+              ? miniStories.length
+              : ch.id === 'vocab'
+              ? vocabTracks.length
+              : ch.id === 'aoi'
+              ? aoiChapters.length
+              : ch.id === 'bookmarks'
+              ? savedTracks.length
+              : null;
+
+          return (
+            <button
+              key={ch.id}
+              id={`drive-channel-btn-${ch.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => {
+                playClickSound();
+                switchAudioChannel(ch.id);
+              }}
+              className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-black border transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+                isSelected
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/20'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700/90 hover:border-amber-400/50'
+              }`}
+              title={ch.description}
+            >
+              <span>{ch.label}</span>
+              {badgeCount !== null && (
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md tabular-nums ${
+                    isSelected
+                      ? 'bg-slate-950/20 text-slate-950'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {badgeCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 📅 今日精選專屬：一鍵通勤課表 & 單趟 3 句微特訓快捷啟動列 */}
+      {activeChannel === 'daily' && (
       <div
         id="drive-commute-quickbar"
         className="shrink-0 flex items-center justify-between gap-1.5 pt-2 pb-1 border-b border-slate-800/70 overflow-x-auto no-scrollbar"
@@ -3985,6 +5274,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Centered Portal Playback Settings Modal (Consolidates all secondary controls cleanly) */}
       {showDriveConfig && typeof document !== 'undefined' && createPortal(
@@ -4199,6 +5489,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                           onClick={() => {
                             playClickSound();
                             singleRepeatCountRef.current = cnt;
+                            persistSingleRepeatCount(cnt);
                             setSingleRepeatCount(cnt);
                           }}
                           className={`min-h-[30px] px-3 py-1 rounded-md text-xs font-black transition-colors cursor-pointer whitespace-nowrap ${
@@ -4268,6 +5559,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     { id: 'drive-handover', label: '輪班交接溝通' },
                     { id: 'drive-vendor', label: '外籍原廠應對' },
                     { id: 'drive-daily', label: '日常與通勤' },
+                    { id: 'drive-self-talk', label: '🗣️ 自言自語 (15句)' },
                     { id: 'micro3', label: '🎯 單趟 3 句' },
                     { id: 'aoi', label: 'AOI 光學' },
                     { id: 'machine', label: '機台與警報' },
@@ -4371,11 +5663,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     aria-pressed={!includeChineseCue}
                     onClick={() => {
                       playClickSound();
-                      setIncludeChineseCue((prev) => {
-                        const next = !prev;
-                        includeChineseCueRef.current = next;
-                        return next;
-                      });
+                      const next = !includeChineseCue;
+                      includeChineseCueRef.current = next;
+                      setIncludeChineseCue(next);
                     }}
                     className={`min-h-[34px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-bold cursor-pointer whitespace-nowrap ${
                       includeChineseCue
@@ -4393,11 +5683,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     aria-pressed={coPilotQuizEnabled}
                     onClick={() => {
                       playClickSound();
-                      setCoPilotQuizEnabled((prev) => {
-                        const next = !prev;
-                        coPilotQuizEnabledRef.current = next;
-                        return next;
-                      });
+                      const next = !coPilotQuizEnabled;
+                      coPilotQuizEnabledRef.current = next;
+                      setCoPilotQuizEnabled(next);
                     }}
                     className={`min-h-[34px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-bold cursor-pointer whitespace-nowrap ${
                       coPilotQuizEnabled
@@ -4416,12 +5704,20 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     aria-pressed={dualAccentEnabled}
                     onClick={() => {
                       playClickSound();
-                      setDualAccentEnabled((prev) => {
-                        const next = !prev;
-                        dualAccentEnabledRef.current = next;
-                        if (!next) setCurrentAccent('en-US');
-                        return next;
-                      });
+                      const next = !dualAccentEnabled;
+                      dualAccentEnabledRef.current = next;
+                      setDualAccentEnabled(next);
+                      if (!next) {
+                        setCurrentAccent('en-US');
+                      }
+                      try {
+                        const raw = localStorage.getItem(DRIVE_PREFS_STORAGE_KEY);
+                        const parsed = raw ? (JSON.parse(raw) as StoredDrivePrefs) : {};
+                        localStorage.setItem(
+                          DRIVE_PREFS_STORAGE_KEY,
+                          JSON.stringify({ ...parsed, dualAccentEnabled: next })
+                        );
+                      } catch {}
                     }}
                     className={`min-h-[34px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl border font-bold cursor-pointer whitespace-nowrap ${
                       dualAccentEnabled
@@ -4603,8 +5899,78 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         )}
       </AnimatePresence>
 
-      {/* 車載大字版 HUD 核心主畫面 OR 🎧 有聲迷你故事館（底部 4 顆特大盲操鍵永不掉出首屏） */}
-      {isMiniStoryMode ? (
+      {/* 6 大有聲頻道核心主畫面：📻綜合電台 / 📚單字講堂 / 📖AOI有聲課 / ⭐收藏與筆記 / 🎧故事館 / 📅今日精選 */}
+      {isKnowledgeChannelActive ? (
+        <div className="flex-1 min-h-0 flex flex-col my-1.5 overflow-y-auto overflow-x-hidden">
+          <DriveKnowledgeChannelPanel
+            channel={activeChannel as Extract<DriveAudioChannelId, 'radio' | 'vocab' | 'aoi' | 'bookmarks'>}
+            isPlaying={isKbPlaying}
+            stepPrompt={kbStepPrompt}
+            echoCountdown={kbEchoCountdown}
+            radioSegments={radioSegments}
+            radioIndex={safeRadioIndex}
+            radioStorySceneIdx={radioStorySceneIdx}
+            radioQuizRevealed={radioQuizRevealed}
+            onSelectRadioIndex={(idx) => {
+              stopKnowledgeChannelPlayback();
+              setRadioIndex(idx);
+              setTimeout(() => void startKnowledgeChannelPlayback('radio', idx), 60);
+            }}
+            vocabTracks={vocabTracks}
+            vocabIndex={safeVocabIndex}
+            activeVocabVariationIdx={activeVocabVariationIdx}
+            vocabFilter={vocabFilter}
+            vocabSearch={vocabSearch}
+            onChangeVocabFilter={(nextFilter) => {
+              const wasPlaying = isKbPlayingRef.current;
+              stopKnowledgeChannelPlayback();
+              setVocabFilter(nextFilter);
+              setVocabIndex(0);
+              if (wasPlaying) {
+                setTimeout(() => void startKnowledgeChannelPlayback('vocab', 0), 80);
+              }
+            }}
+            onClearVocabSearch={() => {
+              stopKnowledgeChannelPlayback();
+              setVocabSearch('');
+              setVocabIndex(0);
+            }}
+            onSelectVocabIndex={(idx) => {
+              stopKnowledgeChannelPlayback();
+              setVocabIndex(idx);
+              setTimeout(() => void startKnowledgeChannelPlayback('vocab', idx), 60);
+            }}
+            aoiChapters={aoiChapters}
+            aoiIndex={safeAoiIndex}
+            activeAoiTermText={activeAoiTermText}
+            onSelectAoiIndex={(idx) => {
+              stopKnowledgeChannelPlayback();
+              setAoiIndex(idx);
+              setTimeout(() => void startKnowledgeChannelPlayback('aoi', idx), 60);
+            }}
+            savedTracks={savedTracks}
+            savedIndex={safeSavedIndex}
+            onSelectSavedIndex={(idx) => {
+              stopKnowledgeChannelPlayback();
+              setSavedIndex(idx);
+              setTimeout(() => void startKnowledgeChannelPlayback('bookmarks', idx), 60);
+            }}
+            isCurrentMarked={isCurrentKbItemMarked}
+            onTogglePlayPause={handleKbTogglePlayPause}
+            onPrev={() => handleKbStepNav(-1)}
+            onNext={() => handleKbStepNav(1)}
+            onReplay={handleKbReplay}
+            onMarkReview={handleMarkCurrentKnowledgeReview}
+            onOpenHud={() => {
+              deepFocusDismissedRef.current = false;
+              setShowDriveConfig(false);
+              setIsTracklistOpen(false);
+              setIsDeepFocusOpen(true);
+            }}
+            onSwitchToRadio={() => switchAudioChannel('radio', { autoPlay: true })}
+          />
+        </div>
+      ) : activeChannel === 'stories' || isMiniStoryMode ? (
         <div className="flex-1 min-h-0 flex flex-col my-1.5 overflow-hidden">
           <DriveMiniStoryPanel
             stories={miniStories}
@@ -5228,6 +6594,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         size={17}
                         showLabel
                       />
+                      {currentItem && isSelfTalkLesson(currentItem.rawLesson) && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black">
+                          🗣️ 自言自語 · 跟著動作英文轉播
+                        </span>
+                      )}
                       {currentItem && isHighPriorityLesson(currentItem.lessonId, srsMap) && (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
                           0.75x 溫柔加強
@@ -5722,10 +7093,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-white">
-                    隨身聽選集
+                    {activeChannel === 'stories' || isMiniStoryMode ? '有聲迷你故事選集' : '隨身聽選集'}
                   </h3>
                   <p className="text-[11px] text-slate-400 tabular-nums">
-                    點擊曲目立即跳轉播放（共 {playlist.length} 首）
+                    {activeChannel === 'stories' || isMiniStoryMode
+                      ? `點擊故事立即跳轉播放（共 ${miniStories.length} 篇，含 AI 生成故事）`
+                      : `點擊曲目立即跳轉播放（共 ${playlist.length} 首）`}
                   </p>
                 </div>
               </div>
@@ -5747,7 +7120,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   type="text"
                   value={tracklistSearch}
                   onChange={(e) => setTracklistSearch(e.target.value)}
-                  placeholder="搜尋英文句型、中文、情境..."
+                  placeholder={
+                    activeChannel === 'stories' || isMiniStoryMode
+                      ? '搜尋故事名稱、主題或英文短句...'
+                      : '搜尋英文句型、中文、情境...'
+                  }
                   className="w-full bg-[#0B1120] border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400 font-sans shadow-inner"
                 />
               </div>
@@ -5755,7 +7132,82 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
             {/* Tracklist List */}
             <div className="p-3 sm:p-4 overflow-y-auto space-y-2 flex-1">
-              {drawerFilteredTracks.length === 0 ? (
+              {activeChannel === 'stories' || isMiniStoryMode ? (
+                (() => {
+                  const q = String(tracklistSearch ?? '').trim().toLowerCase();
+                  const filteredStories = miniStories
+                    .map((story, originalIndex) => ({ story, originalIndex }))
+                    .filter(({ story }) => {
+                      if (!q) return true;
+                      return (
+                        String(story.title ?? '').toLowerCase().includes(q) ||
+                        String(story.themeLabel ?? '').toLowerCase().includes(q) ||
+                        story.scenes.some(
+                          (sc) =>
+                            String(sc.english ?? '').toLowerCase().includes(q) ||
+                            String(sc.chinese ?? '').toLowerCase().includes(q)
+                        )
+                      );
+                    });
+
+                  if (filteredStories.length === 0) {
+                    return (
+                      <div className="py-8 text-center text-slate-400 text-xs">
+                        未找到符合「{tracklistSearch}」的故事
+                      </div>
+                    );
+                  }
+
+                  return filteredStories.map(({ story, originalIndex }) => {
+                    const isCurrent = originalIndex === activeStoryIndex;
+                    return (
+                      <button
+                        type="button"
+                        key={`${story.id}-${originalIndex}`}
+                        onClick={() => {
+                          playClickSound();
+                          setIsTracklistOpen(false);
+                          handleSelectMiniStory(originalIndex);
+                        }}
+                        className={`w-full text-left p-3 rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-amber-400/15 border-amber-400 text-amber-100'
+                            : 'bg-[#111827] border-slate-800/90 hover:border-slate-600 hover:bg-slate-800/80 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pointer-events-none">
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold shrink-0 tabular-nums ${
+                              isCurrent ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {originalIndex + 1}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 leading-none">
+                                {story.isDailyAi ? '✨ AI 新故事' : story.themeLabel}
+                              </span>
+                              {isCurrent && isMiniStoryPlaying && (
+                                <span className="text-[10px] font-bold text-amber-300 inline-flex items-center gap-1">
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>播放中</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs sm:text-sm font-black tracking-tight truncate text-white mt-0.5">
+                              {story.title}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {story.scenes[0]?.english || ''}
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  });
+                })()
+              ) : drawerFilteredTracks.length === 0 ? (
                 <div className="py-8 text-center text-slate-400 text-xs">
                   未找到符合「{tracklistSearch}」的曲目
                 </div>
@@ -5861,63 +7313,156 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         }}
       />
 
-      {/* 全模式適用（含 30+ 篇有聲迷你故事與電台綜合模式）：防眩光純黑行車安全 HUD 遮罩 */}
+      {/* 全 6 大頻道適用：防眩光 100% 純黑行車安全 HUD 遮罩 */}
       <DriveDeepFocusOverlay
         isOpen={isDeepFocusOpen}
-        isPlaying={isMiniStoryMode ? isMiniStoryPlaying : isPlaying}
+        isPlaying={
+          isKnowledgeChannelActive
+            ? isKbPlaying
+            : isMiniStoryMode
+            ? isMiniStoryPlaying
+            : isPlaying
+        }
         currentItem={currentItem}
         currentStoryScript={currentStoryScript}
-        currentTrackNumber={isMiniStoryMode ? activeStoryIndex + 1 : safeCurrentIndex + 1}
-        totalTracks={isMiniStoryMode ? miniStories.length : playlist.length}
+        currentTrackNumber={
+          isKnowledgeChannelActive
+            ? (activeChannel === 'radio'
+                ? safeRadioIndex
+                : activeChannel === 'vocab'
+                ? safeVocabIndex
+                : activeChannel === 'aoi'
+                ? safeAoiIndex
+                : safeSavedIndex) + 1
+            : isMiniStoryMode
+            ? activeStoryIndex + 1
+            : safeCurrentIndex + 1
+        }
+        totalTracks={
+          isKnowledgeChannelActive
+            ? activeChannel === 'radio'
+              ? radioSegments.length
+              : activeChannel === 'vocab'
+              ? vocabTracks.length
+              : activeChannel === 'aoi'
+              ? aoiChapters.length
+              : savedTracks.length
+            : isMiniStoryMode
+            ? miniStories.length
+            : playlist.length
+        }
         modeLabel={
-          isMiniStoryMode
+          isKnowledgeChannelActive
+            ? DRIVE_AUDIO_CHANNELS.find((c) => c.id === activeChannel)?.label || '📻 綜合電台'
+            : isMiniStoryMode
             ? isRadioMixMode
               ? '📻 電台綜合模式'
               : '🎧 迷你故事館'
             : activeModeMeta.shortLabel
         }
-        currentStepPrompt={isMiniStoryMode ? miniStoryStepPrompt : currentStepPrompt}
+        currentStepPrompt={
+          isKnowledgeChannelActive
+            ? kbStepPrompt
+            : isMiniStoryMode
+            ? miniStoryStepPrompt
+            : currentStepPrompt
+        }
         repeatProgressText={
-          isMiniStoryMode
+          isKnowledgeChannelActive
+            ? ''
+            : isMiniStoryMode
             ? `第 ${miniStoryRound}/2 輪 · 第 ${miniStorySceneIndex + 1}/4 幕`
             : singleRepeatCount > 1
             ? `第 ${currentLoopNum}/${singleRepeatCount} 遍`
             : ''
         }
-        isEchoCountdown={isMiniStoryMode ? miniStoryCountdown : isEchoCountdown}
-        echoTotalSeconds={isMiniStoryMode ? (coPilotQuizState?.active ? 3 : 2.5) : echoTotalSeconds}
-        hideEnglishForRecall={isMiniStoryMode ? false : isRecallEnglishHidden}
-        isMarkedForReview={currentItem ? srsMap[currentItem.lessonId]?.lastRating === 'hard' : false}
+        isEchoCountdown={
+          isKnowledgeChannelActive
+            ? kbEchoCountdown
+            : isMiniStoryMode
+            ? miniStoryCountdown
+            : isEchoCountdown
+        }
+        echoTotalSeconds={
+          isKnowledgeChannelActive
+            ? 2.5
+            : isMiniStoryMode
+            ? coPilotQuizState?.active
+              ? 3
+              : 2.5
+            : echoTotalSeconds
+        }
+        hideEnglishForRecall={
+          isKnowledgeChannelActive || isMiniStoryMode ? false : isRecallEnglishHidden
+        }
+        isMarkedForReview={isCurrentKbItemMarked}
         carBoostPreset={carBoostPreset}
         onChangeCarBoostPreset={handleChangeCarBoostPreset}
-        isRadioMixMode={isMiniStoryMode && isRadioMixMode}
-        radioSegmentLabel={radioSegmentLabel}
+        isRadioMixMode={activeChannel === 'radio' || (isMiniStoryMode && isRadioMixMode)}
+        radioSegmentLabel={
+          activeChannel === 'radio'
+            ? radioSegments[safeRadioIndex]?.segmentBadge || '📻 綜合電台'
+            : radioSegmentLabel
+        }
         activeAccentLabel={
-          !isMiniStoryMode && dualAccentEnabled
+          !isKnowledgeChannelActive && !isMiniStoryMode && dualAccentEnabled
             ? currentAccent === 'en-GB'
               ? '🇬🇧 UK'
               : '🇺🇸 US'
             : undefined
         }
         commuteStageLabel={
-          !isMiniStoryMode && activeCommute
+          !isKnowledgeChannelActive && !isMiniStoryMode && activeCommute
             ? `階段 ${activeCommute.stageIndex + 1}/${activeCommute.totalStages} · ${activeCommute.stageName}`
             : undefined
         }
         commuteRemainingText={
-          !isMiniStoryMode && activeCommute ? formatSeconds(activeCommute.remainingSeconds) : undefined
+          !isKnowledgeChannelActive && !isMiniStoryMode && activeCommute
+            ? formatSeconds(activeCommute.remainingSeconds)
+            : undefined
         }
-        coPilotQuizState={coPilotQuizState}
-        activeMiniStoryHud={coPilotQuizState?.active ? null : activeMiniStoryHud}
+        coPilotQuizState={isKnowledgeChannelActive ? null : coPilotQuizState}
+        activeMiniStoryHud={
+          isKnowledgeChannelActive || coPilotQuizState?.active ? null : activeMiniStoryHud
+        }
+        activeChannelHud={isKnowledgeChannelActive ? activeChannelHud : null}
         onExit={() => {
           deepFocusDismissedRef.current = true;
           setIsDeepFocusOpen(false);
         }}
-        onTogglePlayPause={isMiniStoryMode ? toggleMiniStoryPlayPause : togglePlayPause}
-        onReplayCurrent={isMiniStoryMode ? handleReplayMiniStory : handleReplayCurrent}
-        onNextTrack={isMiniStoryMode ? handleNextMiniStory : handleNextTrack}
-        onPrevTrack={isMiniStoryMode ? handlePrevMiniStory : handlePrevTrack}
-        onMarkForReview={() => handleQuickRateCurrent('hard')}
+        onTogglePlayPause={
+          isKnowledgeChannelActive
+            ? handleKbTogglePlayPause
+            : isMiniStoryMode
+            ? toggleMiniStoryPlayPause
+            : togglePlayPause
+        }
+        onReplayCurrent={
+          isKnowledgeChannelActive
+            ? handleKbReplay
+            : isMiniStoryMode
+            ? handleReplayMiniStory
+            : handleReplayCurrent
+        }
+        onNextTrack={
+          isKnowledgeChannelActive
+            ? () => handleKbStepNav(1)
+            : isMiniStoryMode
+            ? handleNextMiniStory
+            : handleNextTrack
+        }
+        onPrevTrack={
+          isKnowledgeChannelActive
+            ? () => handleKbStepNav(-1)
+            : isMiniStoryMode
+            ? handlePrevMiniStory
+            : handlePrevTrack
+        }
+        onMarkForReview={
+          isKnowledgeChannelActive
+            ? handleMarkCurrentKnowledgeReview
+            : () => handleQuickRateCurrent('hard')
+        }
       />
     </div>
   );

@@ -162,6 +162,10 @@ import {
   markViewSyncedForDailyPack,
   getDailyPackSignature,
 } from './utils/dailySyncHub';
+import {
+  DriveLaunchRequest,
+  savePendingDriveLaunch,
+} from './utils/driveKnowledgeRadioEngine';
 import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2, Calendar, Loader2, X } from 'lucide-react';
 
 function loadInitialImportedVocab(): VocabItem[] {
@@ -212,6 +216,24 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge'>('daily');
   const [knowledgeSubTab, setKnowledgeSubTab] = useState<'aoi-guide' | 'vocab' | 'articles' | 'emergency' | 'scenario' | 'bookmarks' | 'tutor' | 'resources' | 'diagnostics'>('aoi-guide');
   const [showAiGenerator, setShowAiGenerator] = useState<boolean>(false);
+  const [pendingDriveLaunch, setPendingDriveLaunch] = useState<DriveLaunchRequest | null>(null);
+
+  const handleLaunchDriveChannel = useCallback(
+    (req: Omit<DriveLaunchRequest, 'timestamp'>) => {
+      const fullReq: DriveLaunchRequest = {
+        ...req,
+        autoPlay: req.autoPlay !== false,
+        timestamp: Date.now(),
+      };
+      setPendingDriveLaunch(fullReq);
+      savePendingDriveLaunch(fullReq);
+      setActiveTab('drive');
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {}
+    },
+    []
+  );
 
   const mainContainerRef = useRef<HTMLElement | null>(null);
 
@@ -2865,6 +2887,11 @@ export default function App() {
                     currentDailyLessonId={currentDailyLesson?.id}
                     dailyMissionLessonIds={dailyPack.driveLessonIds}
                     dailyPack={dailyPack}
+                    allVocab={mergeDedupedVocab(FAB_VOCAB, threeDayBundle?.vocab, importedVocab)}
+                    importedVocab={importedVocab}
+                    autoArticles={threeDayBundle?.articles}
+                    pendingDriveLaunch={pendingDriveLaunch}
+                    onConsumeDriveLaunch={() => setPendingDriveLaunch(null)}
                   />
                 </Suspense>
               </div>
@@ -2934,7 +2961,16 @@ export default function App() {
                 >
                     <Suspense fallback={null}>
                     {knowledgeSubTab === 'aoi-guide' && (
-                      <AoiStudyGuidePanel speechSpeed={speechSpeed} />
+                      <AoiStudyGuidePanel
+                        speechSpeed={speechSpeed}
+                        onSendToDriveAoi={(chapterOrItemId) => {
+                          handleLaunchDriveChannel({
+                            channel: 'aoi',
+                            aoiChapterId: chapterOrItemId,
+                            autoPlay: true,
+                          });
+                        }}
+                      />
                     )}
 
                     {knowledgeSubTab === 'vocab' && (
@@ -2945,6 +2981,14 @@ export default function App() {
                         importedVocab={importedVocab}
                         dailyPack={dailyPack}
                         onOpenMediaImportModal={() => setIsMediaImportModalOpen(true)}
+                        onSendToDrive={({ vocabFilter, vocabSearch }) => {
+                          handleLaunchDriveChannel({
+                            channel: 'vocab',
+                            vocabFilter,
+                            vocabSearch,
+                            autoPlay: true,
+                          });
+                        }}
                         onUpdateDiagnostics={(nextDiag) => {
                           setDiagnostics(nextDiag);
                           try { localStorage.setItem('fse_user_diagnostics', JSON.stringify(nextDiag)); } catch (e) {}
@@ -2956,6 +3000,13 @@ export default function App() {
                       <CleanroomArticlesTab
                         speechSpeed={speechSpeed}
                         autoArticles={threeDayBundle?.articles}
+                        onSendToDriveAoi={(articleId) => {
+                          handleLaunchDriveChannel({
+                            channel: 'aoi',
+                            aoiChapterId: articleId,
+                            autoPlay: true,
+                          });
+                        }}
                         readArticleIds={readArticleIds}
                         onMarkArticleRead={(id) => {
                           if (!readArticleIds.includes(id)) {
@@ -3018,11 +3069,10 @@ export default function App() {
                         srsMap={srsMap}
                         onRateMemory={handleRateMemory}
                         onSendToDriveBookmarks={() => {
-                          try {
-                            localStorage.setItem('fse_drive_pending_category', 'bookmarks');
-                          } catch {}
-                          window.dispatchEvent(new CustomEvent('fse-drive-select-category', { detail: { category: 'bookmarks' } }));
-                          handleSetActiveTab('drive');
+                          handleLaunchDriveChannel({
+                            channel: 'bookmarks',
+                            autoPlay: true,
+                          });
                         }}
                       />
                     )}

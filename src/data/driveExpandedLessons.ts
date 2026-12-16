@@ -5,7 +5,7 @@ import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 
 interface RawExpandedEntry {
   id: string;
-  category: 'drive-alarm' | 'drive-handover' | 'drive-vendor' | 'drive-daily';
+  category: 'drive-alarm' | 'drive-handover' | 'drive-vendor' | 'drive-daily' | 'drive-self-talk';
   categoryLabel: string;
   scenario: string;
   english: string;
@@ -756,6 +756,252 @@ const RAW_DRIVE_EXPANDED_ENTRIES: RawExpandedEntry[] = [
       ['tonight', '今晚', '/təˈnaɪt/', 'to-NIGHT', '土奈特'],
     ],
   },
+
+  // ================= 五、🗣️ 實況自言自語（我正在做... +15 句） =================
+  {
+    id: 'drive-self-talk-01',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '早上發動車子前往園區上班',
+    english: 'I am driving to work.',
+    chinese: '我正在開車上班。',
+    components: { subject: 'I', action: 'am driving', bridge: 'to', object: 'work' },
+    phonetic: '【 艾 ｜ 庵 ｜ 抓-賓 ｜ 土 ｜ 沃-克 】',
+    memoryTrick: 'I am ＋ 動詞-ing＝「我正在做…」！手握方向盤就對自己轉播 I am driving to work.',
+    microStory: '早上出門發動引擎轉出巷口，你雙手穩穩握著方向盤，自然用英文對自己實況轉播：I am driving to work.！',
+    words: [
+      ['driving', '正在開車', '/ˈdraɪvɪŋ/', 'DRIV-ing', '抓賓'],
+      ['work', '上班／工作', '/wɝk/', 'WORK', '沃克'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-02',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '走到機台前開始例行點檢',
+    english: 'I am checking the tool.',
+    chinese: '我正在檢查機台。',
+    components: { subject: 'I', action: 'am checking', bridge: 'the', object: 'tool' },
+    phonetic: '【 艾 ｜ 庵 ｜ 切-金 ｜ 德 ｜ 圖-爾 】',
+    memoryTrick: 'check ＋ ing＝checking（切金＝正在檢查），在晶圓廠「機台」都叫 tool。',
+    microStory: '進無塵室走到機台面板前確認各項數據，你在心裡同步轉播自己的動作：I am checking the tool.！',
+    words: [
+      ['checking', '正在檢查', '/ˈtʃɛkɪŋ/', 'CHECK-ing', '切金'],
+      ['tool', '機台／設備', '/tul/', 'TOOL', '圖爾'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-03',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '等紅燈或休息時啜飲一杯熱咖啡',
+    english: 'I am drinking hot coffee.',
+    chinese: '我正在喝熱咖啡。',
+    components: { subject: 'I', action: 'am drinking', bridge: '', object: 'hot coffee' },
+    phonetic: '【 艾 ｜ 庵 ｜ 均-金 ｜ 哈-特 ｜ 考-菲 】',
+    memoryTrick: 'drinking（均金＝正在喝）＋ hot coffee（熱咖啡），手拿杯子喝一口馬上唸一遍！',
+    microStory: '剛在超商買好提神美式，停等紅燈時小啜一口暖暖胃，你邊笑邊對自己說：I am drinking hot coffee.！',
+    words: [
+      ['drinking', '正在喝', '/ˈdrɪŋkɪŋ/', 'DRINK-ing', '均金'],
+      ['hot', '熱的', '/hɑt/', 'HOT', '哈特'],
+      ['coffee', '咖啡', '/ˈkɔfɪ/', 'COF-fee', '考菲'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-04',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '停在路口等待號誌轉綠燈',
+    english: 'I am waiting for green.',
+    chinese: '我正在等綠燈。',
+    components: { subject: 'I', action: 'am waiting', bridge: 'for', object: 'green' },
+    phonetic: '【 艾 ｜ 庵 ｜ 威-亭 ｜ 佛 ｜ 格-林 】',
+    memoryTrick: 'waiting for（威亭佛＝正在等）＋ green（綠燈），每天等紅綠燈都能練三次！',
+    microStory: '交流道口紅燈還有四十秒，你腳踩煞車看著倒數數字，趁機開口轉播：I am waiting for green.！',
+    words: [
+      ['waiting', '正在等待', '/ˈwetɪŋ/', 'WAIT-ing', '威亭'],
+      ['green', '綠燈／綠色', '/grin/', 'GREEN', '格林'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-05',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '順利下班開車踏上返家路程',
+    english: 'I am heading home now.',
+    chinese: '我現在正要回家。',
+    components: { subject: 'I', action: 'am heading', bridge: '', object: 'home now' },
+    phonetic: '【 艾 ｜ 庵 ｜ 黑-丁 ｜ 紅-姆 ｜ 鬧 】',
+    memoryTrick: 'heading home（黑丁紅姆＝正往家去），超道地美式下班必備自言自語！',
+    microStory: '交接完夜班走出停車場，夕陽把天空染成橘紅色，你發動車子放鬆地說：I am heading home now.！',
+    words: [
+      ['heading', '正前往', '/ˈhɛdɪŋ/', 'HEAD-ing', '黑丁'],
+      ['home', '家', '/hom/', 'HOME', '紅姆'],
+      ['now', '現在', '/naʊ/', 'NOW', '鬧'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-06',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '開車時專注聽英文練耳朵',
+    english: 'I am practicing my English.',
+    chinese: '我正在練習我的英文。',
+    components: { subject: 'I', action: 'am practicing', bridge: 'my', object: 'English' },
+    phonetic: '【 艾 ｜ 庵 ｜ 普瑞克-提辛 ｜ 賣 ｜ 英-格利許 】',
+    memoryTrick: 'practicing（普瑞克提辛＝正在練習），開車打開隨身聽就在實況練功！',
+    microStory: '通勤塞車不再煩躁，你跟著車上喇叭開口跟唸，自豪地對自己說：I am practicing my English.！',
+    words: [
+      ['practicing', '正在練習', '/ˈpræktɪsɪŋ/', 'PRAC-tic-ing', '普瑞克提辛'],
+      ['English', '英文', '/ˈɪŋglɪʃ/', 'ENG-lish', '英格利許'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-07',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '進公司停車場停妥愛車',
+    english: 'I am parking the car.',
+    chinese: '我正在停車。',
+    components: { subject: 'I', action: 'am parking', bridge: 'the', object: 'car' },
+    phonetic: '【 艾 ｜ 庵 ｜ 帕-金 ｜ 德 ｜ 卡-爾 】',
+    memoryTrick: 'parking（帕金＝正在停車），每天到廠區停進車格前都能順口說一遍。',
+    microStory: '你順著倒車顯影把車穩穩停進停車場三樓格子裡，邊打 P 檔邊說：I am parking the car.！',
+    words: [
+      ['parking', '正在停車', '/ˈpɑrkɪŋ/', 'PARK-ing', '帕金'],
+      ['car', '車子', '/kɑr/', 'CAR', '卡爾'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-08',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '進無塵室更衣區穿上防塵衣',
+    english: 'I am wearing my bunny suit.',
+    chinese: '我正在穿無塵衣。',
+    components: { subject: 'I', action: 'am wearing', bridge: 'my', object: 'bunny suit' },
+    phonetic: '【 艾 ｜ 庵 ｜ 威-林 ｜ 賣 ｜ 巴-尼 ｜ 蘇-特 】',
+    memoryTrick: 'wearing（威林＝正穿著）＋ bunny suit（無塵兔裝），全晶圓廠最親切的行話！',
+    microStory: '在更衣室拉上連身無塵衣拉鍊、戴好口罩與手套，你在鏡子前默唸：I am wearing my bunny suit.！',
+    words: [
+      ['wearing', '正穿著', '/ˈwɛrɪŋ/', 'WEAR-ing', '威林'],
+      ['bunny', '兔子(無塵衣暱稱)', '/ˈbʌnɪ/', 'BUN-ny', '巴尼'],
+      ['suit', '套裝', '/sut/', 'SUIT', '蘇特'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-09',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '在機台電腦螢幕閱讀錯誤日誌',
+    english: 'I am reading the log.',
+    chinese: '我正在看系統日誌。',
+    components: { subject: 'I', action: 'am reading', bridge: 'the', object: 'log' },
+    phonetic: '【 艾 ｜ 庵 ｜ 瑞-丁 ｜ 德 ｜ 洛-格 】',
+    memoryTrick: 'reading（瑞丁＝正在讀）＋ log（日誌），除錯找根因每天必做的動作。',
+    microStory: '你打開機台軟體逐行排查凌晨三點的錯誤時間戳記，心裡同步說著：I am reading the log.！',
+    words: [
+      ['reading', '正在閱讀', '/ˈridɪŋ/', 'READ-ing', '瑞丁'],
+      ['log', '日誌', '/lɔg/', 'LOG', '洛格'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-10',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '保養時仔細清潔光學感測器',
+    english: 'I am cleaning the sensor.',
+    chinese: '我正在清潔感測器。',
+    components: { subject: 'I', action: 'am cleaning', bridge: 'the', object: 'sensor' },
+    phonetic: '【 艾 ｜ 庵 ｜ 克-林寧 ｜ 德 ｜ 森-瑟 】',
+    memoryTrick: 'cleaning（克林寧＝正在清潔）＋ sensor（感測器），拿無塵拭紙擦拭時正好唸出來！',
+    microStory: '你拿著沾微濕異丙醇的無塵棉棒輕輕擦拭光電鏡頭，一邊專注一邊默唸：I am cleaning the sensor.！',
+    words: [
+      ['cleaning', '正在清潔', '/ˈklinɪŋ/', 'CLEAN-ing', '克林寧'],
+      ['sensor', '感測器', '/ˈsɛnsɚ/', 'SEN-sor', '森瑟'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-11',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '進食午餐補充體力',
+    english: 'I am eating my lunch.',
+    chinese: '我正在吃午餐。',
+    components: { subject: 'I', action: 'am eating', bridge: 'my', object: 'lunch' },
+    phonetic: '【 艾 ｜ 庵 ｜ 易-亭 ｜ 賣 ｜ 蘭-取 】',
+    memoryTrick: 'eating（易亭＝正在吃）＋ lunch（午餐），每天中午端起便當就轉播一次。',
+    microStory: '終於空出三十分鐘來到員工餐廳坐下，你夾起第一口熱騰騰飯菜時笑著說：I am eating my lunch.！',
+    words: [
+      ['eating', '正在吃', '/ˈitɪŋ/', 'EAT-ing', '易亭'],
+      ['lunch', '午餐', '/lʌntʃ/', 'LUNCH', '蘭取'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-12',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '用無線電或手機聯絡值班同事',
+    english: 'I am calling my teammate.',
+    chinese: '我正在打給我的搭檔。',
+    components: { subject: 'I', action: 'am calling', bridge: 'my', object: 'teammate' },
+    phonetic: '【 艾 ｜ 庵 ｜ 考-林 ｜ 賣 ｜ 提姆-妹特 】',
+    memoryTrick: 'calling（考林＝正在打電話）＋ teammate（提姆妹特＝隊友搭檔）。',
+    microStory: '確認備品料號後需要搭檔把扳手帶進來，你按下分機撥號鍵時自言自語：I am calling my teammate.！',
+    words: [
+      ['calling', '正在致電', '/ˈkɔlɪŋ/', 'CALL-ing', '考林'],
+      ['teammate', '搭檔／隊友', '/ˈtim͵met/', 'TEAM-mate', '提姆妹特'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-13',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '保養完成後紀錄交接日誌',
+    english: 'I am writing the report.',
+    chinese: '我正在寫交接報告。',
+    components: { subject: 'I', action: 'am writing', bridge: 'the', object: 'report' },
+    phonetic: '【 艾 ｜ 庵 ｜ 萊-亭 ｜ 德 ｜ 瑞-波特 】',
+    memoryTrick: 'writing（萊亭＝正在寫）＋ report（報告），敲鍵盤打交接時直接對自己說！',
+    microStory: '下班前二十分鐘，你在辦公桌前把今天的修復步驟一一輸入系統，嘴裡唸著：I am writing the report.！',
+    words: [
+      ['writing', '正在寫', '/ˈraɪtɪŋ/', 'WRIT-ing', '萊亭'],
+      ['report', '報告', '/rɪˈpɔrt/', 're-PORT', '瑞波特'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-14',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '在高速公路上變換車道超車',
+    english: 'I am changing lanes safely.',
+    chinese: '我正在安全變換車道。',
+    components: { subject: 'I', action: 'am changing', bridge: '', object: 'lanes safely' },
+    phonetic: '【 艾 ｜ 庵 ｜ 勸-金 ｜ 練-斯 ｜ 賽-夫利 】',
+    memoryTrick: 'changing lanes（勸金練斯＝變換車道）＋ safely（安全地），打方向燈時順口練！',
+    microStory: '打右轉方向燈、瞄一眼後照鏡確認盲區沒車，你平順切進外線同時說：I am changing lanes safely.！',
+    words: [
+      ['changing', '正在變換', '/ˈtʃendʒɪŋ/', 'CHANG-ing', '勸金'],
+      ['lanes', '車道', '/lenz/', 'LANES', '練斯'],
+      ['safely', '安全地', '/ˈseflɪ/', 'SAFE-ly', '賽夫利'],
+    ],
+  },
+  {
+    id: 'drive-self-talk-15',
+    category: 'drive-self-talk',
+    categoryLabel: '🗣️ 自言自語',
+    scenario: '下班回家放鬆聽音樂或廣播',
+    english: 'I am taking a break.',
+    chinese: '我正在稍微休息一下。',
+    components: { subject: 'I', action: 'am taking', bridge: 'a', object: 'break' },
+    phonetic: '【 艾 ｜ 庵 ｜ 鐵-金 ｜ 額 ｜ 布-瑞克 】',
+    memoryTrick: 'taking a break（鐵金額布瑞克＝正在休息一下），忙完一陣子最療癒的一句話！',
+    microStory: '連解兩張緊急工單後走出潔淨室伸個大懶腰，喝口溫水微笑對自己說：I am taking a break.！',
+    words: [
+      ['taking', '正在進行', '/ˈtekɪŋ/', 'TAK-ing', '鐵金'],
+      ['break', '休息片刻', '/brek/', 'BREAK', '布瑞克'],
+    ],
+  },
 ];
 
 function buildWordDetails(entry: RawExpandedEntry): LessonWordDetail[] {
@@ -798,3 +1044,19 @@ export const DRIVE_EXPANDED_LESSONS: Lesson[] = RAW_DRIVE_EXPANDED_ENTRIES.map((
     wordDetails: buildWordDetails(entry),
   };
 });
+
+export const SELF_TALK_LESSONS: Lesson[] = DRIVE_EXPANDED_LESSONS.filter(
+  (l) => l.category === 'drive-self-talk'
+);
+
+export function isSelfTalkLesson(lesson?: Partial<Lesson> | null): boolean {
+  if (!lesson) return false;
+  const cat = String(lesson.category ?? '').toLowerCase();
+  const id = String(lesson.id ?? '').toLowerCase();
+  const scen = String(lesson.scenario ?? '');
+  return (
+    cat === 'drive-self-talk' ||
+    id.startsWith('drive-self-talk-') ||
+    scen.includes('自言自語')
+  );
+}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Article, ArticleQuiz } from '../types';
 import { PRESET_ARTICLES } from '../data/presetArticles';
-import { Sparkles, BookOpen, Clock, Calendar, Volume2, CheckCircle2, XCircle, ArrowRight, Bookmark, Check, RefreshCw, Zap, ShieldCheck, FileText, Play, Pause, X } from 'lucide-react';
+import { Sparkles, BookOpen, Clock, Calendar, Volume2, CheckCircle2, XCircle, ArrowRight, Bookmark, Check, RefreshCw, Zap, ShieldCheck, FileText, Play, Pause, X, Car } from 'lucide-react';
 import { speakEnglish, cancelSpeech } from '../utils/speech';
 import { playClickSound, playSuccessChime } from '../utils/audioEffects';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
@@ -19,6 +19,7 @@ interface CleanroomArticlesTabProps {
   bookmarkedArticleIds: string[];
   onToggleBookmarkArticle: (id: string) => void;
   autoArticles?: Article[];
+  onSendToDriveAoi?: (articleId?: string) => void;
 }
 
 export const CleanroomArticlesTab: React.FC<CleanroomArticlesTabProps> = ({
@@ -27,7 +28,8 @@ export const CleanroomArticlesTab: React.FC<CleanroomArticlesTabProps> = ({
   onMarkArticleRead,
   bookmarkedArticleIds,
   onToggleBookmarkArticle,
-  autoArticles
+  autoArticles,
+  onSendToDriveAoi,
 }) => {
   const mergedArticles = React.useMemo(() => {
     if (autoArticles && autoArticles.length > 0) {
@@ -276,8 +278,22 @@ export const CleanroomArticlesTab: React.FC<CleanroomArticlesTabProps> = ({
             })}
           </div>
 
-          {/* Action buttons: AI Generate & Hide read */}
-          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+          {/* Action buttons: Send to Drive, AI Generate & Hide read */}
+          <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto flex-wrap">
+            {onSendToDriveAoi && (
+              <button
+                type="button"
+                onClick={() => {
+                  playClickSound();
+                  onSendToDriveAoi(activeArticle?.id || filteredArticles[0]?.id);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm whitespace-nowrap"
+                title="把 SOP 與實戰文章帶去駕車隨身聽「📖 AOI 有聲課」立即開播"
+              >
+                <Car className="w-3.5 h-3.5 shrink-0" />
+                <span>🚗 帶去車上聽</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -409,6 +425,21 @@ export const CleanroomArticlesTab: React.FC<CleanroomArticlesTabProps> = ({
                   <div className="-mx-3 -mb-0 mt-auto px-3 py-1.5 bg-slate-950/90 border-t border-slate-800/80 rounded-b-xl flex items-center justify-between text-[10px] text-slate-400 font-mono">
                     <span className="text-slate-400 break-words tabular-nums">{formattedDate}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {onSendToDriveAoi && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playClickSound();
+                            onSendToDriveAoi(art.id);
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-amber-400/15 hover:bg-amber-400/25 text-amber-300 border border-amber-400/40 font-black text-[10px] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                          title={`把「${art.title}」帶去車上聽`}
+                        >
+                          <Car className="w-3 h-3 shrink-0" />
+                          <span>車上聽</span>
+                        </button>
+                      )}
                       <span className="text-cyan-400 font-bold group-hover:translate-x-0.5 transition-transform text-[10px]">閱讀全文 →</span>
                       <button
                         type="button"
