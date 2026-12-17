@@ -484,30 +484,30 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
         {/* Story Title & Play Controls */}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
               {activeStory.isDailyAi ? (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-400/20 text-amber-300 border border-amber-400/50">
-                  {activeStory.dailyTag || '✨ 今日新故事'}
+                <span className="px-2.5 py-0.5 rounded-md text-xs font-black bg-amber-400/20 text-amber-300 border border-amber-400/50">
+                  {activeStory.dailyTag || '今日新故事'}
                 </span>
               ) : activeStory.isDailyFeatured ? (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/45">
-                  {activeStory.dailyTag || '📅 今日精選'}
+                <span className="px-2.5 py-0.5 rounded-md text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/45">
+                  {activeStory.dailyTag || '今日精選'}
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">
+                <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">
                   {activeStory.themeLabel}
                 </span>
               )}
-              <span className="text-[11px] font-mono text-slate-400">
+              <span className="text-xs sm:text-sm font-mono text-slate-300">
                 {activeStory.durationLabel} · 4 幕 4 句
               </span>
               {isBedtimeMode && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-500/25 text-indigo-200 border border-indigo-400/50">
-                  🌙 0.85x 靜音助眠
+                <span className="px-2.5 py-0.5 rounded-md text-xs font-black bg-indigo-500/25 text-indigo-200 border border-indigo-400/50">
+                  0.85x 靜音助眠
                 </span>
               )}
               <span
-                className={`px-2 py-0.5 rounded-md text-[10px] font-black font-mono border ${
+                className={`px-2.5 py-0.5 rounded-md text-xs font-black font-mono border ${
                   activeRound === 2
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/45'
                     : 'bg-amber-400/15 text-amber-200 border-amber-400/40'
@@ -515,39 +515,70 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               >
                 {activeRound === 1
                   ? `第 1 輪說書 · 第 ${activeSceneIndex + 1}/4 幕`
-                  : `🎬 第 2 輪過電影 · ${activeSceneIndex + 1}/4`}
+                  : `第 2 輪過電影 · 第 ${activeSceneIndex + 1}/4 幕`}
               </span>
             </div>
-            <h3 className="text-base sm:text-lg font-black text-white leading-snug">
+            <h3 className="text-lg sm:text-xl font-black text-white leading-snug">
               《{activeStory.title}》
             </h3>
-            <p className="text-xs text-slate-400 leading-relaxed">{activeStory.summaryZh}</p>
+            <p className="text-sm text-slate-300 leading-relaxed">{activeStory.summaryZh}</p>
           </div>
 
-          <button
-            type="button"
-            onClick={onTogglePlayPause}
-            className="min-h-[38px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer shrink-0 shadow-md shadow-amber-500/20"
+          <div
+            className={`min-h-[38px] px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-2 shrink-0 ${
+              isPlaying
+                ? 'bg-amber-400/20 border-amber-400/60 text-amber-200'
+                : 'bg-slate-900 border-slate-700 text-slate-300'
+            }`}
           >
-            {isPlaying ? (
-              <>
-                <Pause className="w-4 h-4 fill-slate-950" />
-                <span>暫停故事</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-4 h-4 fill-slate-950" />
-                <span>{isBedtimeMode ? '睡前播放' : '開始聽故事'}</span>
-              </>
-            )}
-          </button>
+            <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying ? 'text-amber-300' : 'text-slate-400'}`} />
+            <span>
+              {isPlaying
+                ? `播音中 · 第 ${activeSceneIndex + 1}/4 幕`
+                : '按下方「播放」開始'}
+            </span>
+          </div>
         </div>
 
-        {/* Feature 2 (🔄 換主角改編) + Feature 3 (🧩 4 關鍵詞複述) Toolbar */}
+        {/* Active Scene Large Car-Readable Hero Spotlight (100% locked to current audio scene & protagonist) */}
+        {!isKeywordRetellMode && !isFluencyMode && activeScene && (() => {
+          const heroAdapted = getAdaptedSceneDetails(activeScene, protagonist);
+          return (
+            <div className="rounded-2xl bg-slate-950/90 border border-amber-400/40 p-4 sm:p-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-xs sm:text-sm font-black font-mono">
+                  現在播放 · 第 {activeSceneIndex + 1}/4 幕
+                </span>
+                <span className="text-xs sm:text-sm text-slate-300 font-bold">
+                  {activeScene.speakerRole === 'partner' ? '搭檔聲線' : '主角聲線'}
+                </span>
+              </div>
+              {activeScene.narrationZh && (
+                <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                  {activeScene.narrationZh}
+                </p>
+              )}
+              <div className="font-en text-3xl sm:text-4xl font-black text-white leading-snug">
+                {heroAdapted.english}
+              </div>
+              <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
+                {heroAdapted.chinese}
+              </div>
+              {(heroAdapted.kk || heroAdapted.phonetic) && (
+                <div className="text-sm sm:text-base font-mono text-slate-200 flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                  {heroAdapted.kk && <span className="text-cyan-300 font-bold">{heroAdapted.kk}</span>}
+                  {heroAdapted.phonetic && <span>{heroAdapted.phonetic}</span>}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Feature 2 (換主角改編) + Feature 3 (4 關鍵詞複述) Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
           {/* Protagonist Switch */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1 whitespace-nowrap">
+            <span className="text-xs sm:text-sm font-bold text-slate-300 flex items-center gap-1 whitespace-nowrap">
               <RefreshCw className="w-3 h-3 text-cyan-400 shrink-0" />
               <span>換主角改編：</span>
             </span>
@@ -576,10 +607,10 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                       speakEnglish(previewEn, isBedtimeMode ? 0.85 : 0.92);
                     }
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     protagonist === opt.id
                       ? 'bg-amber-400 text-slate-950 font-black'
-                      : 'text-slate-400 hover:text-slate-200'
+                      : 'text-slate-300 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -588,7 +619,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             </div>
           </div>
 
-          {/* Keyword Retell Toggle + 🏃 Paul Nation 4-3-2 Mini Fluency Challenge */}
+          {/* Keyword Retell Toggle + Paul Nation 4-3-2 Mini Fluency Challenge */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               id="drive-btn-keyword-retell"
@@ -604,7 +635,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   return next;
                 });
               }}
-              className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] px-3 py-1 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 isKeywordRetellMode
                   ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-sm shadow-emerald-500/20'
                   : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-emerald-500/40'
@@ -624,14 +655,14 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               type="button"
               aria-pressed={isFluencyMode}
               onClick={handleToggleFluencyMode}
-              className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] px-3 py-1 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 isFluencyMode
                   ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
                   : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-400/45'
               }`}
               title="Paul Nation 4-3-2 迷你版：只看 4 個中文關鍵詞，用 20 秒 → 15 秒 → 10 秒連講三輪練出脫口流利度"
             >
-              <span>🏃 三輪流利練</span>
+              <span>三輪流利練</span>
             </button>
 
             {isKeywordRetellMode && anyRevealed && (
@@ -991,22 +1022,22 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                     : 'bg-slate-900/70 border-slate-800/90 hover:border-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span
-                      className={`text-[10px] font-mono font-black px-1.5 py-0.5 rounded shrink-0 ${
+                      className={`text-xs font-mono font-black px-2 py-0.5 rounded shrink-0 ${
                         isCurrentScene
                           ? 'bg-amber-400 text-slate-950'
-                          : 'bg-slate-800 text-slate-300'
+                          : 'bg-slate-800 text-slate-200'
                       }`}
                     >
                       第 {scene.sceneIndex} 幕
                     </span>
-                    <span className="text-[11px] font-black text-emerald-300 truncate">
+                    <span className="text-xs sm:text-sm font-black text-emerald-300 truncate">
                       {scene.keywordZh || storyKeywords[sIdx]}
                     </span>
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-400 shrink-0">
-                      {scene.speakerRole === 'partner' ? '搭檔聲線' : '主角聲線'}
+                    <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 shrink-0">
+                      {scene.speakerRole === 'partner' ? '搭檔' : '主角'}
                     </span>
                   </div>
 
@@ -1019,13 +1050,13 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                         setRevealedSceneMap((prev) => ({ ...prev, [sIdx]: true }));
                         speakEnglish(adapted.english, isBedtimeMode ? 0.85 : 0.9);
                       }}
-                      className={`px-2 py-0.5 rounded-lg border text-[10px] font-black flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors ${
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-black flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors ${
                         revealedSceneMap[sIdx]
                           ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50'
                           : 'bg-emerald-400 text-slate-950 border-emerald-300 hover:bg-emerald-300'
                       }`}
                     >
-                      <Volume2 className="w-3 h-3 shrink-0" />
+                      <Volume2 className="w-3.5 h-3.5 shrink-0" />
                       <span>{revealedSceneMap[sIdx] ? '重聽發音' : '看答案＋發音'}</span>
                     </button>
                   ) : (
@@ -1036,45 +1067,47 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                         playClickSound();
                         speakEnglish(adapted.english, isBedtimeMode ? 0.85 : 0.85);
                       }}
-                      className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 cursor-pointer shrink-0"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 cursor-pointer shrink-0"
                       title="單獨聽這句英文"
                       aria-label={`朗讀第 ${scene.sceneIndex} 幕英文`}
                     >
-                      <Volume2 className="w-3.5 h-3.5" />
+                      <Volume2 className="w-4 h-4" />
                     </button>
                   )}
                 </div>
 
-                <p className="text-[11px] text-slate-300 leading-relaxed mb-1.5">
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed mb-2">
                   {scene.narrationZh}
                 </p>
 
                 {isHiddenByRetell ? (
-                  <div className="rounded-lg bg-slate-950/90 border border-dashed border-emerald-500/40 px-2.5 py-2 text-center space-y-1">
-                    <div className="text-xs font-black text-emerald-200">
+                  <div className="rounded-lg bg-slate-950/90 border border-dashed border-emerald-500/40 px-3 py-2.5 text-center space-y-1">
+                    <div className="text-sm font-black text-emerald-200">
                       提示詞：「{scene.keywordZh || storyKeywords[sIdx]}」
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-xs text-slate-300">
                       先看中文關鍵詞開口說英文，再按右上「看答案＋發音」自檢
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-1">
-                    <div className="font-en text-sm sm:text-base font-black text-white leading-snug">
+                  <div className="space-y-1.5">
+                    <div className="font-en text-lg sm:text-xl font-black text-white leading-snug">
                       {adapted.english}
                     </div>
-                    <div className="text-xs font-bold text-amber-300">{scene.chinese}</div>
+                    <div className="text-base sm:text-lg font-bold text-amber-300 leading-snug">
+                      {adapted.chinese}
+                    </div>
                     {adapted.stressText && (
-                      <div className="text-[10px] font-mono text-emerald-300/90 leading-snug">
+                      <div className="text-xs sm:text-sm font-mono text-emerald-300 leading-snug">
                         重音：{adapted.stressText}
                       </div>
                     )}
-                    <div className="text-[10px] font-mono text-cyan-300/90 flex flex-wrap gap-x-2 gap-y-0.5 leading-snug">
-                      {adapted.kk && <span>{adapted.kk}</span>}
-                      {adapted.phonetic && <span className="text-slate-300">{adapted.phonetic}</span>}
+                    <div className="text-xs sm:text-sm font-mono text-slate-200 flex flex-wrap gap-x-2.5 gap-y-0.5 leading-snug">
+                      {adapted.kk && <span className="text-cyan-300 font-bold">{adapted.kk}</span>}
+                      {adapted.phonetic && <span>{adapted.phonetic}</span>}
                     </div>
                     {adapted.zhuyin && (
-                      <div className="text-[10px] text-slate-400 leading-snug">
+                      <div className="text-xs sm:text-sm text-slate-300 leading-snug">
                         注音：{adapted.zhuyin}
                       </div>
                     )}

@@ -171,8 +171,10 @@ function getTtsGenAIClient() {
   return cachedTtsGenAIClient;
 }
 
-// Cooldown map to track models experiencing temporary upstream high demand (503 / 429)
+// Cooldown maps to track models experiencing temporary upstream high demand (503 / 429)
+// Kept strictly separated so TTS free-tier daily quota never pollutes text AI health metrics
 const modelCongestionCooldown = new Map<string, number>();
+const ttsCongestionCooldown = new Map<string, number>();
 let lastAiFailureInfo: { model: string; message: string; at: string } | null = null;
 let lastTtsFailureInfo: { model: string; message: string; at: string } | null = null;
 
@@ -197,6 +199,31 @@ function isModelCoolingDown(model: string): boolean {
 
 function markModelCongested(model: string, cooldownMs = 60000): void {
   modelCongestionCooldown.set(model, Date.now() + cooldownMs);
+}
+
+function isTtsModelCoolingDown(model: string): boolean {
+  const expiresAt = ttsCongestionCooldown.get(model);
+  if (!expiresAt) return false;
+  if (Date.now() < expiresAt) return true;
+  ttsCongestionCooldown.delete(model);
+  return false;
+}
+
+function markTtsModelCongested(model: string, cooldownMs = 15 * 60 * 1000): void {
+  ttsCongestionCooldown.set(model, Date.now() + cooldownMs);
+}
+
+function getActiveCongestedModelCount(): number {
+  const now = Date.now();
+  let active = 0;
+  for (const [model, expiresAt] of modelCongestionCooldown.entries()) {
+    if (now < expiresAt) {
+      active += 1;
+    } else {
+      modelCongestionCooldown.delete(model);
+    }
+  }
+  return active;
 }
 
 function areAllModelsCoolingDown(models: string[]): boolean {
@@ -289,8 +316,8 @@ async function generateContentWithRetry(
     const callStart = Date.now();
     const attemptTimeoutMs =
       modelIdx < candidateModels.length - 1
-        ? options?.primaryTimeoutMs ?? 15000
-        : options?.fallbackTimeoutMs ?? 20000;
+        ? Math.max(options?.primaryTimeoutMs ?? 18000, 14000)
+        : Math.max(options?.fallbackTimeoutMs ?? 18000, 12000);
     try {
       const response = await withTimeout(
         ai.models.generateContent({
@@ -374,7 +401,7 @@ app.get("/api/system-status", (req, res) => {
       activeCycle: currentCycle,
       cachedCyclesCount: cachedCycles.length,
       cachedCycles,
-      congestedModelsCount: modelCongestionCooldown.size,
+      congestedModelsCount: getActiveCongestedModelCount(),
       lastFailure: lastAiFailureInfo
     },
     speechAudio: {
@@ -1072,49 +1099,51 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
               "gemini-3.8-flash-lite-tts",
               "gemini-3.8-flash-tts",
             ];
+            const ttsLangCode = tl.startsWith("zh") ? "zh-TW" : isUkAccent ? "en-GB" : "en-US";
 
             for (const neuralModel of neuralModels) {
-              if (isModelCoolingDown(neuralModel)) {
+              if (isTtsModelCoolingDown(neuralModel)) {
                 continue;
               }
               try {
-                const ttsResponse = await withTimeout(
-                  ttsAi.models.generateContent({
+                const ttsInteraction = await withTimeout(
+                  ttsAi.interactions.create({
                     model: neuralModel,
-                    contents: [
+                    input: [
                       {
-                        role: "user",
-                        parts: [
+                        type: "text",
+                        text: melodicText,
+                        annotations: [
                           {
-                            text: melodicText,
-                            speechMetadata: {
-                              style: metadataStyle,
-                            },
-                          } as any,
+                            type: "speech_metadata",
+                            style: metadataStyle,
+                          },
                         ],
                       },
                     ],
-                    config: {
-                      responseModalities: ["AUDIO"],
-                      speechConfig: {
-                        voiceConfig: {
-                          prebuiltVoiceConfig: { voiceName },
+                    response_format: { type: "audio" },
+                    generation_config: {
+                      speech_config: [
+                        {
+                          language: ttsLangCode,
+                          voice: voiceName,
                         },
-                      },
+                      ],
                     },
+                    store: false,
                   }),
-                  neuralModel === "gemini-3.8-flash-tts" ? 7500 : 6000,
+                  4500,
                   `Gemini:${neuralModel}`
                 );
 
-                const responseParts = ttsResponse.candidates?.[0]?.content?.parts || [];
-                const audioPart = responseParts.find((p: any) => Boolean(p?.inlineData?.data));
-                const base64Audio = audioPart?.inlineData?.data;
-                const inlineMime = String(audioPart?.inlineData?.mimeType || "").toLowerCase();
+                const outputAudio = (ttsInteraction as any)?.output_audio;
+                const base64Audio = outputAudio?.data;
+                const inlineMime = String(outputAudio?.mime_type || "audio/wav").toLowerCase();
                 if (base64Audio) {
                   const wavBuffer = wrapPcmAsWavIfNeeded(Buffer.from(base64Audio, "base64"), inlineMime);
                   if (isValidWavAudioBuffer(wavBuffer)) {
-                    modelCongestionCooldown.delete(neuralModel);
+                    ttsCongestionCooldown.delete(neuralModel);
+                    lastTtsFailureInfo = null;
                     const entry: CachedTtsEntry = {
                       buffer: wavBuffer,
                       contentType: "audio/wav",
@@ -1134,18 +1163,21 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
                   message: errSummary,
                   at: new Date().toISOString(),
                 };
+                const errLower = errSummary.toLowerCase();
                 const isQuotaOrRate =
-                  errSummary.includes("429") ||
-                  errSummary.includes("RESOURCE_EXHAUSTED") ||
-                  errSummary.includes("quota");
+                  errLower.includes("429") ||
+                  errLower.includes("resource_exhausted") ||
+                  errLower.includes("rate limit") ||
+                  errLower.includes("quota");
                 const isUnavailable =
-                  errSummary.includes("503") ||
-                  errSummary.includes("UNAVAILABLE");
+                  errLower.includes("503") ||
+                  errLower.includes("unavailable") ||
+                  errLower.includes("timed out");
                 if (isQuotaOrRate) {
-                  // Cool down for 90s when quota is exhausted so requests route instantaneously to Tier 2 Conversational Neural AI
-                  markModelCongested(neuralModel, 90000);
+                  // Daily/rate quota hit: cool down 15 minutes so Tier 2 Edge Neural TTS responds instantaneously (<300ms)
+                  markTtsModelCongested(neuralModel, 15 * 60 * 1000);
                 } else if (isUnavailable) {
-                  markModelCongested(neuralModel, 20000);
+                  markTtsModelCongested(neuralModel, 60 * 1000);
                 }
               }
             }
@@ -3088,7 +3120,7 @@ app.post("/api/decompose-sentence", async (req, res) => {
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 6500, fallbackTimeoutMs: 4000 }
+      { primaryTimeoutMs: 16000, fallbackTimeoutMs: 12000 }
     );
 
     const result = safeParseJson<any>(response.text, {});
@@ -3278,7 +3310,7 @@ app.post("/api/decompose-word", async (req, res) => {
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 9000, fallbackTimeoutMs: 10000 }
+      { primaryTimeoutMs: 16000, fallbackTimeoutMs: 12000 }
     );
 
     const parsed = safeParseJson<any>(response.text, {});
@@ -4372,7 +4404,7 @@ app.post("/api/chat", async (req, res) => {
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 8500, fallbackTimeoutMs: 6500 }
+      { primaryTimeoutMs: 16000, fallbackTimeoutMs: 12000 }
     );
 
     const safeReply = sanitizeTextToPublicSafe(response.text || defaultReply).text;
@@ -4442,20 +4474,20 @@ app.post("/api/chat-stream", async (req, res) => {
       if (isModelCoolingDown(model) && candidateModels.some((m) => !isModelCoolingDown(m))) {
         continue;
       }
-      const config: any = { systemInstruction };
-      if (model.startsWith("gemini-4-")) {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      }
-
       const attemptStart = Date.now();
       try {
         const stream = await withTimeout(
-          ai.models.generateContentStream({
+          ai.interactions.create({
             model,
-            contents: prompt,
-            config,
+            input: prompt,
+            system_instruction: systemInstruction,
+            generation_config: model.startsWith("gemini-4-")
+              ? { thinking_level: "low" }
+              : undefined,
+            stream: true,
+            store: false,
           }),
-          idx < candidateModels.length - 1 ? 10000 : 16000,
+          idx < candidateModels.length - 1 ? 16000 : 18000,
           `GeminiStream:${model}`
         );
 
@@ -4463,11 +4495,15 @@ app.post("/api/chat-stream", async (req, res) => {
         while (!clientDisconnected) {
           const nextResult = await withTimeout(
             iterator.next(),
-            12000,
+            14000,
             `GeminiStreamChunk:${model}`
           );
           if (nextResult.done) break;
-          const piece = nextResult.value?.text;
+          const event = nextResult.value as any;
+          const piece =
+            event?.event_type === "step.delta" && event?.delta?.type === "text"
+              ? event.delta.text
+              : undefined;
           if (piece) {
             fullText += piece;
             sendEvent({ delta: piece });
@@ -4670,7 +4706,7 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 11000, fallbackTimeoutMs: 7500 }
+      { primaryTimeoutMs: 20000, fallbackTimeoutMs: 14000 }
     );
 
     const parsed = safeParseJson<any>(response.text, null);
@@ -5066,7 +5102,7 @@ ${existingSentences.length > 0 ? `【避免重複以下已聽過的英文短句�
       },
       "gemini-4-hydrogen",
       ["gemini-3.5-flash-lite"],
-      { primaryTimeoutMs: 11000, fallbackTimeoutMs: 7500 }
+      { primaryTimeoutMs: 20000, fallbackTimeoutMs: 14000 }
     );
 
     const parsed = safeParseJson<any>(response.text, null);
@@ -5385,6 +5421,17 @@ ${existingSentences.length > 0 ? `【盡量避開以下既有英文句型】：$
      - speakerRole：主角說填 "protagonist"，同事/客戶/店員/車友說填 "partner"（混合兩種角色營造雙聲線電台感）。`;
 
   const extractInteractionText = (interaction: any): string => {
+    if (typeof interaction?.output_text === "string" && interaction.output_text.trim()) {
+      return interaction.output_text;
+    }
+    const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+    const stepText = steps
+      .filter((s: any) => s?.type === "model_output" && Array.isArray(s?.content))
+      .flatMap((s: any) => s.content)
+      .filter((c: any) => c?.type === "text" && typeof c?.text === "string")
+      .map((c: any) => c.text)
+      .join("");
+    if (stepText.trim()) return stepText;
     const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
     const textItem = outputs.find((o: any) => o?.type === "text" && typeof o?.text === "string");
     return textItem?.text || "";
@@ -5394,12 +5441,12 @@ ${existingSentences.length > 0 ? `【盡量避開以下既有英文句型】：$
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const interaction = await (ai as any).interactions.create(
+      const interaction = await ai.interactions.create(
         {
           model,
           input: promptText,
           store: false,
-          generation_config: { thinking_level: "low" },
+          generation_config: model.startsWith("gemini-4-") ? { thinking_level: "low" } : undefined,
           response_format: {
             type: "text",
             mime_type: "application/json",
@@ -5424,13 +5471,13 @@ ${existingSentences.length > 0 ? `【盡量避開以下既有英文句型】：$
 
     let rawText = "";
     try {
-      rawText = await runBatchInteraction(ai, "gemini-4-hydrogen", 18000);
+      rawText = await runBatchInteraction(ai, "gemini-4-hydrogen", 24000);
     } catch (primaryErr) {
       console.info(
         "[Daily-Generate-Story-Batch] Primary model busy, trying fallback:",
         sanitizeErrorSummary(primaryErr)
       );
-      rawText = await runBatchInteraction(ai, "gemini-3.5-flash-lite", 11000);
+      rawText = await runBatchInteraction(ai, "gemini-3.5-flash-lite", 16000);
     }
 
     const parsed = safeParseJson<any>(rawText, null);

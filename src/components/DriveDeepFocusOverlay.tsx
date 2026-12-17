@@ -69,9 +69,25 @@ export interface HudMiniStoryState {
   protagonistLabel?: string;
 }
 
+export interface DriveNowPlayingState {
+  channel: 'radio' | 'daily' | 'stories' | 'vocab' | 'aoi' | 'bookmarks';
+  badge: string;
+  spokenText: string;
+  displayEn: string;
+  displayZh: string;
+  displayPhonetic?: string;
+  displayKk?: string;
+  narrationZh?: string;
+  storySceneLabel?: string;
+  phase: 'idle' | 'host' | 'narration' | 'en' | 'zh' | 'echo' | 'quiz' | 'answer';
+  hideEnglish?: boolean;
+  noteZh?: string;
+}
+
 export interface DriveDeepFocusOverlayProps {
   isOpen: boolean;
   isPlaying: boolean;
+  nowPlaying?: DriveNowPlayingState | null;
   currentItem: PlaylistItem | undefined;
   currentStoryScript: DriveStoryScript | null;
   currentTrackNumber: number;
@@ -89,6 +105,9 @@ export interface DriveDeepFocusOverlayProps {
   echoTotalSeconds?: number;
   hideEnglishForRecall?: boolean;
   isMarkedForReview?: boolean;
+  audioCueBeepsEnabled?: boolean;
+  nextActionLabel?: string;
+  prevActionLabel?: string;
   carBoostPreset?: CarBoostPreset;
   onChangeCarBoostPreset?: (preset: CarBoostPreset) => void;
   isRadioMixMode?: boolean;
@@ -238,6 +257,7 @@ function buildStoryFlashcards(
 export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   isOpen,
   isPlaying,
+  nowPlaying = null,
   currentItem,
   currentStoryScript,
   currentTrackNumber,
@@ -255,6 +275,9 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   echoTotalSeconds = 3,
   hideEnglishForRecall = false,
   isMarkedForReview = false,
+  audioCueBeepsEnabled = true,
+  nextActionLabel = '下一句',
+  prevActionLabel = '上一句',
   carBoostPreset = 'loud',
   onChangeCarBoostPreset,
   isRadioMixMode = false,
@@ -411,7 +434,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
         leftSingleTapTimerRef.current = null;
       }
       onPrevTrack();
-      showWhisper('⏮ 已切換至上一句');
+      showWhisper(`⏮ 已切換至${prevActionLabel}`);
     }, 520);
   };
 
@@ -435,14 +458,14 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
         leftSingleTapTimerRef.current = null;
       }
       onPrevTrack();
-      showWhisper('⏮ 雙擊返回上一句');
+      showWhisper(`⏮ 雙擊返回${prevActionLabel}`);
     } else {
       leftLastTapTimeRef.current = now;
       if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
       leftSingleTapTimerRef.current = setTimeout(() => {
         leftSingleTapTimerRef.current = null;
         onReplayCurrent();
-        showWhisper('↺ 重播本句');
+        showWhisper('↺ 重播本則');
       }, 260);
     }
   };
@@ -750,31 +773,34 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             <div className="min-w-0 flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-400 tabular-nums overflow-hidden">
               <span className="text-amber-300/95 font-bold whitespace-nowrap">行車安全 HUD</span>
               <span aria-hidden="true">·</span>
-              <span className="truncate">
-                {isRadioMixMode
-                  ? `📻 電台綜合${radioSegmentLabel ? ` · ${radioSegmentLabel}` : ''}`
+              <span className="truncate text-slate-200">
+                {nowPlaying?.badge
+                  ? nowPlaying.badge
+                  : isRadioMixMode
+                  ? `電台綜合${radioSegmentLabel ? ` · ${radioSegmentLabel}` : ''}`
                   : activeMiniStoryHud?.active
-                  ? `🎧 迷你故事館 · ${activeMiniStoryHud.round === 1 ? '說書跟讀' : '純英串播'}`
+                  ? `迷你故事館 · ${activeMiniStoryHud.round === 1 ? '說書跟讀' : '純英串播'}`
                   : coPilotQuizState?.active
-                  ? '🎙️ 副駕抽考中'
+                  ? '副駕抽考中'
                   : modeLabel}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono whitespace-nowrap">
+              <span className="font-mono whitespace-nowrap text-slate-200">
                 {currentTrackNumber} / {totalTracks}
               </span>
-              {activeMiniStoryHud?.active && (
+              {(nowPlaying?.storySceneLabel || activeMiniStoryHud?.active) && (
                 <>
-                  <span aria-hidden="true" className="hidden sm:inline">·</span>
-                  <span className="hidden sm:inline text-cyan-300/90 whitespace-nowrap">
-                    第 {activeMiniStoryHud.sceneIndex + 1}/{activeMiniStoryHud.totalScenes} 幕
+                  <span aria-hidden="true">·</span>
+                  <span className="text-cyan-300 font-black whitespace-nowrap">
+                    {nowPlaying?.storySceneLabel ||
+                      `第 ${(activeMiniStoryHud?.sceneIndex ?? 0) + 1}/${activeMiniStoryHud?.totalScenes ?? 4} 幕`}
                   </span>
                 </>
               )}
-              {!activeMiniStoryHud?.active && repeatProgressText && !coPilotQuizState?.active && (
+              {!nowPlaying?.storySceneLabel && !activeMiniStoryHud?.active && repeatProgressText && !coPilotQuizState?.active && (
                 <>
                   <span aria-hidden="true" className="hidden sm:inline">·</span>
-                  <span className="hidden sm:inline text-cyan-300/90 whitespace-nowrap">
+                  <span className="hidden sm:inline text-cyan-300 whitespace-nowrap">
                     {repeatProgressText}
                   </span>
                 </>
@@ -797,7 +823,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   aria-label="車載音量增幅"
                   className="inline-flex items-center rounded-xl bg-slate-950 border border-amber-500/45 p-0.5 shrink-0"
                 >
-                  <span className="hidden md:inline-flex items-center gap-1 px-2 text-[11px] font-black text-amber-300 whitespace-nowrap">
+                  <span className="hidden md:inline-flex items-center gap-1 px-2 text-xs font-black text-amber-300 whitespace-nowrap">
                     <Volume2 className="w-3.5 h-3.5 shrink-0" />
                     <span>車載增幅</span>
                   </span>
@@ -814,9 +840,9 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                           e.stopPropagation();
                           playClickSound();
                           onChangeCarBoostPreset(preset.id);
-                          showWhisper(`🔊 車載音量增幅：${preset.label}（限幅防破音）`);
+                          showWhisper(`車載音量增幅：${preset.label}（柔和防破音）`);
                         }}
-                        className={`min-h-[36px] px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer whitespace-nowrap ${
                           active
                             ? 'bg-amber-400 text-slate-950'
                             : 'text-slate-300 hover:text-white'
@@ -830,7 +856,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 </div>
               )}
 
-              {flashcards.length > 0 && (
+              {flashcards.length > 0 && nowPlaying?.channel === 'daily' && (
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
@@ -839,7 +865,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     e.stopPropagation();
                     openFlashcards();
                   }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-300 hover:text-amber-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-200 hover:text-amber-300 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Layers className="w-4 h-4 shrink-0" />
                   <span className="hidden sm:inline">關鍵單字卡</span>
@@ -861,10 +887,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             </div>
           </div>
 
-          {/* 2. Large-Print Night-Safe Sentence, Commute Stage & Co-Pilot Quiz Display */}
-          <div className="relative z-20 px-5 sm:px-8 pt-3 pb-2 flex flex-col items-center text-center shrink-0">
+          {/* 2. Large-Print Night-Safe Single-Source nowPlaying Display */}
+          <div className="relative z-20 px-4 sm:px-8 pt-3.5 pb-2 flex flex-col items-center text-center shrink-0">
             {commuteStageLabel && (
-              <div className="mb-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-mono font-bold text-amber-300/95 tabular-nums">
+              <div className="mb-2 flex items-center justify-center gap-2 text-sm sm:text-base font-mono font-bold text-amber-300 tabular-nums">
                 <span>{commuteStageLabel}</span>
                 {commuteRemainingText && (
                   <>
@@ -875,208 +901,133 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               </div>
             )}
 
-            <div className="max-w-3xl w-full space-y-2">
-              {activeChannelHud?.active ? (
-                <div className="py-1 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-black text-amber-300">
-                    <span>{activeChannelHud.badge}</span>
-                    {activeChannelHud.kind === 'vocab' && (
-                      <DualCodingIcon
-                        text={activeChannelHud.primaryEn}
-                        fallbackText={activeChannelHud.primaryZh}
-                        size={24}
-                        showLabel
-                      />
+            <div className="max-w-4xl w-full space-y-3">
+              {nowPlaying ? (
+                <div className="py-1 space-y-3">
+                  {/* Top Badge + Scene Label */}
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base font-black text-amber-300">
+                    <span>{nowPlaying.badge}</span>
+                    {nowPlaying.storySceneLabel && (
+                      <span className="px-3 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono">
+                        {nowPlaying.storySceneLabel}
+                      </span>
+                    )}
+                    {nowPlaying.channel === 'stories' && activeMiniStoryHud?.protagonistLabel && (
+                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
+                        主角：{activeMiniStoryHud.protagonistLabel}
+                      </span>
                     )}
                   </div>
 
-                  {activeChannelHud.kind === 'vocab' ? (
-                    <>
-                      <div className="font-en text-4xl sm:text-6xl font-black tracking-tight leading-tight">
-                        {activeChannelHud.stressedParts && activeChannelHud.stressedParts.length > 0 ? (
-                          <span className="inline-flex flex-wrap items-baseline justify-center gap-0.5">
-                            {activeChannelHud.stressedParts.map((seg, i) => (
-                              <React.Fragment key={`hud-syl-${i}`}>
-                                {i > 0 && <span className="text-slate-600 text-2xl">·</span>}
-                                <span
-                                  className={
-                                    seg.stressed
-                                      ? 'text-amber-300 underline decoration-amber-400/75 decoration-2 underline-offset-4'
-                                      : 'text-slate-100'
-                                  }
-                                >
-                                  {seg.text}
-                                </span>
-                              </React.Fragment>
-                            ))}
-                          </span>
-                        ) : (
-                          <span className="text-amber-300">{activeChannelHud.primaryEn}</span>
-                        )}
-                      </div>
-                      <div className="text-xl sm:text-2xl font-bold text-slate-100">
-                        {activeChannelHud.primaryZh}
-                      </div>
-                      {activeChannelHud.activeVariation ? (
-                        <div className="mt-2 mx-auto max-w-2xl rounded-2xl bg-slate-950 border-2 border-amber-400/70 px-4 py-3 space-y-2">
-                          <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-black">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-lg border ${
-                                activeChannelHud.activeVariation.role === '動作 V'
-                                  ? 'bg-amber-400 text-slate-950 border-amber-300'
-                                  : activeChannelHud.activeVariation.role === '東西 O'
-                                  ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                                  : 'bg-emerald-400 text-slate-950 border-emerald-300'
-                              }`}
-                            >
-                              {activeChannelHud.activeVariation.role}
-                            </span>
-                            <span className="px-2.5 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200">
-                              {activeChannelHud.activeVariation.scene}
-                            </span>
-                            <span className="text-amber-300">
-                              ＝ {activeChannelHud.activeVariation.meaningZh}
-                            </span>
-                            <span className="text-slate-500 font-mono text-[11px]">
-                              ({activeChannelHud.activeVariation.index + 1}/
-                              {activeChannelHud.activeVariation.total})
-                            </span>
-                          </div>
-                          <div className="font-en text-2xl sm:text-4xl font-extrabold text-cyan-200 leading-tight tracking-[0.015em] text-balance">
-                            {activeChannelHud.activeVariation.en}
-                          </div>
-                          <div className="text-base sm:text-xl font-bold text-amber-200">
-                            {activeChannelHud.activeVariation.zh}
-                          </div>
-                        </div>
-                      ) : (
-                        (activeChannelHud.dualWorldFabEn || activeChannelHud.dualWorldLifeEn) && (
-                          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs sm:text-sm">
-                            {activeChannelHud.dualWorldFabEn && (
-                              <span className="px-3 py-1 rounded-xl bg-slate-950 border border-cyan-500/45 text-cyan-200 font-bold max-w-full truncate">
-                                🏭 {activeChannelHud.dualWorldFabEn}
-                              </span>
-                            )}
-                            {activeChannelHud.dualWorldLifeEn && (
-                              <span className="px-3 py-1 rounded-xl bg-slate-950 border border-amber-400/45 text-amber-200 font-bold max-w-full truncate">
-                                ☕ {activeChannelHud.dualWorldLifeEn}
-                              </span>
-                            )}
-                          </div>
-                        )
-                      )}
-                    </>
-                  ) : activeChannelHud.kind === 'aoi' ? (
-                    <>
-                      <div className="text-xl sm:text-3xl font-black text-white leading-snug text-balance">
-                        {activeChannelHud.primaryZh}
-                      </div>
-                      {activeChannelHud.activeAoiTermEn && (
-                        <div className="font-en text-2xl sm:text-4xl font-extrabold text-cyan-300 leading-tight tracking-[0.015em] text-balance">
-                          {activeChannelHud.activeAoiTermEn}
-                        </div>
-                      )}
-                      {activeChannelHud.subtitleZh && (
-                        <p className="text-xs sm:text-base text-slate-300 leading-relaxed max-w-2xl mx-auto line-clamp-2">
-                          {activeChannelHud.subtitleZh}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <div className="font-en text-2xl sm:text-4xl md:text-5xl font-extrabold text-slate-100 leading-tight tracking-[0.015em] text-balance">
-                        {activeChannelHud.primaryEn}
-                      </div>
-                      <div className="text-base sm:text-xl font-semibold text-amber-300/90 leading-snug">
-                        {activeChannelHud.primaryZh}
-                      </div>
-                      {activeChannelHud.noteZh && (
-                        <div className="text-xs sm:text-sm text-amber-200/90 bg-slate-950 border border-amber-400/40 rounded-xl px-3 py-1.5 inline-block max-w-2xl truncate">
-                          📝 {activeChannelHud.noteZh}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ) : activeMiniStoryHud?.active ? (
-                <div className="py-1 space-y-2">
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs sm:text-sm font-bold text-amber-300/95">
-                    <span>{activeMiniStoryHud.isDailyAi ? '✨ 今日新故事' : activeMiniStoryHud.themeLabel}</span>
-                    <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span className="truncate max-w-[240px] sm:max-w-md">{activeMiniStoryHud.title}</span>
-                    {activeMiniStoryHud.protagonistLabel && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
-                        <span className="text-emerald-300 whitespace-nowrap">
-                          主角：{activeMiniStoryHud.protagonistLabel}
-                        </span>
-                      </>
-                    )}
-                    {activeMiniStoryHud.isBedtimeMode && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
-                        <span className="text-indigo-300 whitespace-nowrap">🌙 睡前 0.85x</span>
-                      </>
-                    )}
-                    <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span className="text-cyan-300 font-mono whitespace-nowrap">
-                      {activeMiniStoryHud.round === 1
-                        ? `第 1 輪 · 第 ${activeMiniStoryHud.sceneIndex + 1}/${activeMiniStoryHud.totalScenes} 幕`
-                        : `🎬 閉眼過電影 · ${activeMiniStoryHud.sceneIndex + 1}/${activeMiniStoryHud.totalScenes}`}
-                    </span>
-                  </div>
-                  {activeMiniStoryHud.round === 2 ? (
-                    <p className="text-xs sm:text-sm font-black text-emerald-300/95 tracking-wide">
-                      🎬 閉眼過電影，你一定全聽得懂
+                  {/* Story Narration / Context Line (min text-lg sm:text-xl) */}
+                  {nowPlaying.narrationZh && nowPlaying.phase !== 'host' && (
+                    <p className="text-lg sm:text-xl text-slate-200 leading-relaxed max-w-3xl mx-auto line-clamp-2 font-medium">
+                      {nowPlaying.narrationZh}
                     </p>
-                  ) : (
-                    activeMiniStoryHud.narrationZh && (
-                      <p className="text-xs sm:text-sm text-slate-300/90 leading-relaxed max-w-2xl mx-auto line-clamp-2">
-                        {activeMiniStoryHud.narrationZh}
-                      </p>
-                    )
                   )}
-                  <div className="font-en text-2xl sm:text-4xl md:text-5xl font-extrabold text-slate-100 leading-tight tracking-[0.015em] text-balance">
-                    {activeMiniStoryHud.english}
-                  </div>
-                  <div className="text-base sm:text-xl font-semibold text-amber-300/90 leading-snug">
-                    {activeMiniStoryHud.chinese}
-                  </div>
-                </div>
-              ) : coPilotQuizState?.active ? (
-                <div className="py-1.5 space-y-2">
-                  <div className="text-xs sm:text-sm font-black text-amber-300 tracking-wide">
-                    🎙️ 副駕抽考中 · {coPilotQuizState.revealed ? '標準英文正解（播 2 遍）' : '請憑記憶說出英文'}
-                  </div>
-                  <div className="text-xl sm:text-3xl font-extrabold text-amber-100 leading-snug text-balance">
-                    「{coPilotQuizState.promptZh}」
-                  </div>
-                  {coPilotQuizState.revealed ? (
-                    <div className="font-en text-2xl sm:text-4xl font-extrabold text-cyan-300 leading-tight tracking-[0.015em] text-balance">
-                      {coPilotQuizState.answerEn}
+
+                  {/* Vocab Variation Card (when vocab lecture is on a variation step) */}
+                  {activeChannelHud?.active &&
+                  activeChannelHud.kind === 'vocab' &&
+                  activeChannelHud.activeVariation &&
+                  nowPlaying.phase !== 'host' ? (
+                    <div className="mx-auto max-w-3xl rounded-2xl bg-slate-950 border-2 border-amber-400/75 px-5 py-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base font-black">
+                        <span
+                          className={`px-3 py-0.5 rounded-lg border ${
+                            activeChannelHud.activeVariation.role === '動作 V'
+                              ? 'bg-amber-400 text-slate-950 border-amber-300'
+                              : activeChannelHud.activeVariation.role === '東西 O'
+                              ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                              : 'bg-emerald-400 text-slate-950 border-emerald-300'
+                          }`}
+                        >
+                          {activeChannelHud.activeVariation.role}
+                        </span>
+                        <span className="px-3 py-0.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100">
+                          {activeChannelHud.activeVariation.scene}
+                        </span>
+                        <span className="text-amber-300">
+                          ＝ {activeChannelHud.activeVariation.meaningZh}
+                        </span>
+                        <span className="text-slate-400 font-mono text-xs sm:text-sm">
+                          ({activeChannelHud.activeVariation.index + 1}/
+                          {activeChannelHud.activeVariation.total})
+                        </span>
+                      </div>
+                      <div className="font-en text-4xl sm:text-5xl md:text-6xl font-black text-white leading-tight tracking-[0.015em] text-balance">
+                        {activeChannelHud.activeVariation.en}
+                      </div>
+                      <div className="text-2xl sm:text-3xl md:text-4xl font-bold leading-snug text-amber-300">
+                        {activeChannelHud.activeVariation.zh}
+                      </div>
+                    </div>
+                  ) : nowPlaying.phase === 'host' ? (
+                    <>
+                      <div className="text-2xl sm:text-3xl md:text-4xl font-bold leading-snug text-amber-300 text-balance">
+                        {nowPlaying.displayZh || nowPlaying.spokenText}
+                      </div>
+                      {nowPlaying.displayEn && (
+                        <div className="font-en text-lg sm:text-xl text-slate-200 font-bold">
+                          {nowPlaying.displayEn}
+                        </div>
+                      )}
+                    </>
+                  ) : nowPlaying.hideEnglish || nowPlaying.phase === 'quiz' ? (
+                    <div className="py-2 space-y-3">
+                      <div className="text-2xl sm:text-3xl md:text-4xl font-bold leading-snug text-amber-300 text-balance">
+                        「{nowPlaying.displayZh || displayChinese}」
+                      </div>
+                      <div className="text-lg sm:text-xl font-bold text-cyan-300">
+                        {audioCueBeepsEnabled
+                          ? '聽到提示音後直接開口說出英文…'
+                          : '請憑記憶直接開口說出英文…'}
+                      </div>
                     </div>
                   ) : (
-                    <div className="text-xs sm:text-sm font-mono text-cyan-300/90">
-                      聽到「叮」後直接開口回答…
-                    </div>
+                    <>
+                      {/* Primary English Sentence (Car HUD Extra-Large: 36px -> 48px -> 60px) */}
+                      {nowPlaying.displayEn && (
+                        <div className="font-en text-4xl sm:text-5xl md:text-6xl font-black text-white leading-tight tracking-[0.01em] text-balance">
+                          {nowPlaying.displayEn}
+                        </div>
+                      )}
+
+                      {/* Primary Chinese Translation (Car HUD Extra-Large: 24px -> 30px -> 36px) */}
+                      {nowPlaying.displayZh && (
+                        <div className="text-2xl sm:text-3xl md:text-4xl font-bold leading-snug text-amber-300 text-balance">
+                          {nowPlaying.displayZh}
+                        </div>
+                      )}
+
+                      {/* Phonetic / KK Hint (>= 18px) */}
+                      {(nowPlaying.displayKk || nowPlaying.displayPhonetic) && (
+                        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-lg sm:text-xl text-slate-200 font-mono">
+                          {nowPlaying.displayKk && (
+                            <span className="text-cyan-300 font-bold">{nowPlaying.displayKk}</span>
+                          )}
+                          {nowPlaying.displayPhonetic && (
+                            <span className="text-slate-200">{nowPlaying.displayPhonetic}</span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Personal Handover Note */}
+                      {nowPlaying.noteZh && (
+                        <div className="text-lg sm:text-xl text-amber-200 bg-slate-950 border border-amber-400/45 rounded-xl px-4 py-2 inline-block max-w-3xl truncate">
+                          筆記：{nowPlaying.noteZh}
+                        </div>
+                      )}
+                    </>
                   )}
-                </div>
-              ) : hideEnglishForRecall ? (
-                <div className="py-2 space-y-1.5">
-                  <div className="text-xs sm:text-sm font-bold text-cyan-300/90 tracking-wide">
-                    Pimsleur 主動回想 · 憑記憶說出英文
-                  </div>
-                  <div className="text-2xl sm:text-4xl font-extrabold text-amber-200 leading-snug text-balance">
-                    {displayChinese || '請回想對應英文句'}
-                  </div>
                 </div>
               ) : (
                 <>
-                  <div className="font-en text-2xl sm:text-4xl md:text-5xl font-extrabold text-slate-100 leading-tight tracking-[0.015em] text-balance">
+                  <div className="font-en text-4xl sm:text-5xl md:text-6xl font-black text-white leading-tight tracking-[0.01em] text-balance">
                     {displayEnglish}
                   </div>
                   {displayChinese && (
-                    <div className="text-base sm:text-xl font-semibold text-amber-300/85 leading-snug">
+                    <div className="text-2xl sm:text-3xl md:text-4xl font-bold leading-snug text-amber-300 text-balance">
                       {displayChinese}
                     </div>
                   )}
@@ -1084,8 +1035,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               )}
 
               {currentStepPrompt && (
-                <div className="text-xs sm:text-sm font-mono text-slate-400 truncate">
-                  {currentStepPrompt}
+                <div className="text-sm sm:text-base font-mono text-slate-200 truncate">
+                  {audioCueBeepsEnabled
+                    ? currentStepPrompt
+                    : currentStepPrompt.replace(/叮[！!]?\s*/g, '')}
                 </div>
               )}
             </div>
@@ -1098,7 +1051,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.16 }}
-                  className="mt-2 px-3.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 text-xs sm:text-sm font-bold"
+                  className="mt-2 px-4 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 text-sm sm:text-base font-bold"
                 >
                   {whisperText}
                 </motion.div>
@@ -1116,15 +1069,15 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               onPointerUp={handleLeftZonePointerUp}
               onPointerCancel={handleLeftZonePointerCancel}
               onPointerLeave={handleLeftZonePointerCancel}
-              aria-label="重播本句，長按或雙擊回上一句"
+              aria-label={`重播本則，長按或雙擊回${prevActionLabel}`}
               className="h-full min-h-[140px] rounded-3xl bg-[#050811] hover:bg-slate-900 active:bg-slate-800 border border-slate-800 hover:border-amber-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
             >
               <RotateCcw className="w-9 h-9 sm:w-12 sm:h-12 text-amber-300/90 shrink-0" />
-              <div className="text-base sm:text-xl font-black text-slate-100">
-                重播本句
+              <div className="text-lg sm:text-2xl font-black text-slate-100">
+                重播本則
               </div>
-              <div className="text-[11px] sm:text-xs text-slate-400 font-medium leading-tight">
-                長按或雙擊回上一句
+              <div className="text-xs sm:text-sm text-slate-300 font-medium leading-tight">
+                長按或雙擊回{prevActionLabel}
               </div>
             </button>
 
@@ -1201,24 +1154,24 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               </button>
             </div>
 
-            {/* Right Large Blind-Touch Zone: Next Track */}
+            {/* Right Large Blind-Touch Zone: Next Track / Scene */}
             <button
               id="drive-hud-right-zone"
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onNextTrack();
-                showWhisper('⏭ 已切換至下一句');
+                showWhisper(`⏭ 已切換至${nextActionLabel}`);
               }}
-              aria-label="下一句"
+              aria-label={nextActionLabel}
               className="h-full min-h-[140px] rounded-3xl bg-[#050811] hover:bg-slate-900 active:bg-slate-800 border border-slate-800 hover:border-cyan-400/45 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors cursor-pointer touch-manipulation"
             >
               <SkipForward className="w-9 h-9 sm:w-12 sm:h-12 text-cyan-300/90 shrink-0" />
-              <div className="text-base sm:text-xl font-black text-slate-100">
-                下一句
+              <div className="text-lg sm:text-2xl font-black text-slate-100">
+                {nextActionLabel}
               </div>
-              <div className="text-[11px] sm:text-xs text-slate-400 font-medium leading-tight">
-                點擊立即跳下一句
+              <div className="text-xs sm:text-sm text-slate-300 font-medium leading-tight">
+                點擊立即跳{nextActionLabel}
               </div>
             </button>
           </div>

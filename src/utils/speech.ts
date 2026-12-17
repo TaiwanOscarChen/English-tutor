@@ -1159,10 +1159,18 @@ export interface EqualizerProfile {
 
 export const EQUALIZER_PROFILES: EqualizerProfile[] = [
   {
+    id: 'studio_fidelity',
+    name: '自然溫暖人聲（Flat 全頻段 0dB）',
+    subtitle: 'Natural Warm Broadcast Reference',
+    desc: '全頻段 0dB 零染色平坦輸出，完整保留人聲溫暖厚度與自然細節，大聲不刺耳、久聽不疲勞（系統預設）。',
+    bands: { hz80: 0, hz300: 0, hz1k: 0, hz3k5: 0, hz8k: 0 },
+    recommendedFor: '日常駕車、室內學習與全時自然人聲聆聽'
+  },
+  {
     id: 'pronunciation_enhancer',
     name: '⚡ 強化發音·母音共振與子音爆破',
     subtitle: 'Consonant Attack & Syllable Clarity',
-    desc: '極致加強發音細節：顯著拉升 2.8kHz~4.5kHz 子音爆破音 (-t, -p, -k, -d) 與字尾摩擦音 (-s, -th, -sh)，強化 1kHz 母音清晰共鳴，杜絕含糊吞字。',
+    desc: '加強發音細節：拉升 2.8kHz~4.5kHz 子音爆破音 (-t, -p, -k, -d) 與字尾摩擦音 (-s, -th, -sh)，強化 1kHz 母音清晰共鳴。',
     bands: { hz80: -5, hz300: -2, hz1k: +4, hz3k5: +8, hz8k: +6 },
     recommendedFor: '語音跟讀練習、弱音拆解、口音校正'
   },
@@ -1170,7 +1178,7 @@ export const EQUALIZER_PROFILES: EqualizerProfile[] = [
     id: 'cleanroom_penetration',
     name: '晶圓無塵室人聲穿透',
     subtitle: 'Consonant Boost & Low-Cut',
-    desc: '濾除 80Hz/300Hz 機台與 FFU 風機共振低頻，顯著增強 3.5kHz 人聲子音爆破音，確保在層流環境下每字精準入耳。',
+    desc: '濾除 80Hz/300Hz 機台與 FFU 風機共振低頻，增強 3.5kHz 人聲子音穿透力。',
     bands: { hz80: -6, hz300: -4, hz1k: +2, hz3k5: +6, hz8k: +3 },
     recommendedFor: '無塵室實戰、機台維修與交接巡檢'
   },
@@ -1178,7 +1186,7 @@ export const EQUALIZER_PROFILES: EqualizerProfile[] = [
     id: 'mask_compensation',
     name: '防塵面罩/口罩悶音補償',
     subtitle: 'Mask De-muffle & High Clarity',
-    desc: '針對配戴防塵口罩或無塵全罩式頭盔時造成的物理高頻悶音衰減進行深度補償，拉升 1kHz~8kHz 頻段。',
+    desc: '針對配戴防塵口罩或無塵全罩式頭盔時造成的物理高頻悶音衰減進行補償。',
     bands: { hz80: -3, hz300: -2, hz1k: +3, hz3k5: +7, hz8k: +5 },
     recommendedFor: '配戴無塵全罩裝備、護目鏡時'
   },
@@ -1186,28 +1194,37 @@ export const EQUALIZER_PROFILES: EqualizerProfile[] = [
     id: 'commute_boost',
     name: '通勤與開車抗噪增強',
     subtitle: 'Road Noise Rejection & Max Loudness',
-    desc: '增強中頻 1kHz~3.5kHz 核心人聲厚度，並壓制車內低頻路噪與胎噪，確保單字音量極致清晰飽滿。',
+    desc: '增強中頻 1kHz~3.5kHz 核心人聲厚度，壓制車內低頻路噪與胎噪。',
     bands: { hz80: -5, hz300: -3, hz1k: +4, hz3k5: +5, hz8k: +2 },
     recommendedFor: '開車通勤、捷運與戶外嘈雜環境'
-  },
-  {
-    id: 'studio_fidelity',
-    name: '原音高傳真監聽',
-    subtitle: 'Flat Response Studio Reference',
-    desc: '全頻段無染色平坦輸出 (Flat)，保留語音合成引擎最原始自然的母語聲線細節。',
-    bands: { hz80: 0, hz300: 0, hz1k: 0, hz3k5: 0, hz8k: 0 },
-    recommendedFor: '安靜室內、高解析入耳式耳機精聽'
   }
 ];
 
+const CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY = 'fse_audio_clean_defaults_v3';
+
+function ensureCleanAudioDefaultsMigrated(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (localStorage.getItem(CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY) === 'done') return;
+    // 一次性清除舊版預設的刺耳 EQ / 氣流雜訊 / 焦慮變調，恢復自然溫暖廣播人聲
+    localStorage.setItem('CLEANROOM_EQUALIZER_PROFILE', 'studio_fidelity');
+    localStorage.setItem('CLEANROOM_CONTEXTUAL_EMOTION_ENABLED', 'false');
+    localStorage.setItem('CLEANROOM_FAB_AMBIENCE_SIMULATION_ENABLED', 'false');
+    localStorage.setItem(CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY, 'done');
+  } catch {}
+}
+
+ensureCleanAudioDefaultsMigrated();
+
 export function getPreferredEqualizerProfile(): EqualizerProfileId {
+  ensureCleanAudioDefaultsMigrated();
   try {
     const saved = localStorage.getItem('CLEANROOM_EQUALIZER_PROFILE');
     if (saved && EQUALIZER_PROFILES.some(p => p.id === saved)) {
       return saved as EqualizerProfileId;
     }
   } catch {}
-  return 'cleanroom_penetration';
+  return 'studio_fidelity';
 }
 
 export function setPreferredEqualizerProfile(id: EqualizerProfileId): void {
@@ -1433,11 +1450,12 @@ export function setPreferredVoiceEngine(mode: VoiceEngineMode): void {
 const CONTEXTUAL_EMOTION_ENABLED_KEY = 'CLEANROOM_CONTEXTUAL_EMOTION_ENABLED';
 
 export function getContextualEmotionEnabled(): boolean {
+  ensureCleanAudioDefaultsMigrated();
   try {
     const saved = localStorage.getItem(CONTEXTUAL_EMOTION_ENABLED_KEY);
-    if (saved === 'false') return false;
+    if (saved === 'true') return true;
   } catch {}
-  return true; // 預設開啟晶圓廠上下文情緒感知
+  return false; // 預設關閉上下文情緒焦慮變調，保持自然溫暖廣播人聲
 }
 
 export function setContextualEmotionEnabled(enabled: boolean): void {
@@ -1511,11 +1529,12 @@ function emitLiveSpeechEmotionEvent(text: string, analysis: ContextualEmotionAna
 const FAB_AMBIENCE_SIMULATION_ENABLED_KEY = 'CLEANROOM_FAB_AMBIENCE_SIMULATION_ENABLED';
 
 export function getFabAmbienceSimulationEnabled(): boolean {
+  ensureCleanAudioDefaultsMigrated();
   try {
     const saved = localStorage.getItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY);
-    if (saved === 'false') return false;
+    if (saved === 'true') return true;
   } catch {}
-  return true; // 預設開啟晶圓廠環境音效模擬（急促維修／友善交接自動疊加微弱無塵室氣流與壓力節奏）
+  return false; // 預設關閉無塵室氣流雜音模擬，確保人聲純淨無干擾
 }
 
 export function setFabAmbienceSimulationEnabled(enabled: boolean): void {
@@ -1667,13 +1686,14 @@ export function restoreDefaultVoiceSettings(): void {
     localStorage.removeItem(PREFERRED_VOLUME_KEY);
     localStorage.removeItem(PREFERRED_VOICE_ENGINE_KEY);
     localStorage.removeItem(PREFERRED_VOICE_TONE_KEY);
-    localStorage.removeItem(CONTEXTUAL_EMOTION_ENABLED_KEY);
-    localStorage.removeItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY);
+    localStorage.setItem('CLEANROOM_EQUALIZER_PROFILE', 'studio_fidelity');
+    localStorage.setItem(CONTEXTUAL_EMOTION_ENABLED_KEY, 'false');
+    localStorage.setItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY, 'false');
     localStorage.removeItem(SPEECH_AGC_ENABLED_KEY);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('fse-voice-tone-changed', { detail: { tone: 'calm' } }));
-      window.dispatchEvent(new CustomEvent('fse-contextual-emotion-changed', { detail: { enabled: true } }));
-      window.dispatchEvent(new CustomEvent('fse-fab-ambience-changed', { detail: { enabled: true } }));
+      window.dispatchEvent(new CustomEvent('fse-contextual-emotion-changed', { detail: { enabled: false } }));
+      window.dispatchEvent(new CustomEvent('fse-fab-ambience-changed', { detail: { enabled: false } }));
       window.dispatchEvent(new CustomEvent('fse-speech-agc-changed', { detail: { enabled: true } }));
     }
   } catch {}
@@ -4980,14 +5000,27 @@ async function playSingleCloudChunk(
     residualRate >= 0.94 && residualRate <= 1.06 ? 1.0 : residualRate;
   const calibratedRate = Math.max(0.68, Math.min(1.28, Number(snappedNaturalRate.toFixed(2))));
 
+  const inDriveAudio = isDriveModeAudioActive();
   const loudnessBoost = getPreferredLoudnessBoost();
   const eqProfileId = getPreferredEqualizerProfile();
   const eqProfile = EQUALIZER_PROFILES.find((p) => p.id === eqProfileId) || EQUALIZER_PROFILES[0];
   const boostedVol =
-    loudnessBoost === 'boost_max' ? 1.0 : loudnessBoost === 'loud' ? Math.max(volume, 0.95) : volume;
+    inDriveAudio
+      ? 1.0
+      : loudnessBoost === 'boost_max'
+      ? 1.0
+      : loudnessBoost === 'loud'
+      ? Math.max(volume, 0.95)
+      : volume;
   const clampedVol = Math.max(0.15, Math.min(1.0, boostedVol));
-  const dspPreampMultiplier =
-    loudnessBoost === 'boost_max' ? 1.58 : loudnessBoost === 'loud' ? 1.24 : 1.0;
+  // 駕車模式交由 carAudioBooster 單一乾淨增益管線放大 (1.0x/1.4x/1.8x)，絕不重複疊加多層增益造成失真刺耳
+  const dspPreampMultiplier = inDriveAudio
+    ? 1.0
+    : loudnessBoost === 'boost_max'
+    ? 1.45
+    : loudnessBoost === 'loud'
+    ? 1.2
+    : 1.0;
 
   // 語音輸出自動增益（AGC）：預先量測解碼語音 RMS 與當前環境氣流能量，計算最佳混音平衡並執行側鏈背景氣流退讓
   const cachedDecodedForAgc = memoryDecodedAudioBufferCache.get(memKey) || null;
@@ -5004,7 +5037,7 @@ async function playSingleCloudChunk(
     releaseAllAirflowAgcDucking(0.14);
   }
 
-  // 建立 5 段式聲學等化器 + AGC 自動增益與 3kHz 人聲清晰度補償 + 上下文情緒張力塑形 + 防破音限幅器
+  // 建立純淨直通管線（自然溫暖人聲 Flat 0dB）或自選 5 段式聲學等化器 + 柔和防破音限幅器
   const connectThroughDspEqualizer = (
     ctx: AudioContext,
     sourceNode: AudioNode,
@@ -5013,6 +5046,60 @@ async function playSingleCloudChunk(
     cleanup: () => void;
     updateLiveAgc: () => void;
   } => {
+    const isCleanFlatBypass =
+      inDriveAudio ||
+      (eqProfile.id === 'studio_fidelity' &&
+        emotionAnalysis.level === 'neutral' &&
+        !agcDecision.airflow.isAirflowDetected);
+
+    const outputDest = inDriveAudio ? getCarAudioOutputNode(ctx) : ctx.destination;
+    const realtimeAnalyser = getOrInitRealtimeAudioAnalyser(ctx, rate);
+
+    if (isCleanFlatBypass) {
+      // 單一純淨通道：零刺耳濾波、零重複壓縮，完整保留溫暖自然廣播人聲
+      const baseOutputGain = clampedVol * dspPreampMultiplier;
+      const gainNode = ctx.createGain();
+      gainNode.gain.setValueAtTime(baseOutputGain, ctx.currentTime);
+      activeCloudOutputGainNode = gainNode;
+
+      sourceNode.connect(gainNode);
+      if (inDriveAudio) {
+        // 駕車模式下已由 carAudioBooster 的 Soft-Knee DynamicsCompressor 統一保護
+        if (realtimeAnalyser) {
+          gainNode.connect(realtimeAnalyser);
+          realtimeAnalyser.connect(outputDest);
+        } else {
+          gainNode.connect(outputDest);
+        }
+      } else {
+        const gentleLimiter = ctx.createDynamicsCompressor();
+        gentleLimiter.threshold.value = -6;
+        gentleLimiter.knee.value = 18;
+        gentleLimiter.ratio.value = 4;
+        gentleLimiter.attack.value = 0.005;
+        gentleLimiter.release.value = 0.14;
+        gainNode.connect(gentleLimiter);
+        if (realtimeAnalyser) {
+          gentleLimiter.connect(realtimeAnalyser);
+          realtimeAnalyser.connect(outputDest);
+        } else {
+          gentleLimiter.connect(outputDest);
+        }
+      }
+
+      return {
+        updateLiveAgc: () => {},
+        cleanup: () => {
+          try {
+            if (activeCloudOutputGainNode === gainNode) {
+              activeCloudOutputGainNode = null;
+            }
+            gainNode.disconnect();
+          } catch {}
+        }
+      };
+    }
+
     const filter80 = ctx.createBiquadFilter();
     filter80.type = 'lowshelf';
     filter80.frequency.value = 80;
@@ -5022,7 +5109,6 @@ async function playSingleCloudChunk(
     filter300.type = 'peaking';
     filter300.frequency.value = emotionAnalysis.level !== 'neutral' ? 260 : 300;
     filter300.Q.value = 1.0;
-    // 在高環境氣流下微收 300Hz 渾濁區 (-0.8dB)，避免與 FFU 低頻層流能量打架
     const airflowLowMidCarve = agcDecision.enabled && agcDecision.airflow.isAirflowDetected ? -0.8 : 0;
     filter300.gain.value = eqProfile.bands.hz300 + emotionAcoustic.lowMidTrimDb + airflowLowMidCarve;
 
@@ -5050,7 +5136,6 @@ async function playSingleCloudChunk(
     gainNode.gain.setValueAtTime(baseOutputGain, ctx.currentTime);
     activeCloudOutputGainNode = gainNode;
 
-    // 重度警報／故障碼情境：注入極微自然生理聲帶緊繃調變 (5.2Hz ±2.6%)，模擬腎上腺素微焦慮感，完全不失真
     let tremorOsc: OscillatorNode | null = null;
     let tremorDepthGain: GainNode | null = null;
     if (emotionAcoustic.microTremorDepth > 0) {
@@ -5069,17 +5154,12 @@ async function playSingleCloudChunk(
       }
     }
 
-    // 加入安全防破音壓縮限幅器 (Safety Soft-Limiter)，確保 AGC 補償增益在高壓警報下絕不破音削峰
     const safetyLimiter = ctx.createDynamicsCompressor();
-    safetyLimiter.threshold.value = agcDecision.alarmProtectionActive
-      ? Math.min(emotionAcoustic.compressorThresholdDb, -13)
-      : emotionAcoustic.compressorThresholdDb;
-    safetyLimiter.knee.value = emotionAnalysis.level !== 'neutral' || agcDecision.alarmProtectionActive ? 4 : 6;
-    safetyLimiter.ratio.value = emotionAnalysis.level === 'critical_alarm' || agcDecision.alarmProtectionActive ? 12 : 10;
-    safetyLimiter.attack.value = emotionAnalysis.level !== 'neutral' ? 0.0015 : 0.002;
-    safetyLimiter.release.value = emotionAnalysis.level !== 'neutral' ? 0.065 : 0.08;
-
-    const realtimeAnalyser = getOrInitRealtimeAudioAnalyser(ctx, rate);
+    safetyLimiter.threshold.value = -8;
+    safetyLimiter.knee.value = 16;
+    safetyLimiter.ratio.value = 6;
+    safetyLimiter.attack.value = 0.005;
+    safetyLimiter.release.value = 0.14;
 
     sourceNode.connect(filter80);
     filter80.connect(filter300);
@@ -5088,7 +5168,6 @@ async function playSingleCloudChunk(
     filter3k5.connect(filter8k);
     filter8k.connect(gainNode);
     gainNode.connect(safetyLimiter);
-    const outputDest = isDriveModeAudioActive() ? getCarAudioOutputNode(ctx) : ctx.destination;
     if (realtimeAnalyser) {
       safetyLimiter.connect(realtimeAnalyser);
       realtimeAnalyser.connect(outputDest);

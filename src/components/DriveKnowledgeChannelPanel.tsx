@@ -5,12 +5,7 @@ import {
   Check,
   Headphones,
   Maximize2,
-  Pause,
-  Play,
   Radio,
-  RotateCcw,
-  SkipBack,
-  SkipForward,
   Star,
   Volume2,
   X,
@@ -23,16 +18,22 @@ import {
   DriveVocabFilterId,
   RadioBroadcastSegment,
 } from '../utils/driveKnowledgeRadioEngine';
+import { DriveNowPlayingState } from './DriveDeepFocusOverlay';
 import { DualCodingIcon } from './DualCodingIcon';
 import { WordVariationCard } from './WordVariationCard';
 import { speakEnglish } from '../utils/speech';
 import { playClickSound } from '../utils/audioEffects';
+import { DriveMiniStoryProtagonist } from '../types';
+import { getAdaptedSceneDetails } from '../data/driveMiniStories';
 
 export interface DriveKnowledgeChannelPanelProps {
   channel: Extract<DriveAudioChannelId, 'radio' | 'vocab' | 'aoi' | 'bookmarks'>;
   isPlaying: boolean;
   stepPrompt: string;
   echoCountdown: number | null;
+  nowPlaying?: DriveNowPlayingState | null;
+  storyProtagonist?: DriveMiniStoryProtagonist;
+  audioCueBeepsEnabled?: boolean;
   // Mixed Radio
   radioSegments: RadioBroadcastSegment[];
   radioIndex: number;
@@ -57,19 +58,15 @@ export interface DriveKnowledgeChannelPanelProps {
   savedTracks: DriveSavedReviewTrack[];
   savedIndex: number;
   onSelectSavedIndex: (index: number) => void;
-  // Shared Controls
+  // Shared Utility Actions (Playback transport is strictly unified at bottom 4 buttons & HUD)
   isCurrentMarked: boolean;
-  onTogglePlayPause: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-  onReplay: () => void;
   onMarkReview: () => void;
   onOpenHud: () => void;
   onSwitchToRadio: () => void;
 }
 
 const VOCAB_FILTER_OPTIONS: Array<{ id: DriveVocabFilterId; label: string }> = [
-  { id: 'daily-core', label: '📅 今日核心詞' },
+  { id: 'daily-core', label: '今日核心詞' },
   { id: 'all', label: '全部單字' },
   { id: 'imported', label: '導入單字' },
   { id: 'equipment', label: '設備與製程' },
@@ -81,7 +78,7 @@ const renderStressedWord = (track: DriveVocabAudioTrack) => {
       <span className="inline-flex flex-wrap items-baseline justify-center gap-0.5">
         {track.stressedParts.map((part, idx) => (
           <React.Fragment key={`${track.id}-syl-${idx}`}>
-            {idx > 0 && <span className="text-slate-600 font-normal text-lg sm:text-2xl">·</span>}
+            {idx > 0 && <span className="text-slate-600 font-normal text-xl sm:text-2xl">·</span>}
             <span
               className={
                 part.stressed
@@ -104,6 +101,9 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
   isPlaying,
   stepPrompt,
   echoCountdown,
+  nowPlaying = null,
+  storyProtagonist = 'original',
+  audioCueBeepsEnabled = true,
   radioSegments,
   radioIndex,
   radioStorySceneIdx,
@@ -125,10 +125,6 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
   savedIndex,
   onSelectSavedIndex,
   isCurrentMarked,
-  onTogglePlayPause,
-  onPrev,
-  onNext,
-  onReplay,
   onMarkReview,
   onOpenHud,
   onSwitchToRadio,
@@ -166,33 +162,46 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
 
   const isEmpty = totalCount === 0;
 
+  const cleanStatusPrompt = (
+    stepPrompt ||
+    (isPlaying ? '正在播音中...' : '按下方「播放」或直接進入純黑行車 HUD')
+  )
+    .replace(/^(?:📻|🔊|📖|🎧|🎙️|★)\s*/, '')
+    .replace(audioCueBeepsEnabled ? /(?!)/ : /叮[！!]?\s*/g, '');
+
+  const isHostSegueActive =
+    channel === 'radio' && isPlaying && nowPlaying?.channel === 'radio' && nowPlaying.phase === 'host';
+
   return (
     <div
       id={`drive-channel-panel-${channel}`}
-      className="flex-1 min-h-0 flex flex-col gap-3 min-w-0 max-w-full overflow-x-hidden"
+      className="flex-1 min-h-0 flex flex-col gap-3 min-w-0 max-w-full overflow-x-hidden pb-2"
     >
       {/* 1. Channel-specific compact filter / status header */}
       {channel === 'radio' && (
-        <div className="shrink-0 bg-slate-900/90 border border-amber-400/35 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="shrink-0 bg-slate-900/90 border border-amber-400/35 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Radio className="w-4 h-4 text-amber-400 shrink-0" />
             <div className="min-w-0">
-              <div className="text-xs font-black text-amber-300 truncate">
-                {(activeRadio?.segmentBadge || '綜合電台 · 自動編排循環').replace(/^📻\s*/, '')}
+              <div className="text-sm font-black text-amber-300 truncate">
+                {(nowPlaying?.channel === 'radio' && nowPlaying.badge
+                  ? nowPlaying.badge
+                  : activeRadio?.segmentBadge || '綜合電台 · 自動編排循環'
+                ).replace(/^📻\s*/, '')}
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
+              <div className="text-xs sm:text-sm text-slate-300 truncate">
                 循環課表：2 今日特訓 → 3 單字 → 1 故事 → 1 AOI 短講 → 2 快問快答
               </div>
             </div>
           </div>
-          <span className="text-[11px] font-mono text-slate-300 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 shrink-0 tabular-nums">
+          <span className="text-xs sm:text-sm font-mono text-slate-200 bg-slate-950 px-3 py-1 rounded-lg border border-slate-800 shrink-0 tabular-nums">
             單元 {Math.min(activeIdx + 1, Math.max(1, totalCount))}/{Math.max(1, totalCount)}
           </span>
         </div>
       )}
 
       {channel === 'vocab' && (
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
             {VOCAB_FILTER_OPTIONS.map((opt) => {
               const active = vocabFilter === opt.id;
@@ -204,10 +213,10 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     playClickSound();
                     onChangeVocabFilter(opt.id);
                   }}
-                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black whitespace-nowrap cursor-pointer transition-colors border shrink-0 ${
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer transition-colors border shrink-0 ${
                     active
                       ? 'bg-amber-400 text-slate-950 border-amber-300'
-                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:text-white'
+                      : 'bg-slate-950 text-slate-200 border-slate-800 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -221,21 +230,21 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                   playClickSound();
                   onClearVocabSearch();
                 }}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[34px] px-3 py-1 rounded-lg text-xs sm:text-sm font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-400/50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>篩選：{vocabSearch}</span>
-                <X className="w-3 h-3" />
+                <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-          <span className="text-[11px] font-mono text-cyan-300 tabular-nums shrink-0">
+          <span className="text-xs sm:text-sm font-mono text-cyan-300 tabular-nums shrink-0">
             共 {vocabTracks.length} 詞
           </span>
         </div>
       )}
 
       {channel === 'aoi' && (
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl px-3 py-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
             {[
               { id: 'all', label: `全部短講 (${aoiChapters.length})` },
@@ -257,10 +266,10 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     playClickSound();
                     setAoiKindFilter(tab.id as 'all' | 'aoi-lecture' | 'aoi-sop-article');
                   }}
-                  className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black whitespace-nowrap cursor-pointer transition-colors border shrink-0 ${
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs sm:text-sm font-black whitespace-nowrap cursor-pointer transition-colors border shrink-0 ${
                     active
                       ? 'bg-cyan-400 text-slate-950 border-cyan-300'
-                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:text-white'
+                      : 'bg-slate-950 text-slate-200 border-slate-800 hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -268,21 +277,21 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
               );
             })}
           </div>
-          <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0">
+          <span className="text-xs sm:text-sm font-mono text-slate-300 whitespace-nowrap shrink-0">
             每節 20–40 秒 · 中文解說＋0.85x 英文術語
           </span>
         </div>
       )}
 
       {channel === 'bookmarks' && (
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-amber-500/30 rounded-2xl px-3.5 py-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-amber-500/30 rounded-2xl px-4 py-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <Bookmark className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="text-xs font-black text-amber-200 truncate">
+            <span className="text-xs sm:text-sm font-black text-amber-200 truncate">
               個人收藏金句 · 弱點錯題搶救 · 交接筆記 · HUD 待複習
             </span>
           </div>
-          <span className="text-[11px] font-mono text-amber-300 tabular-nums shrink-0">
+          <span className="text-xs sm:text-sm font-mono text-amber-300 tabular-nums shrink-0">
             共 {savedTracks.length} 則
           </span>
         </div>
@@ -298,16 +307,16 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
               <BookOpen className="w-6 h-6" />
             )}
           </div>
-          <h3 className="text-base font-black text-white">
+          <h3 className="text-lg font-black text-white">
             {channel === 'bookmarks'
               ? '目前還沒有收藏金句、錯題或交接筆記'
               : channel === 'vocab' && vocabFilter === 'imported'
               ? '尚未導入自訂單字'
               : '目前這個頻道沒有可播放的項目'}
           </h3>
-          <p className="text-xs text-slate-400 max-w-md leading-relaxed">
+          <p className="text-sm text-slate-300 max-w-md leading-relaxed">
             {channel === 'bookmarks'
-              ? '你可以在任何單元按下 ★ 收藏、記錄交接筆記，或在開車 HUD 底部輕按「沒聽懂，標記待複習」，系統就會自動收進這裡溫和強化！'
+              ? '你可以在任何單元按下收藏、記錄交接筆記，或在開車 HUD 底部輕按「沒聽懂，標記待複習」，系統就會自動收進這裡溫和強化！'
               : '可以先切換到其他篩選條件，或直接回到「綜合電台」讓系統自動混播全站精華。'}
           </p>
           <button
@@ -316,7 +325,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
               playClickSound();
               onSwitchToRadio();
             }}
-            className="min-h-[42px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center gap-2 cursor-pointer shadow-md"
+            className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm inline-flex items-center gap-2 cursor-pointer shadow-md"
           >
             <Radio className="w-4 h-4" />
             <span>回到綜合電台</span>
@@ -324,76 +333,132 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
         </div>
       ) : (
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
-          {/* Left / Center Stage Card */}
-          <div className="lg:col-span-8 bg-[#0B1120] border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
-            {/* Live Audio Prompt / Echo Countdown Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-slate-900 border border-slate-700/80 text-xs font-bold text-cyan-300 min-w-0">
-                <Headphones className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">
-                  {(stepPrompt || (isPlaying ? '正在播音中...' : '按下方「開始播音」或直接進入純黑行車 HUD')).replace(
-                    /^(?:📻|🔊|📖|🎧|🎙️|★)\s*/,
-                    ''
-                  )}
-                </span>
+          {/* Left / Center Stage Card (Zero duplicate transport buttons — controlled exclusively by bottom 4 buttons & HUD) */}
+          <div className="lg:col-span-8 bg-[#0B1120] border border-slate-800 rounded-2xl p-4 sm:p-6 pb-6 flex flex-col justify-between gap-4 min-w-0">
+            {/* Live Audio Prompt + Utility Actions (Mark Review / Pure Black HUD) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/75">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-sm sm:text-base font-bold text-cyan-200 min-w-0 max-w-full">
+                <Headphones className="w-4 h-4 text-cyan-300 shrink-0" />
+                <span className="truncate">{cleanStatusPrompt}</span>
               </div>
 
-              {echoCountdown !== null && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-400 text-slate-950 text-xs font-black tabular-nums animate-pulse shrink-0">
-                  <span>🎙️ 換你開口跟讀 {echoCountdown.toFixed(1)}s</span>
-                </div>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {echoCountdown !== null && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs sm:text-sm font-black tabular-nums animate-pulse shrink-0">
+                    <span>換你開口跟讀 {echoCountdown.toFixed(1)}s</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    onMarkReview();
+                  }}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    isCurrentMarked
+                      ? 'bg-amber-400/20 text-amber-300 border-amber-400/60'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700'
+                  }`}
+                >
+                  {isCurrentMarked ? (
+                    <Check className="w-3.5 h-3.5 text-amber-300" />
+                  ) : (
+                    <Star className="w-3.5 h-3.5 text-amber-400" />
+                  )}
+                  <span>{isCurrentMarked ? '已標記待複習' : '標記待複習'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    onOpenHud();
+                  }}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>純黑 HUD</span>
+                </button>
+              </div>
             </div>
 
-            {/* Channel-Specific Content Display */}
-            {channel === 'radio' && activeRadio && (
-              <div className="flex-1 flex flex-col justify-center space-y-3 min-w-0">
+            {/* Channel-Specific Content Display (Locked 100% with active nowPlaying) */}
+            {isHostSegueActive && nowPlaying ? (
+              <div className="flex-1 flex flex-col justify-center items-center text-center py-6 space-y-3 min-w-0">
+                <span className="inline-block px-3 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs sm:text-sm font-black">
+                  {nowPlaying.badge}
+                </span>
+                <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug max-w-2xl">
+                  {nowPlaying.displayZh || nowPlaying.spokenText}
+                </div>
+                {nowPlaying.displayEn && (
+                  <div className="text-sm sm:text-base text-slate-200 font-en font-bold">
+                    即將播放：{nowPlaying.displayEn}
+                  </div>
+                )}
+              </div>
+            ) : channel === 'radio' && activeRadio ? (
+              <div className="flex-1 flex flex-col justify-center space-y-3.5 min-w-0">
                 {activeRadio.kind === 'daily-sentence' && activeRadio.lesson && (
-                  <div className="space-y-2.5 text-center sm:text-left">
-                    <span className="inline-block px-2.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-black">
+                  <div className="space-y-3 text-center sm:text-left">
+                    <span className="inline-block px-3 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs sm:text-sm font-black">
                       今日特訓 · {String(activeRadio.lesson.scenario ?? '')}
                     </span>
-                    <div className="text-2xl sm:text-3xl font-black text-white leading-snug break-words">
+                    <div className="font-en text-3xl sm:text-4xl font-black text-white leading-snug break-words">
                       {String(activeRadio.lesson.english_sentence ?? '')}
                     </div>
-                    <div className="text-base sm:text-lg font-bold text-amber-300">
+                    <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
                       {String(activeRadio.lesson.chinese_translation ?? '')}
                     </div>
-                    {activeRadio.lesson.phonetic_taiwan && (
-                      <div className="text-xs text-slate-400 font-mono">
-                        {String(activeRadio.lesson.phonetic_taiwan)}
+                    {(nowPlaying?.displayKk || activeRadio.lesson.phonetic_taiwan) && (
+                      <div className="text-sm sm:text-base text-slate-200 font-mono flex flex-wrap gap-x-3 gap-y-1">
+                        {nowPlaying?.displayKk && (
+                          <span className="text-cyan-300 font-bold">{nowPlaying.displayKk}</span>
+                        )}
+                        {activeRadio.lesson.phonetic_taiwan && (
+                          <span>{String(activeRadio.lesson.phonetic_taiwan)}</span>
+                        )}
                       </div>
                     )}
                   </div>
                 )}
 
                 {activeRadio.kind === 'vocab-spot' && activeRadio.vocabTrack && (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="space-y-3.5">
+                    <div className="flex flex-wrap items-center gap-3">
                       <DualCodingIcon
                         text={activeRadio.vocabTrack.cleanWord}
                         fallbackText={activeRadio.vocabTrack.translation}
-                        size={24}
+                        size={26}
                         showLabel
                       />
-                      <span className="text-2xl sm:text-3xl tracking-tight">
+                      <span className="font-en text-3xl sm:text-4xl font-black tracking-tight">
                         {renderStressedWord(activeRadio.vocabTrack)}
                       </span>
-                      <span className="text-base font-bold text-slate-200">
+                      <span className="text-xl sm:text-2xl font-bold text-amber-300">
                         {activeRadio.vocabTrack.translation}
                       </span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="p-3 rounded-xl bg-slate-900/90 border border-cyan-500/35">
-                        <div className="text-[11px] font-black text-cyan-300 mb-1">🏭 廠區用法</div>
-                        <div className="text-sm font-bold text-white">{activeRadio.vocabTrack.fabExample.en}</div>
-                        <div className="text-xs text-slate-400 mt-0.5">{activeRadio.vocabTrack.fabExample.zh}</div>
+                      <div className="p-3.5 rounded-xl bg-slate-900/90 border border-cyan-500/35 space-y-1">
+                        <div className="text-xs sm:text-sm font-black text-cyan-300">廠區用法</div>
+                        <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
+                          {activeRadio.vocabTrack.fabExample.en}
+                        </div>
+                        <div className="text-sm sm:text-base text-slate-200">
+                          {activeRadio.vocabTrack.fabExample.zh}
+                        </div>
                       </div>
                       {activeRadio.vocabTrack.lifeExample && (
-                        <div className="p-3 rounded-xl bg-slate-900/90 border border-amber-400/35">
-                          <div className="text-[11px] font-black text-amber-300 mb-1">☕ 生活用法</div>
-                          <div className="text-sm font-bold text-white">{activeRadio.vocabTrack.lifeExample.en}</div>
-                          <div className="text-xs text-slate-400 mt-0.5">{activeRadio.vocabTrack.lifeExample.zh}</div>
+                        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-amber-400/35 space-y-1">
+                          <div className="text-xs sm:text-sm font-black text-amber-300">生活用法</div>
+                          <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
+                            {activeRadio.vocabTrack.lifeExample.en}
+                          </div>
+                          <div className="text-sm sm:text-base text-slate-200">
+                            {activeRadio.vocabTrack.lifeExample.zh}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -409,13 +474,13 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                 )}
 
                 {activeRadio.kind === 'mini-story' && activeRadio.miniStory && (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black">
-                        🎧 迷你故事 · 第 {Math.min(radioStorySceneIdx + 1, activeRadio.miniStory.scenes.length)}/
+                      <span className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs sm:text-sm font-black">
+                        迷你故事 · 第 {Math.min(radioStorySceneIdx + 1, activeRadio.miniStory.scenes.length)}/
                         {activeRadio.miniStory.scenes.length} 幕
                       </span>
-                      <span className="text-sm font-black text-white">
+                      <span className="text-base sm:text-lg font-black text-white">
                         {String(activeRadio.miniStory.title ?? '')}
                       </span>
                     </div>
@@ -424,17 +489,24 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                         activeRadio.miniStory.scenes[radioStorySceneIdx] ||
                         activeRadio.miniStory.scenes[0];
                       if (!scene) return null;
+                      const adapted = getAdaptedSceneDetails(scene, storyProtagonist);
                       return (
-                        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-700/80 space-y-2">
-                          <div className="text-xs text-slate-300 leading-relaxed">
+                        <div className="p-4 sm:p-5 rounded-xl bg-slate-900/90 border border-slate-700/80 space-y-2.5">
+                          <div className="text-sm sm:text-base text-slate-200 leading-relaxed">
                             {String(scene.narrationZh ?? '')}
                           </div>
-                          <div className="text-xl sm:text-2xl font-black text-amber-300">
-                            {String(scene.english ?? '')}
+                          <div className="font-en text-3xl sm:text-4xl font-black text-white leading-snug">
+                            {adapted.english}
                           </div>
-                          <div className="text-sm font-bold text-slate-200">
-                            {String(scene.chinese ?? '')}
+                          <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
+                            {adapted.chinese}
                           </div>
+                          {(adapted.kk || adapted.phonetic) && (
+                            <div className="text-sm sm:text-base text-slate-200 font-mono flex flex-wrap gap-x-3 gap-y-1 pt-1">
+                              {adapted.kk && <span className="text-cyan-300 font-bold">{adapted.kk}</span>}
+                              {adapted.phonetic && <span>{adapted.phonetic}</span>}
+                            </div>
+                          )}
                         </div>
                       );
                     })()}
@@ -442,23 +514,23 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                 )}
 
                 {activeRadio.kind === 'aoi-brief' && activeRadio.aoiChapter && (
-                  <div className="space-y-2.5">
+                  <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[11px] font-black">
+                      <span className="px-3 py-1 rounded-lg bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-xs sm:text-sm font-black">
                         {activeRadio.aoiChapter.sourceBadge}
                       </span>
-                      <span className="text-sm font-black text-white">
+                      <span className="text-lg sm:text-xl font-black text-white">
                         {activeRadio.aoiChapter.chapterTitle}
                       </span>
                     </div>
-                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <p className="text-sm sm:text-base text-slate-200 leading-relaxed bg-slate-900/80 p-3.5 rounded-xl border border-slate-800">
                       {activeRadio.aoiChapter.zhNarration}
                     </p>
-                    <div className="p-3 rounded-xl bg-cyan-950/35 border border-cyan-500/35">
-                      <div className="text-base font-black text-cyan-200">
+                    <div className="p-4 rounded-xl bg-cyan-950/35 border border-cyan-500/35 space-y-1.5">
+                      <div className="font-en text-2xl sm:text-3xl font-black text-white leading-snug">
                         {activeRadio.aoiChapter.exampleEn}
                       </div>
-                      <div className="text-xs text-slate-300 mt-0.5">
+                      <div className="text-lg sm:text-xl font-bold text-amber-300">
                         {activeRadio.aoiChapter.exampleZh}
                       </div>
                     </div>
@@ -466,26 +538,26 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                 )}
 
                 {activeRadio.kind === 'copilot-quiz' && (
-                  <div className="space-y-3 text-center">
-                    <span className="inline-block px-3 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs font-black">
-                      🎙️ 副駕快問快答 · {activeRadio.quizScenario || '情境反應'}
+                  <div className="space-y-3.5 text-center">
+                    <span className="inline-block px-3 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-300 text-xs sm:text-sm font-black">
+                      副駕快問快答 · {activeRadio.quizScenario || '情境反應'}
                     </span>
-                    <div className="text-xl sm:text-2xl font-black text-white">
+                    <div className="text-2xl sm:text-3xl font-black text-white leading-snug">
                       「{activeRadio.quizPromptZh}」英文怎麼說？
                     </div>
                     <div
-                      className={`p-3.5 rounded-xl border transition-all ${
+                      className={`p-4 rounded-xl border transition-all ${
                         radioQuizRevealed
                           ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                          : 'bg-slate-900/90 border-slate-800 text-slate-400'
+                          : 'bg-slate-900/90 border-slate-800 text-slate-200'
                       }`}
                     >
                       {radioQuizRevealed ? (
-                        <div className="text-xl font-black text-emerald-300">
+                        <div className="font-en text-3xl sm:text-4xl font-black text-emerald-300 leading-snug">
                           {activeRadio.quizAnswerEn}
                         </div>
                       ) : (
-                        <div className="text-xs font-bold">
+                        <div className="text-sm sm:text-base font-bold text-slate-200">
                           倒數中…先在心裡或開口說出英文，馬上揭曉標準答案！
                         </div>
                       )}
@@ -493,26 +565,26 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                   </div>
                 )}
               </div>
-            )}
+            ) : null}
 
             {channel === 'vocab' && activeVocab && (
-              <div className="flex-1 flex flex-col justify-center space-y-3.5 min-w-0">
-                <div className="flex flex-col items-center text-center space-y-2">
+              <div className="flex-1 flex flex-col justify-center space-y-4 min-w-0">
+                <div className="flex flex-col items-center text-center space-y-2.5">
                   <div className="flex items-center justify-center gap-2.5 flex-wrap">
                     <DualCodingIcon
                       text={activeVocab.cleanWord}
                       fallbackText={activeVocab.translation}
-                      size={26}
+                      size={28}
                       showLabel
                     />
                     {activeVocab.isDailyCore && (
-                      <span className="px-2 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[11px] font-black">
-                        📅 今日核心詞
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/40 text-xs sm:text-sm font-black">
+                        今日核心詞
                       </span>
                     )}
                     {activeVocab.isImported && (
-                      <span className="px-2 py-0.5 rounded-md bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 text-[11px] font-black">
-                        📂 導入單字
+                      <span className="px-2.5 py-0.5 rounded-md bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 text-xs sm:text-sm font-black">
+                        導入單字
                       </span>
                     )}
                   </div>
@@ -523,21 +595,21 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       playClickSound();
                       speakEnglish(activeVocab.cleanWord, 0.85);
                     }}
-                    className="text-3xl sm:text-5xl tracking-tight hover:opacity-90 cursor-pointer inline-flex items-center gap-2.5"
+                    className="font-en text-3xl sm:text-5xl font-black tracking-tight hover:opacity-90 cursor-pointer inline-flex items-center gap-2.5"
                     title="點擊 0.85x 慢速朗讀單字"
                   >
                     {renderStressedWord(activeVocab)}
-                    <Volume2 className="w-5 h-5 text-amber-400 shrink-0" />
+                    <Volume2 className="w-6 h-6 text-amber-400 shrink-0" />
                   </button>
 
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-mono text-slate-400">
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 text-sm sm:text-base font-mono text-slate-200">
                     {activeVocab.kkPhonetic && (
-                      <span className="text-cyan-300">{activeVocab.kkPhonetic}</span>
+                      <span className="text-cyan-300 font-bold">{activeVocab.kkPhonetic}</span>
                     )}
                     {activeVocab.taiwanSound && <span>· {activeVocab.taiwanSound}</span>}
                   </div>
 
-                  <div className="text-lg sm:text-xl font-black text-white">
+                  <div className="text-xl sm:text-2xl font-bold text-amber-300">
                     {activeVocab.translation}
                   </div>
                 </div>
@@ -550,16 +622,18 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       playClickSound();
                       speakEnglish(activeVocab.fabExample.en, 0.9);
                     }}
-                    className="text-left p-3 rounded-xl bg-slate-900/95 hover:bg-slate-800/90 border border-cyan-500/35 transition-colors cursor-pointer space-y-1"
+                    className="text-left p-3.5 rounded-xl bg-slate-900/95 hover:bg-slate-800/90 border border-cyan-500/35 transition-colors cursor-pointer space-y-1.5"
                   >
-                    <div className="flex items-center justify-between text-[11px] font-black text-cyan-300">
-                      <span>🏭 廠區用法</span>
-                      <Volume2 className="w-3.5 h-3.5" />
+                    <div className="flex items-center justify-between text-xs sm:text-sm font-black text-cyan-300">
+                      <span>廠區用法</span>
+                      <Volume2 className="w-4 h-4" />
                     </div>
-                    <div className="text-sm font-bold text-slate-100 leading-snug">
+                    <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
                       {activeVocab.fabExample.en}
                     </div>
-                    <div className="text-xs text-slate-400">{activeVocab.fabExample.zh}</div>
+                    <div className="text-sm sm:text-base text-slate-200">
+                      {activeVocab.fabExample.zh}
+                    </div>
                   </button>
 
                   {activeVocab.lifeExample ? (
@@ -569,28 +643,30 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                         playClickSound();
                         speakEnglish(activeVocab.lifeExample!.en, 0.9);
                       }}
-                      className="text-left p-3 rounded-xl bg-slate-900/95 hover:bg-slate-800/90 border border-amber-400/35 transition-colors cursor-pointer space-y-1"
+                      className="text-left p-3.5 rounded-xl bg-slate-900/95 hover:bg-slate-800/90 border border-amber-400/35 transition-colors cursor-pointer space-y-1.5"
                     >
-                      <div className="flex items-center justify-between text-[11px] font-black text-amber-300">
-                        <span>☕ 生活用法（一字雙世界）</span>
-                        <Volume2 className="w-3.5 h-3.5" />
+                      <div className="flex items-center justify-between text-xs sm:text-sm font-black text-amber-300">
+                        <span>生活用法（一字雙世界）</span>
+                        <Volume2 className="w-4 h-4" />
                       </div>
-                      <div className="text-sm font-bold text-slate-100 leading-snug">
+                      <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
                         {activeVocab.lifeExample.en}
                       </div>
-                      <div className="text-xs text-slate-400">{activeVocab.lifeExample.zh}</div>
+                      <div className="text-sm sm:text-base text-slate-200">
+                        {activeVocab.lifeExample.zh}
+                      </div>
                     </button>
                   ) : (
-                    <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col justify-center">
-                      <div className="text-[11px] font-black text-amber-300 mb-1">💡 記憶口訣</div>
-                      <div className="text-xs text-slate-300 leading-relaxed">
+                    <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col justify-center">
+                      <div className="text-xs sm:text-sm font-black text-amber-300 mb-1">記憶口訣</div>
+                      <div className="text-sm text-slate-200 leading-relaxed">
                         {activeVocab.memoryTip}
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* 🔄 一字多用變身（同字 3 句連學，隨語音進度同步高亮） */}
+                {/* 一字多用變身（同字 3 句連學，隨語音進度同步高亮） */}
                 {activeVocab.wordVariations && (
                   <WordVariationCard
                     entry={activeVocab.wordVariations}
@@ -602,27 +678,27 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
             )}
 
             {channel === 'aoi' && activeAoi && (
-              <div className="flex-1 flex flex-col justify-center space-y-3 min-w-0">
+              <div className="flex-1 flex flex-col justify-center space-y-3.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md bg-cyan-400/20 border border-cyan-400/40 text-cyan-300 text-[11px] font-black">
+                  <span className="px-3 py-0.5 rounded-md bg-cyan-400/20 border border-cyan-400/40 text-cyan-300 text-xs sm:text-sm font-black">
                     {activeAoi.sourceBadge}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-slate-300 text-[11px] font-mono">
+                  <span className="px-2.5 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-slate-200 text-xs sm:text-sm font-mono">
                     約 {activeAoi.durationSec} 秒
                   </span>
                 </div>
 
-                <h3 className="text-xl sm:text-2xl font-black text-white leading-snug">
+                <h3 className="text-2xl sm:text-3xl font-black text-white leading-snug">
                   {activeAoi.chapterTitle}
                 </h3>
 
-                <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <div className="p-4 rounded-xl bg-slate-900/90 border border-slate-800 text-sm sm:text-base text-slate-200 leading-relaxed">
                   {activeAoi.zhNarration}
                 </div>
 
                 {/* Highlighted Key English Terms */}
                 {activeAoi.keyTerms.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-2">
                     {activeAoi.keyTerms.map((term, idx) => {
                       const isSpokenNow =
                         activeAoiTermText &&
@@ -635,7 +711,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                             playClickSound();
                             speakEnglish(term.spokenEn || term.en, 0.85);
                           }}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
                             isSpokenNow
                               ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                               : 'bg-slate-950 hover:bg-slate-800 text-cyan-200 border-cyan-500/35'
@@ -645,8 +721,8 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                           <span>{term.en}</span>
                           {term.zh && (
                             <span
-                              className={`text-[11px] ${
-                                isSpokenNow ? 'text-slate-900' : 'text-slate-400'
+                              className={`text-xs ${
+                                isSpokenNow ? 'text-slate-900' : 'text-slate-300'
                               }`}
                             >
                               {term.zh}
@@ -665,15 +741,19 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       playClickSound();
                       speakEnglish(activeAoi.exampleEn, 0.85);
                     }}
-                    className="text-left p-3 rounded-xl bg-cyan-950/35 hover:bg-cyan-950/55 border border-cyan-500/40 cursor-pointer transition-colors"
+                    className="text-left p-4 rounded-xl bg-cyan-950/35 hover:bg-cyan-950/55 border border-cyan-500/40 cursor-pointer transition-colors space-y-1.5"
                   >
-                    <div className="text-[11px] font-black text-cyan-300 mb-0.5 flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5" />
+                    <div className="text-xs sm:text-sm font-black text-cyan-300 flex items-center gap-1.5">
+                      <Volume2 className="w-4 h-4" />
                       <span>0.85x 關鍵現場例句（點擊單聽）</span>
                     </div>
-                    <div className="text-base font-black text-white">{activeAoi.exampleEn}</div>
+                    <div className="font-en text-2xl sm:text-3xl font-black text-white leading-snug">
+                      {activeAoi.exampleEn}
+                    </div>
                     {activeAoi.exampleZh && (
-                      <div className="text-xs text-slate-300 mt-0.5">{activeAoi.exampleZh}</div>
+                      <div className="text-lg sm:text-xl font-bold text-amber-300">
+                        {activeAoi.exampleZh}
+                      </div>
                     )}
                   </button>
                 )}
@@ -681,12 +761,12 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
             )}
 
             {channel === 'bookmarks' && activeSaved && (
-              <div className="flex-1 flex flex-col justify-center space-y-3 min-w-0">
+              <div className="flex-1 flex flex-col justify-center space-y-3.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-amber-300 text-[11px] font-black">
+                  <span className="px-3 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-amber-300 text-xs sm:text-sm font-black">
                     {activeSaved.badge}
                   </span>
-                  <span className="text-xs font-bold text-slate-400">{activeSaved.title}</span>
+                  <span className="text-sm font-bold text-slate-300">{activeSaved.title}</span>
                 </div>
 
                 <button
@@ -695,140 +775,38 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     playClickSound();
                     speakEnglish(activeSaved.english, 0.85);
                   }}
-                  className="text-left text-2xl sm:text-3xl font-black text-white hover:text-amber-200 transition-colors cursor-pointer leading-snug"
+                  className="font-en text-left text-3xl sm:text-4xl font-black text-white hover:text-amber-200 transition-colors cursor-pointer leading-snug"
                 >
                   {activeSaved.english}
                 </button>
 
-                <div className="text-base sm:text-lg font-bold text-amber-300">
+                <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
                   {activeSaved.chinese}
                 </div>
 
                 {activeSaved.noteZh && (
-                  <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-400/40 text-xs sm:text-sm text-amber-100 leading-relaxed">
-                    <span className="font-black text-amber-300 mr-1.5">📝 我的交接筆記：</span>
+                  <div className="p-3.5 rounded-xl bg-amber-950/30 border border-amber-400/40 text-sm sm:text-base text-amber-100 leading-relaxed">
+                    <span className="font-black text-amber-300 mr-1.5">我的交接筆記：</span>
                     {activeSaved.noteZh}
                   </div>
                 )}
               </div>
             )}
-
-            {/* Shared Large Car-Friendly Transport Controls */}
-            <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onPrev();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
-                  title="上一則"
-                >
-                  <SkipBack className="w-4 h-4" />
-                  <span className="hidden sm:inline">上一則</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onTogglePlayPause();
-                  }}
-                  className={`min-h-[44px] px-5 py-2 rounded-xl font-black text-sm inline-flex items-center gap-2 cursor-pointer shadow-md transition-colors ${
-                    isPlaying
-                      ? 'bg-rose-500 hover:bg-rose-400 text-white'
-                      : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
-                  }`}
-                >
-                  {isPlaying ? (
-                    <>
-                      <Pause className="w-4 h-4 fill-current" />
-                      <span>暫停播音</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>開始播音</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onNext();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
-                  title="下一則"
-                >
-                  <span className="hidden sm:inline">下一則</span>
-                  <SkipForward className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onReplay();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-                  title="重聽本則"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onMarkReview();
-                  }}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-black border inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
-                    isCurrentMarked
-                      ? 'bg-amber-400/20 text-amber-300 border-amber-400/60'
-                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
-                  }`}
-                >
-                  {isCurrentMarked ? (
-                    <Check className="w-3.5 h-3.5 text-amber-300" />
-                  ) : (
-                    <Star className="w-3.5 h-3.5 text-amber-400" />
-                  )}
-                  <span>{isCurrentMarked ? '已標記待複習' : '標記待複習'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onOpenHud();
-                  }}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>純黑 HUD</span>
-                </button>
-              </div>
-            </div>
           </div>
 
           {/* Right Track / Program Queue List */}
-          <div className="lg:col-span-4 bg-slate-900/85 border border-slate-800 rounded-2xl p-3 flex flex-col min-h-[220px] max-h-[420px] lg:max-h-[460px] min-w-0">
+          <div className="lg:col-span-4 bg-slate-900/85 border border-slate-800 rounded-2xl p-3.5 flex flex-col min-h-[220px] max-h-[420px] lg:max-h-[460px] min-w-0">
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 shrink-0">
-              <span className="text-xs font-black text-slate-200">
+              <span className="text-sm font-black text-slate-100">
                 {channel === 'radio'
-                  ? '📻 綜合電台課表'
+                  ? '綜合電台課表'
                   : channel === 'vocab'
-                  ? '📚 單字講堂清單'
+                  ? '單字講堂清單'
                   : channel === 'aoi'
-                  ? '📖 AOI 短講章節'
-                  : '⭐ 收藏與筆記清單'}
+                  ? 'AOI 短講章節'
+                  : '收藏與筆記清單'}
               </span>
-              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+              <span className="text-xs sm:text-sm font-mono text-slate-300 tabular-nums">
                 {activeIdx + 1}/{totalCount}
               </span>
             </div>
@@ -855,20 +833,20 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                         playClickSound();
                         onSelectRadioIndex(idx);
                       }}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${
+                      className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors cursor-pointer ${
                         selected
                           ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                           : 'bg-slate-950/80 hover:bg-slate-800/80 text-slate-200 border-slate-800/90'
                       }`}
                     >
                       <div
-                        className={`text-[10px] font-mono ${
-                          selected ? 'text-slate-900' : 'text-amber-300/90'
+                        className={`text-xs font-mono ${
+                          selected ? 'text-slate-900 font-bold' : 'text-amber-300'
                         }`}
                       >
-                        #{idx + 1} · {seg.segmentBadge.replace('📻 綜合電台 · ', '')}
+                        #{idx + 1} · {seg.segmentBadge.replace(/^📻\s*綜合電台\s*·\s*/, '')}
                       </div>
-                      <div className="truncate mt-0.5">{titleText}</div>
+                      <div className="truncate mt-0.5 font-bold">{titleText}</div>
                     </button>
                   );
                 })}
@@ -884,7 +862,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                         playClickSound();
                         onSelectVocabIndex(idx);
                       }}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl border text-xs transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                      className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                         selected
                           ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                           : 'bg-slate-950/80 hover:bg-slate-800/80 text-slate-200 border-slate-800/90'
@@ -893,8 +871,8 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       <div className="min-w-0">
                         <div className="font-black truncate">{tr.cleanWord}</div>
                         <div
-                          className={`text-[11px] truncate ${
-                            selected ? 'text-slate-900' : 'text-slate-400'
+                          className={`text-xs truncate ${
+                            selected ? 'text-slate-900' : 'text-slate-300'
                           }`}
                         >
                           {tr.translation}
@@ -902,7 +880,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       </div>
                       {tr.lifeExample && (
                         <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
+                          className={`text-xs px-2 py-0.5 rounded font-bold shrink-0 ${
                             selected
                               ? 'bg-slate-950/20 text-slate-950'
                               : 'bg-amber-400/15 text-amber-300'
@@ -926,17 +904,17 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                         playClickSound();
                         onSelectAoiIndex(originalIndex);
                       }}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${
+                      className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors cursor-pointer ${
                         selected
                           ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
                           : 'bg-slate-950/80 hover:bg-slate-800/80 text-slate-200 border-slate-800/90'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1 text-[10px] font-mono">
-                        <span className={selected ? 'text-slate-900' : 'text-cyan-300'}>
+                      <div className="flex items-center justify-between gap-1 text-xs font-mono">
+                        <span className={selected ? 'text-slate-900 font-bold' : 'text-cyan-300'}>
                           {chapter.sourceBadge}
                         </span>
-                        <span className={selected ? 'text-slate-900' : 'text-slate-500'}>
+                        <span className={selected ? 'text-slate-900' : 'text-slate-400'}>
                           {chapter.durationSec}s
                         </span>
                       </div>
@@ -956,14 +934,14 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                         playClickSound();
                         onSelectSavedIndex(idx);
                       }}
-                      className={`w-full text-left px-2.5 py-2 rounded-xl border text-xs transition-colors cursor-pointer ${
+                      className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs sm:text-sm transition-colors cursor-pointer ${
                         selected
                           ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                           : 'bg-slate-950/80 hover:bg-slate-800/80 text-slate-200 border-slate-800/90'
                       }`}
                     >
                       <div
-                        className={`text-[10px] font-bold ${
+                        className={`text-xs font-bold ${
                           selected ? 'text-slate-900' : 'text-amber-300'
                         }`}
                       >
@@ -971,8 +949,8 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       </div>
                       <div className="truncate font-black mt-0.5">{tr.english}</div>
                       <div
-                        className={`truncate text-[11px] ${
-                          selected ? 'text-slate-900' : 'text-slate-400'
+                        className={`truncate text-xs ${
+                          selected ? 'text-slate-900' : 'text-slate-300'
                         }`}
                       >
                         {tr.chinese}

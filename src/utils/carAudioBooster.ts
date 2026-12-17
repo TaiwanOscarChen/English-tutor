@@ -1,72 +1,73 @@
 /**
- * 車載廣播級音量增強管線 (Car Broadcast Audio Booster Pipeline)
- * 專為行車抗胎噪設計：透過 Web Audio API 串接三段廣播級音訊處理：
- * 1. BiquadFilterNode：highpass 110Hz 濾除悶濁低頻 ＋ peaking 2800Hz (+3.5dB) 強化英文子音 s/t/k/p 穿透力
- * 2. GainNode：支援 標準 1.0x / 車載宏亮 1.5x（駕車預設） / 高速公路超響 2.0x 三段即時無縫增益
- * 3. DynamicsCompressorNode：廣播級限幅壓縮防止音量放大後破音削峰
+ * 車載廣播級乾淨響度增益管線 (Car Audio Clean Loudness Booster)
+ *
+ * 專為行車環境打造「大聲、溫暖、自然、不刺耳、不破音」的純淨人聲管線：
+ * 1. 移除刺耳高頻濾波與低頻切除（不再使用 110Hz highpass 或 2800Hz +3.5dB peaking），
+ *    完整保留人聲低中頻自然厚度，徹底告別尖銳乾扁感。
+ * 2. GainNode（乾淨線性增益放大）：
+ *    - 標準 1.0x
+ *    - 宏亮 1.4x（進入駕車隨身聽預設）
+ *    - 超響 1.8x（高速公路大聲清晰）
+ * 3. DynamicsCompressorNode（柔和防破音限幅器）：
+ *    - 平滑保護峰值，確保放大至 1.8x 依然溫暖自然絕不削峰破音。
+ * 4. 針對 Web Speech API (`window.speechSynthesis`)：
+ *    - 進入駕車模式時強制鎖定 utterance.volume = 1.0，無視室內靜音偏低設定。
  */
 
 export type CarBoostPreset = 'standard' | 'loud' | 'max';
 
+export const CAR_BOOST_STORAGE_KEY = 'fse_car_audio_boost_preset_v2';
+export const CAR_BOOST_CHANGED_EVENT = 'fse-car-audio-boost-changed';
+export const CAR_AUDIO_CHANGED_EVENT = CAR_BOOST_CHANGED_EVENT;
+
 export interface CarBoostPresetMeta {
   id: CarBoostPreset;
-  gain: number;
   label: string;
   shortLabel: string;
-  hudLabel: string;
+  gain: number;
   desc: string;
 }
 
 export const CAR_BOOST_PRESETS: CarBoostPresetMeta[] = [
   {
     id: 'standard',
-    gain: 1.0,
     label: '標準 1.0x',
-    shortLabel: '標準',
-    hudLabel: '1.0x',
-    desc: '自然原音輸出，適合安靜停等或配戴耳機',
+    shortLabel: '1.0x',
+    gain: 1.0,
+    desc: '自然原音輸出（無額外放大）',
   },
   {
     id: 'loud',
-    gain: 1.5,
-    label: '宏亮 1.5x',
-    shortLabel: '宏亮 1.5x',
-    hudLabel: '1.5x',
-    desc: '駕車預設！+3.5dB 子音穿透與 1.5 倍響度，市區行車清晰不刺耳',
+    label: '宏亮 1.4x',
+    shortLabel: '1.4x',
+    gain: 1.4,
+    desc: '車載預設：溫暖厚實放大 1.4 倍＋柔和防破音限幅',
   },
   {
     id: 'max',
-    gain: 2.0,
-    label: '超響 2.0x',
-    shortLabel: '超響 2.0x',
-    hudLabel: '2.0x',
-    desc: '高速公路抗胎噪超響模式！2.0 倍響度搭配廣播防破音限幅器',
+    label: '超響 1.8x',
+    shortLabel: '1.8x',
+    gain: 1.8,
+    desc: '高速公路抗胎噪：乾淨放大 1.8 倍＋柔和防破音保護',
   },
 ];
 
-export const CAR_BOOST_STORAGE_KEY = 'fse_car_boost_preset_v1';
-export const CAR_AUDIO_CHANGED_EVENT = 'fse-car-audio-changed';
-
 const BOOST_GAIN_BY_PRESET: Record<CarBoostPreset, number> = {
   standard: 1.0,
-  loud: 1.5,
-  max: 2.0,
+  loud: 1.4,
+  max: 1.8,
 };
 
-interface CarBoostChainNodes {
-  ctx: AudioContext;
-  highpass: BiquadFilterNode;
-  presence: BiquadFilterNode;
+interface CleanCarBoostChain {
   gainNode: GainNode;
   limiter: DynamicsCompressorNode;
 }
 
-const contextChains = new WeakMap<AudioContext, CarBoostChainNodes>();
-const mediaElementSourceMap = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>();
-let lastActiveChain: CarBoostChainNodes | null = null;
-let driveModeActive = false;
+const contextChainMap = new WeakMap<AudioContext, CleanCarBoostChain>();
+const hookedMediaElementMap = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
 
-function readStoredPreset(): CarBoostPreset {
+let isDriveAudioModeActive = false;
+let currentPreset: CarBoostPreset = (() => {
   if (typeof window === 'undefined') return 'loud';
   try {
     const raw = localStorage.getItem(CAR_BOOST_STORAGE_KEY);
@@ -74,108 +75,140 @@ function readStoredPreset(): CarBoostPreset {
       return raw;
     }
   } catch {}
-  return 'loud';
-}
+  return 'loud'; // 進入駕車模式預設啟用 1.4x 宏亮自然人聲
+})();
 
-let currentPreset: CarBoostPreset = readStoredPreset();
+const activeContexts = new Set<AudioContext>();
 
-function syncChainParameters(chain: CarBoostChainNodes, smooth: boolean = true): void {
-  const { ctx, highpass, presence, gainNode } = chain;
-  if (ctx.state === 'closed') return;
-  const now = ctx.currentTime;
-  const targetGain = driveModeActive ? BOOST_GAIN_BY_PRESET[currentPreset] : 1.0;
-  const targetHighpassHz = driveModeActive ? 110 : 20;
-  const targetPresenceDb = driveModeActive ? 3.5 : 0;
-
+function applyGainToContext(ctx: AudioContext): void {
+  const chain = contextChainMap.get(ctx);
+  if (!chain || ctx.state === 'closed') return;
   try {
-    if (smooth) {
-      highpass.frequency.setTargetAtTime(targetHighpassHz, now, 0.03);
-      presence.gain.setTargetAtTime(targetPresenceDb, now, 0.03);
-      gainNode.gain.setTargetAtTime(targetGain, now, 0.035);
-    } else {
-      highpass.frequency.setValueAtTime(targetHighpassHz, now);
-      presence.gain.setValueAtTime(targetPresenceDb, now);
-      gainNode.gain.setValueAtTime(targetGain, now);
-    }
+    const targetGain = isDriveAudioModeActive ? BOOST_GAIN_BY_PRESET[currentPreset] : 1.0;
+    const now = ctx.currentTime;
+    chain.gainNode.gain.cancelScheduledValues(now);
+    chain.gainNode.gain.setValueAtTime(Math.max(0.01, chain.gainNode.gain.value), now);
+    chain.gainNode.gain.linearRampToValueAtTime(targetGain, now + 0.06);
   } catch {}
 }
 
-function getOrCreateChain(ctx: AudioContext): CarBoostChainNodes {
-  const existing = contextChains.get(ctx);
-  if (existing && existing.ctx === ctx && ctx.state !== 'closed') {
-    lastActiveChain = existing;
+function getOrCreateBoostChain(ctx: AudioContext): CleanCarBoostChain {
+  const existing = contextChainMap.get(ctx);
+  if (existing) {
     return existing;
   }
 
-  // Stage 1A: Highpass 110Hz — 濾除車室共鳴與悶濁低頻
-  const highpass = ctx.createBiquadFilter();
-  highpass.type = 'highpass';
-  highpass.frequency.setValueAtTime(driveModeActive ? 110 : 20, ctx.currentTime);
-  highpass.Q.setValueAtTime(0.707, ctx.currentTime);
-
-  // Stage 1B: Peaking 2800Hz +3.5dB — 強化英文子音 s / t / k / p 清晰穿透力
-  const presence = ctx.createBiquadFilter();
-  presence.type = 'peaking';
-  presence.frequency.setValueAtTime(2800, ctx.currentTime);
-  presence.Q.setValueAtTime(1.15, ctx.currentTime);
-  presence.gain.setValueAtTime(driveModeActive ? 3.5 : 0, ctx.currentTime);
-
-  // Stage 2: GainNode — 1.0x / 1.5x / 2.0x 三段車載響度增益
+  // 1. 乾淨線性響度增益節點（完整保留溫暖低中頻，不掛載任何刺耳 EQ 濾波）
   const gainNode = ctx.createGain();
   gainNode.gain.setValueAtTime(
-    driveModeActive ? BOOST_GAIN_BY_PRESET[currentPreset] : 1.0,
+    isDriveAudioModeActive ? BOOST_GAIN_BY_PRESET[currentPreset] : 1.0,
     ctx.currentTime
   );
 
-  // Stage 3: DynamicsCompressorNode — 廣播級限幅壓縮防止放大後破音失真
+  // 2. 柔和防破音限幅壓縮器 (Soft-Knee Limiter)，大聲依然自然不尖銳、不破音
   const limiter = ctx.createDynamicsCompressor();
-  limiter.threshold.setValueAtTime(-10, ctx.currentTime);
-  limiter.knee.setValueAtTime(10, ctx.currentTime);
-  limiter.ratio.setValueAtTime(12, ctx.currentTime);
-  limiter.attack.setValueAtTime(0.002, ctx.currentTime);
-  limiter.release.setValueAtTime(0.12, ctx.currentTime);
+  limiter.threshold.setValueAtTime(-8, ctx.currentTime);
+  limiter.knee.setValueAtTime(18, ctx.currentTime);
+  limiter.ratio.setValueAtTime(6, ctx.currentTime);
+  limiter.attack.setValueAtTime(0.005, ctx.currentTime);
+  limiter.release.setValueAtTime(0.15, ctx.currentTime);
 
-  highpass.connect(presence);
-  presence.connect(gainNode);
+  // 純淨單線串接：GainNode -> Soft Limiter -> Destination
   gainNode.connect(limiter);
   limiter.connect(ctx.destination);
 
-  const chain: CarBoostChainNodes = {
-    ctx,
-    highpass,
-    presence,
+  const chain: CleanCarBoostChain = {
     gainNode,
     limiter,
   };
-  contextChains.set(ctx, chain);
-  lastActiveChain = chain;
+
+  contextChainMap.set(ctx, chain);
+  activeContexts.add(ctx);
   return chain;
 }
 
-export function isDriveModeAudioActive(): boolean {
-  return driveModeActive;
+/**
+ * 取得車載純淨響度放大鏈輸入節點。
+ * - 若目前在駕車模式：串接 GainNode (1.0x/1.4x/1.8x) + 柔和防破音限幅器
+ * - 若不在駕車模式：直連 ctx.destination（零額外音染）
+ */
+export function getCarAudioOutputNode(ctx: AudioContext): AudioNode {
+  if (!isDriveAudioModeActive) {
+    return ctx.destination;
+  }
+  const chain = getOrCreateBoostChain(ctx);
+  applyGainToContext(ctx);
+  return chain.gainNode;
 }
 
+/**
+ * 將任意 <audio> 元素掛載進車載乾淨增益管線（同一個 HTMLAudioElement 安全防重複建立 source）
+ */
+export function attachAudioElementToCarBooster(
+  audioEl: HTMLAudioElement,
+  ctx: AudioContext | null
+): boolean {
+  if (!ctx || ctx.state === 'closed' || !isDriveAudioModeActive) return false;
+  try {
+    let source = hookedMediaElementMap.get(audioEl);
+    if (!source) {
+      source = ctx.createMediaElementSource(audioEl);
+      hookedMediaElementMap.set(audioEl, source);
+    }
+    const outputNode = getCarAudioOutputNode(ctx);
+    try {
+      source.disconnect();
+    } catch {}
+    source.connect(outputNode);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function attachHtmlAudioToCarBooster(
+  audioEl: HTMLAudioElement,
+  ctx: AudioContext | null
+): { connected: boolean; cleanup: () => void } {
+  const connected = attachAudioElementToCarBooster(audioEl, ctx);
+  return {
+    connected,
+    cleanup: () => {
+      if (!connected) return;
+      try {
+        const source = hookedMediaElementMap.get(audioEl);
+        source?.disconnect();
+      } catch {}
+    },
+  };
+}
+
+/**
+ * 設定是否處於「駕車隨身聽」活躍狀態。
+ * - 進入時立即啟用車載響度增益（預設 1.4x 宏亮），並強制 Web Speech 音量鎖定 1.0。
+ * - 離開時自動切回標準 1.0x 輸出。
+ */
 export function setDriveModeAudioActive(active: boolean): void {
-  driveModeActive = active;
-  if (lastActiveChain && lastActiveChain.ctx.state !== 'closed') {
-    syncChainParameters(lastActiveChain, true);
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent(CAR_AUDIO_CHANGED_EVENT, {
-        detail: { driveModeActive, preset: currentPreset, gain: getCarBoostGainValue() },
-      })
-    );
-  }
+  isDriveAudioModeActive = active;
+  activeContexts.forEach((ctx) => {
+    if (ctx.state === 'closed') {
+      activeContexts.delete(ctx);
+    } else {
+      applyGainToContext(ctx);
+    }
+  });
+}
+
+export function isDriveModeAudioActive(): boolean {
+  return isDriveAudioModeActive;
 }
 
 export function getCarBoostPreset(): CarBoostPreset {
   return currentPreset;
 }
 
-export function getCarBoostGainValue(): number {
-  return driveModeActive ? BOOST_GAIN_BY_PRESET[currentPreset] : 1.0;
+export function getCarBoostGain(): number {
+  return BOOST_GAIN_BY_PRESET[currentPreset];
 }
 
 export function setCarBoostPreset(preset: CarBoostPreset): void {
@@ -183,18 +216,20 @@ export function setCarBoostPreset(preset: CarBoostPreset): void {
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(CAR_BOOST_STORAGE_KEY, preset);
+      window.dispatchEvent(
+        new CustomEvent(CAR_BOOST_CHANGED_EVENT, {
+          detail: { preset, gain: BOOST_GAIN_BY_PRESET[preset] },
+        })
+      );
     } catch {}
   }
-  if (lastActiveChain && lastActiveChain.ctx.state !== 'closed') {
-    syncChainParameters(lastActiveChain, true);
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(
-      new CustomEvent(CAR_AUDIO_CHANGED_EVENT, {
-        detail: { driveModeActive, preset: currentPreset, gain: getCarBoostGainValue() },
-      })
-    );
-  }
+  activeContexts.forEach((ctx) => {
+    if (ctx.state === 'closed') {
+      activeContexts.delete(ctx);
+    } else {
+      applyGainToContext(ctx);
+    }
+  });
 }
 
 export function cycleCarBoostPreset(): CarBoostPreset {
@@ -205,51 +240,12 @@ export function cycleCarBoostPreset(): CarBoostPreset {
 }
 
 /**
- * 取得車載廣播增益管線入口節點（若處於駕車模式則回傳三段廣播鏈入口，否則回傳 ctx.destination）
+ * 供 Web Speech (`window.speechSynthesis`) 使用：
+ * 駕車隨身聽中強制無視室內音量設定，鎖定為最高清晰音量 1.0。
  */
-export function getCarAudioOutputNode(ctx: AudioContext): AudioNode {
-  if (!driveModeActive || ctx.state === 'closed') {
-    return ctx.destination;
+export function getEffectiveSpeechSynthesisVolume(indoorVolume: number): number {
+  if (isDriveAudioModeActive) {
+    return 1.0;
   }
-  try {
-    const chain = getOrCreateChain(ctx);
-    syncChainParameters(chain, false);
-    return chain.highpass;
-  } catch {
-    return ctx.destination;
-  }
-}
-
-/**
- * 將 HTMLAudioElement (<audio>) 安全串接至車載三段廣播響度增益管線
- * 失敗時自動安全降級回原生直接輸出，絕不影響發音穩定度
- */
-export function attachHtmlAudioToCarBooster(
-  audio: HTMLAudioElement,
-  ctx: AudioContext | null
-): { connected: boolean; cleanup: () => void } {
-  if (!driveModeActive || !ctx || ctx.state === 'closed') {
-    return { connected: false, cleanup: () => {} };
-  }
-
-  try {
-    let sourceNode = mediaElementSourceMap.get(audio);
-    if (!sourceNode) {
-      sourceNode = ctx.createMediaElementSource(audio);
-      mediaElementSourceMap.set(audio, sourceNode);
-    }
-    const boosterInput = getCarAudioOutputNode(ctx);
-    sourceNode.connect(boosterInput);
-
-    return {
-      connected: true,
-      cleanup: () => {
-        try {
-          sourceNode?.disconnect();
-        } catch {}
-      },
-    };
-  } catch {
-    return { connected: false, cleanup: () => {} };
-  }
+  return Math.max(0.15, Math.min(1.0, indoorVolume));
 }

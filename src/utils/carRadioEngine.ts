@@ -1,9 +1,9 @@
 /**
  * FSE 英文電台引擎 (Car Radio Podcast Engine)
- * 1. 雙聲線／角色音高立體區分（中文說書主持人 0.95 / 英文主角 1.06 / 搭檔或原廠工程師 0.88）
- * 2. 純前端 Web Audio API 溫暖 Lo-Fi 電台氛圍底音（100% 離線可用、無外部 mp3）
- * 3. 自動閃避 (Audio Ducking)：人聲開口平滑壓低至 20%，跟讀停頓或轉場浮起至 50%
- * 4. 0.4 秒電台三音過場音效與開播 Jingle
+ * 1. 自然廣播聲線音高微調（中文主播 0.98 / 英文主角 1.02 / 搭檔 0.96，絕不誇張變調）
+ * 2. 純前端 Web Audio API 極輕柔溫暖 Lo-Fi 電鋼琴底音（無任何雜訊氣流聲、100% 離線可用）
+ * 3. 自動閃避 (Audio Ducking)：人聲開口平滑壓低至 18%，跟讀停頓或轉場浮起至 45%
+ * 4. 0.4 秒柔和三音過場音效與開播 Jingle
  */
 
 import { getAudioContext } from './audioEffects';
@@ -12,9 +12,9 @@ import { getCarAudioOutputNode } from './carAudioBooster';
 export type RadioVoiceRole = 'host' | 'protagonist' | 'partner';
 
 export const RADIO_VOICE_PITCH: Record<RadioVoiceRole, number> = {
-  host: 0.95,        // 中文說書主持人：沉穩溫潤
-  protagonist: 1.06, // 英文主角：清亮有精神
-  partner: 0.88,     // 對話搭檔／原廠工程師：低沉穩健
+  host: 0.98,        // 中文說書主持人：自然溫潤
+  protagonist: 1.02, // 英文主角：清晰自然
+  partner: 0.96,     // 對話搭檔／原廠工程師：自然沉穩
 };
 
 export const LOFI_BED_STORAGE_KEY = 'fse_lofi_radio_bed_v1';
@@ -178,24 +178,7 @@ export function startLoFiRadioBed(): void {
     // Lo-Fi 底音獨立直連輸出，不經過 2.0x 人聲高倍增幅，確保永遠柔和不搶戲
     bedMasterGain.connect(ctx.destination);
 
-    // 極輕柔類比暖氣流黑膠底噪
-    const vinylBuf = createWarmVinylNoiseBuffer(ctx);
-    bedVinylSource = ctx.createBufferSource();
-    bedVinylSource.buffer = vinylBuf;
-    bedVinylSource.loop = true;
-
-    const vinylFilter = ctx.createBiquadFilter();
-    vinylFilter.type = 'bandpass';
-    vinylFilter.frequency.setValueAtTime(420, ctx.currentTime);
-    vinylFilter.Q.setValueAtTime(0.8, ctx.currentTime);
-
-    bedVinylGain = ctx.createGain();
-    bedVinylGain.gain.setValueAtTime(0.045, ctx.currentTime);
-
-    bedVinylSource.connect(vinylFilter);
-    vinylFilter.connect(bedVinylGain);
-    bedVinylGain.connect(bedWarmFilter);
-    bedVinylSource.start();
+    // 維持純淨無雜訊電鋼琴和弦底音（不疊加任何底噪／氣流雜訊）
 
     // 立即彈奏第一組和弦，之後每 3.2 秒自然流轉下一個和弦
     triggerWarmLoFiChord(ctx, bedWarmFilter);

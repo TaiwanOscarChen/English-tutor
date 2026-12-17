@@ -1373,11 +1373,69 @@ export function adaptMiniStorySentence(
   return trimmed;
 }
 
+export function adaptMiniStoryChinese(
+  chinese: string,
+  protagonist: DriveMiniStoryProtagonist,
+  wasEnglishAdapted: boolean = true
+): string {
+  const text = String(chinese ?? '').trim();
+  if (!text || protagonist === 'original') return text;
+
+  const subj = protagonist === 'I' ? '我' : '我們';
+
+  if (/^我們/.test(text)) {
+    return text.replace(/^我們/, subj);
+  }
+  if (/^我(?!們)/.test(text)) {
+    return text.replace(/^我/, subj);
+  }
+  if (/^請先/.test(text)) {
+    return text.replace(/^請先/, `${subj}先`);
+  }
+  if (/^請幫我們/.test(text)) {
+    return text.replace(/^請幫我們/, `${subj}一起`);
+  }
+  if (/^請幫我/.test(text)) {
+    return text.replace(/^請幫我/, `${subj}來`);
+  }
+  if (/^請把/.test(text)) {
+    return text.replace(/^請把/, `${subj}把`);
+  }
+  if (/^請/.test(text)) {
+    return text.replace(/^請/, subj);
+  }
+  if (/^讓我們/.test(text)) {
+    return text.replace(/^讓我們/, subj);
+  }
+  if (/^讓我(?!們)/.test(text)) {
+    return text.replace(/^讓我/, subj);
+  }
+  if (/^你們/.test(text)) {
+    return text.replace(/^你們/, subj);
+  }
+  if (/^你(?!們)/.test(text)) {
+    return text.replace(/^你/, subj);
+  }
+
+  if (wasEnglishAdapted) {
+    const looksLikeNonPersonSubject =
+      /^(這|那|機台|腔體|壓力|溫度|真空|系統|燈號|數值|報告|咖啡|油箱|路線|電池|感測器|警報|光學|晶圓|產線|結果|進度|時間)/.test(
+        text
+      );
+    if (!looksLikeNonPersonSubject) {
+      return `${subj}${text}`;
+    }
+  }
+
+  return text;
+}
+
 export function getAdaptedSceneDetails(
   scene: DriveMiniStoryScene,
   protagonist: DriveMiniStoryProtagonist
 ): {
   english: string;
+  chinese: string;
   kk: string;
   stressText: string;
   phonetic: string;
@@ -1386,10 +1444,12 @@ export function getAdaptedSceneDetails(
 } {
   const adaptedEn = adaptMiniStorySentence(scene.english, protagonist);
   const wasAdapted = adaptedEn !== scene.english;
-  if (!wasAdapted) {
+  const adaptedZh = adaptMiniStoryChinese(scene.chinese, protagonist, wasAdapted);
+  if (!wasAdapted && adaptedZh === scene.chinese) {
     const phonetic = scene.phonetic || getMandarinPhoneticFromSentence(scene.english);
     return {
       english: scene.english,
+      chinese: scene.chinese,
       kk: scene.kk || getSentenceKKPhonetic(scene.english),
       stressText: scene.stressText || buildSentenceStressText(scene.english),
       phonetic,
@@ -1400,6 +1460,7 @@ export function getAdaptedSceneDetails(
   const phonetic = getMandarinPhoneticFromSentence(adaptedEn);
   return {
     english: adaptedEn,
+    chinese: adaptedZh,
     kk: getSentenceKKPhonetic(adaptedEn),
     stressText: buildSentenceStressText(adaptedEn),
     phonetic,
