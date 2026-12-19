@@ -17,14 +17,28 @@ import {
   DriveVocabAudioTrack,
   DriveVocabFilterId,
   RadioBroadcastSegment,
+  formatWordVariationLabel,
 } from '../utils/driveKnowledgeRadioEngine';
 import { DriveNowPlayingState } from './DriveDeepFocusOverlay';
 import { DualCodingIcon } from './DualCodingIcon';
 import { WordVariationCard } from './WordVariationCard';
-import { speakEnglish } from '../utils/speech';
 import { playClickSound } from '../utils/audioEffects';
 import { DriveMiniStoryProtagonist } from '../types';
 import { getAdaptedSceneDetails } from '../data/driveMiniStories';
+import { getSentenceKKPhonetic } from '../utils/wordDictionary';
+import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
+
+export interface ActiveSentenceSelectionPayload {
+  badge: string;
+  en: string;
+  zh: string;
+  kk?: string;
+  phonetic?: string;
+  narrationZh?: string;
+  promptText: string;
+  variationIndex?: number | null;
+  speakRate?: number;
+}
 
 export interface DriveKnowledgeChannelPanelProps {
   channel: Extract<DriveAudioChannelId, 'radio' | 'vocab' | 'aoi' | 'bookmarks'>;
@@ -63,6 +77,8 @@ export interface DriveKnowledgeChannelPanelProps {
   onMarkReview: () => void;
   onOpenHud: () => void;
   onSwitchToRadio: () => void;
+  /** Unified SSOT callback: immediately updates activeSentence/nowPlaying, cancels previous TTS, and speaks selected sentence */
+  onSelectActiveSentence?: (payload: ActiveSentenceSelectionPayload) => void;
 }
 
 const VOCAB_FILTER_OPTIONS: Array<{ id: DriveVocabFilterId; label: string }> = [
@@ -128,6 +144,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
   onMarkReview,
   onOpenHud,
   onSwitchToRadio,
+  onSelectActiveSentence,
 }) => {
   const [aoiKindFilter, setAoiKindFilter] = useState<'all' | 'aoi-lecture' | 'aoi-sop-article'>('all');
 
@@ -175,30 +192,9 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
   return (
     <div
       id={`drive-channel-panel-${channel}`}
-      className="flex-1 min-h-0 flex flex-col gap-3 min-w-0 max-w-full overflow-x-hidden pb-2"
+      className="flex-1 min-h-0 flex flex-col gap-3 min-w-0 max-w-full overflow-x-hidden pb-28"
     >
-      {/* 1. Channel-specific compact filter / status header */}
-      {channel === 'radio' && (
-        <div className="shrink-0 bg-slate-900/90 border border-amber-400/35 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Radio className="w-4 h-4 text-amber-400 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm font-black text-amber-300 truncate">
-                {(nowPlaying?.channel === 'radio' && nowPlaying.badge
-                  ? nowPlaying.badge
-                  : activeRadio?.segmentBadge || '綜合電台 · 自動編排循環'
-                ).replace(/^📻\s*/, '')}
-              </div>
-              <div className="text-xs sm:text-sm text-slate-300 truncate">
-                循環課表：2 今日特訓 → 3 單字 → 1 故事 → 1 AOI 短講 → 2 快問快答
-              </div>
-            </div>
-          </div>
-          <span className="text-xs sm:text-sm font-mono text-slate-200 bg-slate-950 px-3 py-1 rounded-lg border border-slate-800 shrink-0 tabular-nums">
-            單元 {Math.min(activeIdx + 1, Math.max(1, totalCount))}/{Math.max(1, totalCount)}
-          </span>
-        </div>
-      )}
+      {/* 1. Channel-specific compact filter / status header (radio schedule moved into 選集 drawer to free up reading space) */}
 
       {channel === 'vocab' && (
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2">
@@ -368,18 +364,6 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                   )}
                   <span>{isCurrentMarked ? '已標記待複習' : '標記待複習'}</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    onOpenHud();
-                  }}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs sm:text-sm font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>純黑 HUD</span>
-                </button>
               </div>
             </div>
 
@@ -424,54 +408,230 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                   </div>
                 )}
 
-                {activeRadio.kind === 'vocab-spot' && activeRadio.vocabTrack && (
-                  <div className="space-y-3.5">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <DualCodingIcon
-                        text={activeRadio.vocabTrack.cleanWord}
-                        fallbackText={activeRadio.vocabTrack.translation}
-                        size={26}
-                        showLabel
-                      />
-                      <span className="font-en text-3xl sm:text-4xl font-black tracking-tight">
-                        {renderStressedWord(activeRadio.vocabTrack)}
-                      </span>
-                      <span className="text-xl sm:text-2xl font-bold text-amber-300">
-                        {activeRadio.vocabTrack.translation}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div className="p-3.5 rounded-xl bg-slate-900/90 border border-cyan-500/35 space-y-1">
-                        <div className="text-xs sm:text-sm font-black text-cyan-300">廠區用法</div>
-                        <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
-                          {activeRadio.vocabTrack.fabExample.en}
+                {activeRadio.kind === 'vocab-spot' && activeRadio.vocabTrack && (() => {
+                  const vt = activeRadio.vocabTrack;
+                  const activeEn =
+                    nowPlaying?.channel === 'radio' && nowPlaying.displayEn
+                      ? nowPlaying.displayEn
+                      : vt.cleanWord;
+                  const activeZh =
+                    nowPlaying?.channel === 'radio' && nowPlaying.displayZh
+                      ? nowPlaying.displayZh
+                      : vt.translation;
+                  const activeBadge =
+                    nowPlaying?.channel === 'radio' && nowPlaying.narrationZh
+                      ? nowPlaying.narrationZh
+                      : nowPlaying?.channel === 'radio' && nowPlaying.badge
+                      ? nowPlaying.badge
+                      : `單字時間 · ${vt.cleanWord}`;
+                  const activeKk =
+                    nowPlaying?.channel === 'radio' && nowPlaying.displayKk
+                      ? nowPlaying.displayKk
+                      : activeEn === vt.cleanWord
+                      ? vt.kkPhonetic
+                      : getSentenceKKPhonetic(activeEn);
+                  const activePhonetic =
+                    nowPlaying?.channel === 'radio' && nowPlaying.displayPhonetic
+                      ? nowPlaying.displayPhonetic
+                      : activeEn === vt.cleanWord
+                      ? vt.taiwanSound
+                      : getMandarinPhoneticFromSentence(activeEn);
+                  const isShowingSubSentence =
+                    activeEn.trim().toLowerCase() !== vt.cleanWord.trim().toLowerCase();
+
+                  const triggerSelectSentence = (payload: ActiveSentenceSelectionPayload) => {
+                    playClickSound();
+                    onSelectActiveSentence?.(payload);
+                  };
+
+                  return (
+                    <div className="space-y-3.5">
+                      {/* 100% Real-Time Synced Top Big ActiveSentence Display */}
+                      <div
+                        data-testid="active-sentence-hero"
+                        className="p-4 sm:p-5 rounded-2xl bg-slate-900/95 border border-amber-400/45 space-y-2.5 shadow-md"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <DualCodingIcon
+                              text={isShowingSubSentence ? activeEn : vt.cleanWord}
+                              fallbackText={activeZh}
+                              size={22}
+                              showLabel
+                            />
+                            <span
+                              data-testid="active-sentence-badge"
+                              className="px-2.5 py-0.5 rounded-lg bg-amber-400/20 border border-amber-400/45 text-amber-200 text-xs sm:text-sm font-black break-words"
+                            >
+                              {activeBadge}
+                            </span>
+                          </div>
+                          {isShowingSubSentence && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                triggerSelectSentence({
+                                  badge: `綜合電台 · 單字時間`,
+                                  en: vt.cleanWord,
+                                  zh: vt.translation,
+                                  kk: vt.kkPhonetic,
+                                  phonetic: vt.taiwanSound,
+                                  narrationZh: `${vt.cleanWord}（${vt.translation}）`,
+                                  promptText: `核心詞：${vt.cleanWord}（${vt.translation}）`,
+                                  variationIndex: null,
+                                  speakRate: 0.85,
+                                })
+                              }
+                              className="text-xs font-bold text-slate-300 hover:text-amber-300 px-2 py-1 rounded-lg bg-slate-950 border border-slate-700 cursor-pointer whitespace-nowrap"
+                            >
+                              回到核心詞：{vt.cleanWord}
+                            </button>
+                          )}
                         </div>
-                        <div className="text-sm sm:text-base text-slate-200">
-                          {activeRadio.vocabTrack.fabExample.zh}
-                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerSelectSentence({
+                              badge: activeBadge,
+                              en: activeEn,
+                              zh: activeZh,
+                              kk: activeKk,
+                              phonetic: activePhonetic,
+                              narrationZh: activeBadge,
+                              promptText: `${activeBadge}：${activeEn}`,
+                              variationIndex: activeVocabVariationIdx,
+                              speakRate: 0.88,
+                            })
+                          }
+                          className="w-full text-left group cursor-pointer space-y-1.5"
+                          title="點擊朗讀目前主句"
+                        >
+                          <div
+                            data-testid="active-sentence-en"
+                            className="font-en text-2xl sm:text-4xl font-black tracking-tight text-white group-hover:text-amber-200 transition-colors leading-snug break-words flex items-center gap-2.5"
+                          >
+                            <span className="min-w-0 break-words">
+                              {isShowingSubSentence ? activeEn : renderStressedWord(vt)}
+                            </span>
+                            <Volume2 className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400 shrink-0" />
+                          </div>
+                          <div
+                            data-testid="active-sentence-zh"
+                            className="text-lg sm:text-2xl font-bold text-amber-300 leading-snug break-words"
+                          >
+                            {activeZh}
+                          </div>
+                          {(activeKk || activePhonetic) && (
+                            <div className="text-xs sm:text-sm text-slate-200 font-mono flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+                              {activeKk && <span className="text-cyan-300 font-bold">{activeKk}</span>}
+                              {activePhonetic && <span>{activePhonetic}</span>}
+                            </div>
+                          )}
+                        </button>
                       </div>
-                      {activeRadio.vocabTrack.lifeExample && (
-                        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-amber-400/35 space-y-1">
-                          <div className="text-xs sm:text-sm font-black text-amber-300">生活用法</div>
-                          <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
-                            {activeRadio.vocabTrack.lifeExample.en}
+
+                      {/* Secondary Reference Cards: 廠區用法 / 生活用法 (Clickable & Synced) */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerSelectSentence({
+                              badge: `廠區用法 · ${vt.cleanWord}`,
+                              en: vt.fabExample.en,
+                              zh: vt.fabExample.zh || vt.translation,
+                              kk: getSentenceKKPhonetic(vt.fabExample.en),
+                              phonetic: getMandarinPhoneticFromSentence(vt.fabExample.en),
+                              narrationZh: `廠區用法 · ${vt.cleanWord}（${vt.translation}）`,
+                              promptText: `[廠區用法] ${vt.cleanWord}：${vt.fabExample.en}`,
+                              variationIndex: null,
+                              speakRate: 0.88,
+                            })
+                          }
+                          className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer space-y-1 ${
+                            activeEn === vt.fabExample.en
+                              ? 'bg-cyan-500/15 border-cyan-400 ring-1 ring-cyan-400/60'
+                              : 'bg-slate-900/90 hover:bg-slate-800/90 border-cyan-500/35'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-xs sm:text-sm font-black text-cyan-300">
+                            <span>廠區用法</span>
+                            <Volume2 className="w-4 h-4 shrink-0" />
                           </div>
-                          <div className="text-sm sm:text-base text-slate-200">
-                            {activeRadio.vocabTrack.lifeExample.zh}
+                          <div className="font-en text-base sm:text-lg font-black text-white leading-snug break-words">
+                            {vt.fabExample.en}
                           </div>
-                        </div>
+                          <div className="text-sm sm:text-base text-slate-200 break-words">
+                            {vt.fabExample.zh}
+                          </div>
+                        </button>
+                        {vt.lifeExample && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerSelectSentence({
+                                badge: `生活用法 · ${vt.cleanWord}`,
+                                en: vt.lifeExample!.en,
+                                zh: vt.lifeExample!.zh,
+                                kk: getSentenceKKPhonetic(vt.lifeExample!.en),
+                                phonetic: getMandarinPhoneticFromSentence(vt.lifeExample!.en),
+                                narrationZh: `生活用法 · ${vt.cleanWord}（${vt.translation}）`,
+                                promptText: `[生活用法] ${vt.cleanWord}：${vt.lifeExample!.en}`,
+                                variationIndex: null,
+                                speakRate: 0.88,
+                              })
+                            }
+                            className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer space-y-1 ${
+                              activeEn === vt.lifeExample.en
+                                ? 'bg-amber-400/15 border-amber-400 ring-1 ring-amber-400/60'
+                                : 'bg-slate-900/90 hover:bg-slate-800/90 border-amber-400/35'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-xs sm:text-sm font-black text-amber-300">
+                              <span>生活用法</span>
+                              <Volume2 className="w-4 h-4 shrink-0" />
+                            </div>
+                            <div className="font-en text-base sm:text-lg font-black text-white leading-snug break-words">
+                              {vt.lifeExample.en}
+                            </div>
+                            <div className="text-sm sm:text-base text-slate-200 break-words">
+                              {vt.lifeExample.zh}
+                            </div>
+                          </button>
+                        )}
+                      </div>
+
+                      {vt.wordVariations && (
+                        <WordVariationCard
+                          entry={vt.wordVariations}
+                          activeVariationIndex={activeVocabVariationIdx}
+                          speechSpeed={0.88}
+                          compact
+                          onSpeakSentence={(en, idx) => {
+                            const v = vt.wordVariations!.variations[idx];
+                            if (!v) return;
+                            const coreLabel = formatWordVariationLabel(
+                              vt.cleanWord,
+                              vt.wordVariations!.word,
+                              v.meaningZh
+                            );
+                            triggerSelectSentence({
+                              badge: `${v.role} · ${v.scene} · ${coreLabel}`,
+                              en: v.en,
+                              zh: v.zh,
+                              kk: getSentenceKKPhonetic(v.en),
+                              phonetic: getMandarinPhoneticFromSentence(v.en),
+                              narrationZh: `${v.role} · ${v.scene}：${coreLabel}`,
+                              promptText: `[${v.role} · ${v.scene}] ${coreLabel}：${v.en}`,
+                              variationIndex: idx,
+                              speakRate: 0.88,
+                            });
+                          }}
+                        />
                       )}
                     </div>
-                    {activeRadio.vocabTrack.wordVariations && (
-                      <WordVariationCard
-                        entry={activeRadio.vocabTrack.wordVariations}
-                        activeVariationIndex={activeVocabVariationIdx}
-                        speechSpeed={0.88}
-                        compact
-                      />
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
 
                 {activeRadio.kind === 'mini-story' && activeRadio.miniStory && (
                   <div className="space-y-3">
@@ -567,115 +727,228 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
               </div>
             ) : null}
 
-            {channel === 'vocab' && activeVocab && (
-              <div className="flex-1 flex flex-col justify-center space-y-4 min-w-0">
-                <div className="flex flex-col items-center text-center space-y-2.5">
-                  <div className="flex items-center justify-center gap-2.5 flex-wrap">
-                    <DualCodingIcon
-                      text={activeVocab.cleanWord}
-                      fallbackText={activeVocab.translation}
-                      size={28}
-                      showLabel
-                    />
-                    {activeVocab.isDailyCore && (
-                      <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/40 text-xs sm:text-sm font-black">
-                        今日核心詞
-                      </span>
-                    )}
-                    {activeVocab.isImported && (
-                      <span className="px-2.5 py-0.5 rounded-md bg-cyan-400/20 text-cyan-300 border border-cyan-400/40 text-xs sm:text-sm font-black">
-                        導入單字
-                      </span>
-                    )}
-                  </div>
+            {channel === 'vocab' && activeVocab && (() => {
+              const activeEn =
+                nowPlaying?.channel === 'vocab' && nowPlaying.displayEn
+                  ? nowPlaying.displayEn
+                  : activeVocab.cleanWord;
+              const activeZh =
+                nowPlaying?.channel === 'vocab' && nowPlaying.displayZh
+                  ? nowPlaying.displayZh
+                  : activeVocab.translation;
+              const activeKk =
+                nowPlaying?.channel === 'vocab' && nowPlaying.displayKk
+                  ? nowPlaying.displayKk
+                  : activeEn === activeVocab.cleanWord
+                  ? activeVocab.kkPhonetic
+                  : getSentenceKKPhonetic(activeEn);
+              const activePhonetic =
+                nowPlaying?.channel === 'vocab' && nowPlaying.displayPhonetic
+                  ? nowPlaying.displayPhonetic
+                  : activeEn === activeVocab.cleanWord
+                  ? activeVocab.taiwanSound
+                  : getMandarinPhoneticFromSentence(activeEn);
+              const activeBadge =
+                nowPlaying?.channel === 'vocab' && nowPlaying.narrationZh
+                  ? nowPlaying.narrationZh
+                  : activeVocab.wordVariations
+                  ? '單字講堂 · 一字多用變身'
+                  : '單字講堂 · 一字雙世界';
+              const isShowingSubSentence =
+                activeEn.trim().toLowerCase() !== activeVocab.cleanWord.trim().toLowerCase();
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playClickSound();
-                      speakEnglish(activeVocab.cleanWord, 0.85);
-                    }}
-                    className="font-en text-3xl sm:text-5xl font-black tracking-tight hover:opacity-90 cursor-pointer inline-flex items-center gap-2.5"
-                    title="點擊 0.85x 慢速朗讀單字"
+              const triggerVocabSelect = (payload: ActiveSentenceSelectionPayload) => {
+                playClickSound();
+                onSelectActiveSentence?.(payload);
+              };
+
+              return (
+                <div className="flex-1 flex flex-col justify-center space-y-4 min-w-0">
+                  <div
+                    data-testid="vocab-active-sentence-hero"
+                    className="flex flex-col items-center text-center space-y-2.5 p-4 rounded-2xl bg-slate-900/95 border border-amber-400/40"
                   >
-                    {renderStressedWord(activeVocab)}
-                    <Volume2 className="w-6 h-6 text-amber-400 shrink-0" />
-                  </button>
-
-                  <div className="flex flex-wrap items-center justify-center gap-2.5 text-sm sm:text-base font-mono text-slate-200">
-                    {activeVocab.kkPhonetic && (
-                      <span className="text-cyan-300 font-bold">{activeVocab.kkPhonetic}</span>
-                    )}
-                    {activeVocab.taiwanSound && <span>· {activeVocab.taiwanSound}</span>}
-                  </div>
-
-                  <div className="text-xl sm:text-2xl font-bold text-amber-300">
-                    {activeVocab.translation}
-                  </div>
-                </div>
-
-                {/* Dual World Usage Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playClickSound();
-                      speakEnglish(activeVocab.fabExample.en, 0.9);
-                    }}
-                    className="text-left p-3.5 rounded-xl bg-slate-900/95 hover:bg-slate-800/90 border border-cyan-500/35 transition-colors cursor-pointer space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between text-xs sm:text-sm font-black text-cyan-300">
-                      <span>廠區用法</span>
-                      <Volume2 className="w-4 h-4" />
+                    <div className="flex items-center justify-center gap-2 flex-wrap">
+                      <DualCodingIcon
+                        text={isShowingSubSentence ? activeEn : activeVocab.cleanWord}
+                        fallbackText={activeZh}
+                        size={24}
+                        showLabel
+                      />
+                      <span className="px-2.5 py-0.5 rounded-md bg-amber-400/20 text-amber-200 border border-amber-400/45 text-xs sm:text-sm font-black">
+                        {activeBadge}
+                      </span>
+                      {!isShowingSubSentence && (activeVocab.isDailyCore || activeVocab.isImported) && (
+                        <span className="px-2.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-400/40 text-xs sm:text-sm font-bold">
+                          {activeVocab.isImported ? '自訂單字' : '今日核心詞'}
+                        </span>
+                      )}
+                      {isShowingSubSentence && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerVocabSelect({
+                              badge: '單字講堂 · 核心詞',
+                              en: activeVocab.cleanWord,
+                              zh: activeVocab.translation,
+                              kk: activeVocab.kkPhonetic,
+                              phonetic: activeVocab.taiwanSound,
+                              narrationZh: `${activeVocab.cleanWord}（${activeVocab.translation}）`,
+                              promptText: `核心詞：${activeVocab.cleanWord}（${activeVocab.translation}）`,
+                              variationIndex: null,
+                              speakRate: 0.85,
+                            })
+                          }
+                          className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-700 text-xs font-bold text-slate-300 hover:text-amber-300 cursor-pointer"
+                        >
+                          回核心詞：{activeVocab.cleanWord}
+                        </button>
+                      )}
                     </div>
-                    <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
-                      {activeVocab.fabExample.en}
-                    </div>
-                    <div className="text-sm sm:text-base text-slate-200">
-                      {activeVocab.fabExample.zh}
-                    </div>
-                  </button>
 
-                  {activeVocab.lifeExample ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        playClickSound();
-                        speakEnglish(activeVocab.lifeExample!.en, 0.9);
-                      }}
-                      className="text-left p-3.5 rounded-xl bg-slate-900/95 hover:bg-slate-800/90 border border-amber-400/35 transition-colors cursor-pointer space-y-1.5"
+                      onClick={() =>
+                        triggerVocabSelect({
+                          badge: activeBadge,
+                          en: activeEn,
+                          zh: activeZh,
+                          kk: activeKk,
+                          phonetic: activePhonetic,
+                          narrationZh: activeBadge,
+                          promptText: `${activeBadge}：${activeEn}`,
+                          variationIndex: activeVocabVariationIdx,
+                          speakRate: 0.85,
+                        })
+                      }
+                      className="font-en text-2xl sm:text-4xl font-black tracking-tight text-white hover:text-amber-200 cursor-pointer inline-flex items-center justify-center gap-2.5 break-words"
+                      title="點擊慢速朗讀目前主句"
                     >
-                      <div className="flex items-center justify-between text-xs sm:text-sm font-black text-amber-300">
-                        <span>生活用法（一字雙世界）</span>
+                      <span>{isShowingSubSentence ? activeEn : renderStressedWord(activeVocab)}</span>
+                      <Volume2 className="w-6 h-6 text-amber-400 shrink-0" />
+                    </button>
+
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 text-sm sm:text-base font-mono text-slate-200">
+                      {activeKk && (
+                        <span className="text-cyan-300 font-bold">{activeKk}</span>
+                      )}
+                      {activePhonetic && <span>· {activePhonetic}</span>}
+                    </div>
+
+                    <div className="text-xl sm:text-2xl font-bold text-amber-300 break-words">
+                      {activeZh}
+                    </div>
+                  </div>
+
+                  {/* Dual World Usage Cards (Synced with activeSentence SSOT) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerVocabSelect({
+                          badge: `廠區用法 · ${activeVocab.cleanWord}`,
+                          en: activeVocab.fabExample.en,
+                          zh: activeVocab.fabExample.zh || activeVocab.translation,
+                          kk: getSentenceKKPhonetic(activeVocab.fabExample.en),
+                          phonetic: getMandarinPhoneticFromSentence(activeVocab.fabExample.en),
+                          narrationZh: `廠區用法 · ${activeVocab.cleanWord}（${activeVocab.translation}）`,
+                          promptText: `[廠區用法] ${activeVocab.cleanWord}：${activeVocab.fabExample.en}`,
+                          variationIndex: null,
+                          speakRate: 0.9,
+                        })
+                      }
+                      className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer space-y-1.5 ${
+                        activeEn === activeVocab.fabExample.en
+                          ? 'bg-cyan-500/15 border-cyan-400 ring-1 ring-cyan-400/60'
+                          : 'bg-slate-900/95 hover:bg-slate-800/90 border-cyan-500/35'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs sm:text-sm font-black text-cyan-300">
+                        <span>廠區用法</span>
                         <Volume2 className="w-4 h-4" />
                       </div>
-                      <div className="font-en text-base sm:text-lg font-black text-white leading-snug">
-                        {activeVocab.lifeExample.en}
+                      <div className="font-en text-base sm:text-lg font-black text-white leading-snug break-words">
+                        {activeVocab.fabExample.en}
                       </div>
-                      <div className="text-sm sm:text-base text-slate-200">
-                        {activeVocab.lifeExample.zh}
+                      <div className="text-sm sm:text-base text-slate-200 break-words">
+                        {activeVocab.fabExample.zh}
                       </div>
                     </button>
-                  ) : (
-                    <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col justify-center">
-                      <div className="text-xs sm:text-sm font-black text-amber-300 mb-1">記憶口訣</div>
-                      <div className="text-sm text-slate-200 leading-relaxed">
-                        {activeVocab.memoryTip}
+
+                    {activeVocab.lifeExample ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          triggerVocabSelect({
+                            badge: `生活用法 · ${activeVocab.cleanWord}`,
+                            en: activeVocab.lifeExample!.en,
+                            zh: activeVocab.lifeExample!.zh,
+                            kk: getSentenceKKPhonetic(activeVocab.lifeExample!.en),
+                            phonetic: getMandarinPhoneticFromSentence(activeVocab.lifeExample!.en),
+                            narrationZh: `生活用法 · ${activeVocab.cleanWord}（${activeVocab.translation}）`,
+                            promptText: `[生活用法] ${activeVocab.cleanWord}：${activeVocab.lifeExample!.en}`,
+                            variationIndex: null,
+                            speakRate: 0.9,
+                          })
+                        }
+                        className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer space-y-1.5 ${
+                          activeEn === activeVocab.lifeExample.en
+                            ? 'bg-amber-400/15 border-amber-400 ring-1 ring-amber-400/60'
+                            : 'bg-slate-900/95 hover:bg-slate-800/90 border-amber-400/35'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-xs sm:text-sm font-black text-amber-300">
+                          <span>生活用法（一字雙世界）</span>
+                          <Volume2 className="w-4 h-4" />
+                        </div>
+                        <div className="font-en text-base sm:text-lg font-black text-white leading-snug break-words">
+                          {activeVocab.lifeExample.en}
+                        </div>
+                        <div className="text-sm sm:text-base text-slate-200 break-words">
+                          {activeVocab.lifeExample.zh}
+                        </div>
+                      </button>
+                    ) : (
+                      <div className="p-3.5 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-col justify-center">
+                        <div className="text-xs sm:text-sm font-black text-amber-300 mb-1">記憶口訣</div>
+                        <div className="text-sm text-slate-200 leading-relaxed">
+                          {activeVocab.memoryTip}
+                        </div>
                       </div>
-                    </div>
+                    )}
+                  </div>
+
+                  {/* 一字多用變身（同字 3 句連學，點擊即時同步上排大字與語音） */}
+                  {activeVocab.wordVariations && (
+                    <WordVariationCard
+                      entry={activeVocab.wordVariations}
+                      activeVariationIndex={activeVocabVariationIdx}
+                      speechSpeed={0.88}
+                      onSpeakSentence={(en, idx) => {
+                        const v = activeVocab.wordVariations!.variations[idx];
+                        if (!v) return;
+                        const coreLabel = formatWordVariationLabel(
+                          activeVocab.cleanWord,
+                          activeVocab.wordVariations!.word,
+                          v.meaningZh
+                        );
+                        triggerVocabSelect({
+                          badge: `${v.role} · ${v.scene} · ${coreLabel}`,
+                          en: v.en,
+                          zh: v.zh,
+                          kk: getSentenceKKPhonetic(v.en),
+                          phonetic: getMandarinPhoneticFromSentence(v.en),
+                          narrationZh: `${v.role} · ${v.scene}：${coreLabel}`,
+                          promptText: `[${v.role} · ${v.scene}] ${coreLabel}：${v.en}`,
+                          variationIndex: idx,
+                          speakRate: 0.88,
+                        });
+                      }}
+                    />
                   )}
                 </div>
-
-                {/* 一字多用變身（同字 3 句連學，隨語音進度同步高亮） */}
-                {activeVocab.wordVariations && (
-                  <WordVariationCard
-                    entry={activeVocab.wordVariations}
-                    activeVariationIndex={activeVocabVariationIdx}
-                    speechSpeed={0.88}
-                  />
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {channel === 'aoi' && activeAoi && (
               <div className="flex-1 flex flex-col justify-center space-y-3.5 min-w-0">
@@ -709,7 +982,17 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                           type="button"
                           onClick={() => {
                             playClickSound();
-                            speakEnglish(term.spokenEn || term.en, 0.85);
+                            onSelectActiveSentence?.({
+                              badge: `AOI 有聲課 · ${activeAoi.sourceBadge}`,
+                              en: term.spokenEn || term.en,
+                              zh: term.zh || activeAoi.chapterTitle,
+                              kk: getSentenceKKPhonetic(term.spokenEn || term.en),
+                              phonetic: getMandarinPhoneticFromSentence(term.spokenEn || term.en),
+                              narrationZh: `${activeAoi.chapterTitle} · 核心術語`,
+                              promptText: `[AOI 術語] ${term.en}${term.zh ? `（${term.zh}）` : ''}`,
+                              variationIndex: null,
+                              speakRate: 0.85,
+                            });
                           }}
                           className={`px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition-colors cursor-pointer flex items-center gap-1.5 ${
                             isSpokenNow
@@ -739,7 +1022,17 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     type="button"
                     onClick={() => {
                       playClickSound();
-                      speakEnglish(activeAoi.exampleEn, 0.85);
+                      onSelectActiveSentence?.({
+                        badge: `AOI 有聲課 · ${activeAoi.sourceBadge}`,
+                        en: activeAoi.exampleEn,
+                        zh: activeAoi.exampleZh || activeAoi.chapterTitle,
+                        kk: getSentenceKKPhonetic(activeAoi.exampleEn),
+                        phonetic: getMandarinPhoneticFromSentence(activeAoi.exampleEn),
+                        narrationZh: `${activeAoi.chapterTitle} · 關鍵現場例句`,
+                        promptText: `[AOI 例句] ${activeAoi.exampleEn}`,
+                        variationIndex: null,
+                        speakRate: 0.85,
+                      });
                     }}
                     className="text-left p-4 rounded-xl bg-cyan-950/35 hover:bg-cyan-950/55 border border-cyan-500/40 cursor-pointer transition-colors space-y-1.5"
                   >
@@ -773,7 +1066,17 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                   type="button"
                   onClick={() => {
                     playClickSound();
-                    speakEnglish(activeSaved.english, 0.85);
+                    onSelectActiveSentence?.({
+                      badge: `收藏與筆記 · ${activeSaved.badge}`,
+                      en: activeSaved.english,
+                      zh: activeSaved.chinese,
+                      kk: getSentenceKKPhonetic(activeSaved.english),
+                      phonetic: getMandarinPhoneticFromSentence(activeSaved.english),
+                      narrationZh: activeSaved.noteZh || activeSaved.title,
+                      promptText: `[收藏金句] ${activeSaved.english}`,
+                      variationIndex: null,
+                      speakRate: 0.85,
+                    });
                   }}
                   className="font-en text-left text-3xl sm:text-4xl font-black text-white hover:text-amber-200 transition-colors cursor-pointer leading-snug"
                 >

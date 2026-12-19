@@ -45,47 +45,69 @@ export interface DriveChannelMeta {
 export const DRIVE_AUDIO_CHANNELS: DriveChannelMeta[] = [
   {
     id: 'radio',
-    icon: '📻',
-    label: '📻 綜合電台',
+    icon: 'radio',
+    label: '綜合電台',
     shortLabel: '綜合電台',
     description: '2 句今日特訓 → 3 單字 → 1 故事 → 1 AOI 短講 → 2 快問快答',
   },
   {
     id: 'daily',
-    icon: '📅',
-    label: '📅 今日精選',
+    icon: 'daily',
+    label: '今日精選',
     shortLabel: '今日精選',
     description: '每日同步中樞今日新句＋到期複習與 10/20 分鐘通勤課表',
   },
   {
     id: 'stories',
-    icon: '🎧',
-    label: '🎧 故事館',
+    icon: 'stories',
+    label: '故事館',
     shortLabel: '故事館',
     description: '30+ 篇雙語迷你故事、換主角、4 關鍵詞複述與睡前模式',
   },
   {
     id: 'vocab',
-    icon: '📚',
-    label: '📚 單字講堂',
+    icon: 'vocab',
+    label: '單字講堂',
     shortLabel: '單字講堂',
     description: '直連單字庫與導入單字：0.85x 發音 → 跟讀 → 廠區＋生活用法',
   },
   {
     id: 'aoi',
-    icon: '📖',
-    label: '📖 AOI 有聲課',
+    icon: 'aoi',
+    label: 'AOI 有聲課',
     shortLabel: 'AOI 有聲課',
     description: 'AOI 講義與 SOP 專題切分為 20–40 秒有聲短講與術語跟讀',
   },
   {
     id: 'bookmarks',
-    icon: '⭐',
-    label: '⭐ 收藏與筆記',
+    icon: 'bookmarks',
+    label: '收藏與筆記',
     shortLabel: '收藏筆記',
     description: '匯聚收藏金句、高頻錯題搶救、交接筆記與 HUD 標記待複習',
   },
 ];
+
+/**
+ * Format compound-word variation label accurately.
+ * Example: trackCleanWord="Stop Load", entryWord="Stop", meaningZh="站牌／停靠站"
+ * -> "Stop＝站牌／停靠站（源自 Stop Load）" (never "Stop Load＝站牌／停靠站").
+ */
+export function formatWordVariationLabel(
+  trackCleanWord: string,
+  entryWord: string,
+  meaningZh: string
+): string {
+  const cleanTrack = String(trackCleanWord || '').trim();
+  const cleanCore = String(entryWord || '').trim() || cleanTrack;
+  const cleanMeaning = String(meaningZh || '').trim();
+  const isCompoundSource =
+    cleanTrack.length > 0 &&
+    cleanCore.length > 0 &&
+    cleanCore.toLowerCase() !== cleanTrack.toLowerCase();
+  return isCompoundSource
+    ? `${cleanCore}＝${cleanMeaning}（源自 ${cleanTrack}）`
+    : `${cleanCore}＝${cleanMeaning}`;
+}
 
 export interface DriveLaunchRequest {
   channel: DriveAudioChannelId;
@@ -699,7 +721,7 @@ export function buildDriveSavedReviewTracks(params: {
     tracks.push({
       id: item.id,
       kind: item.kind,
-      badge: item.badge || (item.kind === 'bookmark-vocab' ? '⭐ HUD 標記單字' : '⭐ HUD 標記 AOI'),
+      badge: item.badge || (item.kind === 'bookmark-vocab' ? 'HUD 標記單字' : 'HUD 標記 AOI'),
       title: String(item.title ?? ''),
       english: String(item.english ?? ''),
       chinese: String(item.chinese ?? ''),
@@ -822,7 +844,7 @@ export function buildMixedRadioProgram(params: {
         id: `radio-b${b}-daily-${i}-${lesson.id}`,
         blockIndex: b,
         kind: 'daily-sentence',
-        segmentBadge: '📻 綜合電台 · 今日特訓',
+        segmentBadge: '綜合電台 · 今日特訓',
         hostIntroZh:
           i === 0
             ? b === 0
@@ -842,7 +864,7 @@ export function buildMixedRadioProgram(params: {
         id: `radio-b${b}-vocab-${i}-${track.id}`,
         blockIndex: b,
         kind: 'vocab-spot',
-        segmentBadge: '📻 綜合電台 · 單字時間',
+        segmentBadge: '綜合電台 · 單字時間',
         hostIntroZh:
           i === 0 ? '接下來進入單字時間，一起掌握廠區與生活雙世界用法！' : undefined,
         playTransitionCue: i === 0,
@@ -857,7 +879,7 @@ export function buildMixedRadioProgram(params: {
         id: `radio-b${b}-story-${story.id}`,
         blockIndex: b,
         kind: 'mini-story',
-        segmentBadge: '📻 綜合電台 · 迷你故事',
+        segmentBadge: '綜合電台 · 迷你故事',
         hostIntroZh: `接下來放鬆耳朵，收聽雙語迷你故事，${String(story.title ?? '')}！`,
         playTransitionCue: true,
         miniStory: story,
@@ -871,7 +893,7 @@ export function buildMixedRadioProgram(params: {
         id: `radio-b${b}-aoi-${chapter.id}`,
         blockIndex: b,
         kind: 'aoi-brief',
-        segmentBadge: '📻 綜合電台 · AOI 短講',
+        segmentBadge: '綜合電台 · AOI 短講',
         hostIntroZh: '進入 AOI 與機台實務小講堂，掌握關鍵英文術語！',
         playTransitionCue: true,
         aoiChapter: chapter,
@@ -886,7 +908,7 @@ export function buildMixedRadioProgram(params: {
         id: `radio-b${b}-quiz-${i}-${quizLesson.id}`,
         blockIndex: b,
         kind: 'copilot-quiz',
-        segmentBadge: '📻 綜合電台 · 副駕快問快答',
+        segmentBadge: '綜合電台 · 副駕快問快答',
         hostIntroZh:
           i === 0 ? '最後來到副駕快問快答時間，聽完中文直接說出英文！' : undefined,
         playTransitionCue: i === 0,

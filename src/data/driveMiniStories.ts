@@ -1384,12 +1384,19 @@ export function adaptMiniStorySentence(
     return `${subj} got it, very clear.`;
   }
 
-  // 6. "One hot coffee, please." / "No sugar for me."
+  // 6. "One hot coffee, please." / "No sugar for me." / "Is this food good?"
   if (/^one\s+hot\s+coffee/i.test(lower)) {
     return `${subj} want one hot coffee.`;
   }
   if (/^no\s+sugar\s+for\s+me/i.test(lower)) {
     return `${subj} want no sugar.`;
+  }
+  if (/^is\s+this\s+food\s+good\??$/i.test(lower)) {
+    return subj === 'I' ? 'Do I like this food?' : 'Do we like this food?';
+  }
+  if (/^is\s+this\s+([a-z]+)\s+ready\??$/i.test(lower)) {
+    const noun = trimmed.match(/^is\s+this\s+([a-z]+)\s+ready\??$/i)?.[1] || 'one';
+    return subj === 'I' ? `Am I ready for this ${noun}?` : `Are we ready for this ${noun}?`;
   }
 
   // 7. Standard imperative starting with base verb (Check / Tighten / Wash / Clean / ...)
@@ -1400,6 +1407,21 @@ export function adaptMiniStorySentence(
 
   // 8. Non-imperative statements / greetings ("The chamber is ready.", "Good night...") stay natural
   return trimmed;
+}
+
+/**
+ * 判斷此幕英文句是否支援自然「換主角改編 (I / We)」；
+ * 若無法自然改寫（例如固定寒暄或客觀狀態問句），UI 應顯示「本句為固定問句」並停用 I/We 避免點了無變化。
+ */
+export function canAdaptSceneProtagonist(
+  scene: { english?: string } | null | undefined
+): boolean {
+  const en = String(scene?.english ?? '').trim();
+  if (!en) return false;
+  return (
+    adaptMiniStorySentence(en, 'I') !== en ||
+    adaptMiniStorySentence(en, 'We') !== en
+  );
 }
 
 export function adaptMiniStoryChinese(

@@ -1219,18 +1219,13 @@ ensureCleanAudioDefaultsMigrated();
 
 export function getPreferredEqualizerProfile(): EqualizerProfileId {
   ensureCleanAudioDefaultsMigrated();
-  try {
-    const saved = localStorage.getItem('CLEANROOM_EQUALIZER_PROFILE');
-    if (saved && EQUALIZER_PROFILES.some(p => p.id === saved)) {
-      return saved as EqualizerProfileId;
-    }
-  } catch {}
+  // 鎖定最清晰自然的 Flat 0dB 原音設定，避免手動 EQ 調校導致人聲失真
   return 'studio_fidelity';
 }
 
-export function setPreferredEqualizerProfile(id: EqualizerProfileId): void {
+export function setPreferredEqualizerProfile(_id: EqualizerProfileId): void {
   try {
-    localStorage.setItem('CLEANROOM_EQUALIZER_PROFILE', id);
+    localStorage.setItem('CLEANROOM_EQUALIZER_PROFILE', 'studio_fidelity');
   } catch {}
 }
 
@@ -1405,39 +1400,55 @@ export function useBilingualVolumeBalance(): [
 }
 
 export function getPreferredLoudnessBoost(): LoudnessBoostMode {
-  try {
-    const saved = localStorage.getItem(PREFERRED_LOUDNESS_BOOST_KEY);
-    if (saved === 'standard' || saved === 'loud' || saved === 'boost_max') {
-      return saved as LoudnessBoostMode;
-    }
-  } catch {}
-  return 'standard'; // 預設標準自然原聲模式
+  // 背景自動最佳化清晰度，不提供手動過載增幅以免破音刺耳
+  return 'standard';
 }
 
-export function setPreferredLoudnessBoost(mode: LoudnessBoostMode): void {
+export function setPreferredLoudnessBoost(_mode: LoudnessBoostMode): void {
   try {
-    localStorage.setItem(PREFERRED_LOUDNESS_BOOST_KEY, mode);
+    localStorage.setItem(PREFERRED_LOUDNESS_BOOST_KEY, 'standard');
   } catch {}
 }
 
 export function getPreferredSpeechPitch(): number {
-  try {
-    const saved = localStorage.getItem(PREFERRED_PITCH_KEY);
-    if (saved) {
-      const val = parseFloat(saved);
-      if (!isNaN(val) && val >= 0.8 && val <= 1.25) {
-        return val;
-      }
-    }
-  } catch {}
+  // 鎖定標準自然音調 1.0，徹底杜絕怪聲與變調
   return 1.0;
 }
 
-export function setPreferredSpeechPitch(pitch: number): void {
+export function setPreferredSpeechPitch(_pitch: number): void {
   try {
-    const clamped = Math.max(0.8, Math.min(1.25, pitch));
-    localStorage.setItem(PREFERRED_PITCH_KEY, clamped.toString());
+    localStorage.setItem(PREFERRED_PITCH_KEY, '1');
   } catch {}
+}
+
+const UNIFIED_SHADOW_PAUSE_KEY = 'fse_unified_shadow_pause_sec_v1';
+
+export function getUnifiedShadowPauseSec(): 2 | 3 | 5 {
+  try {
+    const raw = parseInt(localStorage.getItem(UNIFIED_SHADOW_PAUSE_KEY) || '', 10);
+    if (raw === 2 || raw === 3 || raw === 5) return raw;
+    const driveRaw = localStorage.getItem('fse_drive_prefs_v1');
+    if (driveRaw) {
+      const parsed = JSON.parse(driveRaw);
+      const sec = Number(parsed?.shadowPauseSec);
+      if (sec === 2 || sec === 3 || sec === 5) return sec;
+    }
+  } catch {}
+  return 3;
+}
+
+export function setUnifiedShadowPauseSec(sec: 2 | 3 | 5): 2 | 3 | 5 {
+  const safe: 2 | 3 | 5 = sec === 2 || sec === 5 ? sec : 3;
+  try {
+    localStorage.setItem(UNIFIED_SHADOW_PAUSE_KEY, String(safe));
+    const driveRaw = localStorage.getItem('fse_drive_prefs_v1');
+    const parsed = driveRaw ? JSON.parse(driveRaw) : {};
+    localStorage.setItem('fse_drive_prefs_v1', JSON.stringify({ ...parsed, shadowPauseSec: safe }));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('fse-shadow-pause-changed', { detail: { seconds: safe } }));
+    }
+  } catch {}
+  return safe;
 }
 
 export function getPreferredSpeechStyle(): SpeechStylePreset {
@@ -1517,12 +1528,7 @@ export function useVoiceTone(): [VoiceTonePreset, (tone: VoiceTonePreset) => voi
 
 export function getPreferredVoiceEngine(): VoiceEngineMode {
   ensureCleanAudioDefaultsMigrated();
-  try {
-    const saved = localStorage.getItem(PREFERRED_VOICE_ENGINE_KEY);
-    if (saved === 'auto' || saved === 'cloud_hd' || saved === 'local_only') {
-      return saved;
-    }
-  } catch {}
+  // 嚴格遵守 $0 零費用原則：全站統一使用免費原生 Web Speech API + 智慧選聲，絕不呼叫付費雲端 TTS
   return 'local_only';
 }
 
@@ -1539,11 +1545,8 @@ const CONTEXTUAL_EMOTION_ENABLED_KEY = 'CLEANROOM_CONTEXTUAL_EMOTION_ENABLED';
 
 export function getContextualEmotionEnabled(): boolean {
   ensureCleanAudioDefaultsMigrated();
-  try {
-    const saved = localStorage.getItem(CONTEXTUAL_EMOTION_ENABLED_KEY);
-    if (saved === 'true') return true;
-  } catch {}
-  return false; // 預設關閉上下文情緒焦慮變調，保持自然溫暖廣播人聲
+  // 永久關閉上下文情緒變調，維持自然溫暖的標準人聲
+  return false;
 }
 
 export function setContextualEmotionEnabled(enabled: boolean): void {
@@ -1618,11 +1621,8 @@ const FAB_AMBIENCE_SIMULATION_ENABLED_KEY = 'CLEANROOM_FAB_AMBIENCE_SIMULATION_E
 
 export function getFabAmbienceSimulationEnabled(): boolean {
   ensureCleanAudioDefaultsMigrated();
-  try {
-    const saved = localStorage.getItem(FAB_AMBIENCE_SIMULATION_ENABLED_KEY);
-    if (saved === 'true') return true;
-  } catch {}
-  return false; // 預設關閉無塵室氣流雜音模擬，確保人聲純淨無干擾
+  // 永久關閉晶圓廠氣流與環境雜音模擬，確保朗讀純淨清晰
+  return false;
 }
 
 export function setFabAmbienceSimulationEnabled(enabled: boolean): void {
@@ -4408,6 +4408,9 @@ export async function fetchAndBufferCloudAudioBlob(
     activePredictiveRequestsCount++;
   }
 
+  // 嚴格遵守 $0 零額外費用原則：不向任何 /api/tts 付費雲端端點發送請求，直接交由本機免費自然語音引擎 (Web Speech API) 朗讀
+  return null;
+
   const fetchPromise = (async (): Promise<Blob | null> => {
     try {
       if (!bypassCache) {
@@ -4438,7 +4441,7 @@ export async function fetchAndBufferCloudAudioBlob(
       if (typeof fetch !== 'function') return null;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
 
-      const url = `/api/tts?lang=${encodeURIComponent(lang)}&tone=${encodeURIComponent(activeTone)}&style=${encodeURIComponent(activeStyle)}&emotion=${encodeURIComponent(activeEmotion)}&pressure=${encodeURIComponent(activePressure)}&speed=${encodeURIComponent(effectiveSpeed.toFixed(2))}&text=${encodeURIComponent(normalized)}`;
+      const url = '';
       let blob: Blob | null = null;
       let isTransientLegacyFallback = false;
       let serverBakedRate = 1.0;
@@ -7724,23 +7727,28 @@ if (typeof window !== 'undefined') {
 
   // 監聽手機螢幕鎖定喚醒與頁面切換回訪 (VisibilityChange / Focus / PageShow)
   const handlePageWakeUp = () => {
-    if (document.visibilityState === 'visible') {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
       unlockAudioContext();
       globalAudioScheduler.handleVisibilityResume();
       globalAudioScheduler.checkAndSelfHeal();
     }
   };
 
-  document.addEventListener('visibilitychange', handlePageWakeUp, { passive: true });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handlePageWakeUp, { passive: true });
+  }
   window.addEventListener('focus', handlePageWakeUp, { passive: true });
   window.addEventListener('pageshow', handlePageWakeUp, { passive: true });
 
-  // 自動每 2.5 秒常駐自癒心跳檢測 (Background Auto-Healing Watchdog)
-  setInterval(() => {
-    if (document.visibilityState === 'visible') {
-      globalAudioScheduler.checkAndSelfHeal();
-    }
+  // 自動每 2.5 秒常駐自癒心跳檢測（僅於正在播放時執行，待機零 CPU 消耗）
+  const speechWatchdogInterval = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (!isAnySpeechPlaying()) return;
+    globalAudioScheduler.checkAndSelfHeal();
   }, 2500);
+  if (typeof (speechWatchdogInterval as unknown as { unref?: () => void })?.unref === 'function') {
+    (speechWatchdogInterval as unknown as { unref: () => void }).unref();
+  }
 }
 
 /**
@@ -8229,4 +8237,193 @@ export function listenSpeech(onResult: (transcript: string) => void, onError?: (
     return null;
   }
 }
+
+export interface BilingualQueueSegment {
+  text: string;
+  lang: 'en-US' | 'zh-TW';
+  rate?: number;
+  pitch?: number;
+  pauseAfterMs?: number;
+}
+
+export interface BilingualQueueOptions {
+  onStartSegment?: (index: number, segment: BilingualQueueSegment) => void;
+  onComplete?: () => void;
+  onCancel?: () => void;
+}
+
+/**
+ * 將中英混排字串嚴格切分為純 en-US 與純 zh-TW 段落，
+ * 徹底杜絕單一 SpeechSynthesisUtterance 同時混雜中英文導致的怪腔怪調或機械跳音。
+ */
+export function splitMixedBilingualSegments(
+  rawText: string,
+  defaultLang: 'en-US' | 'zh-TW' = 'zh-TW'
+): Array<{ text: string; lang: 'en-US' | 'zh-TW' }> {
+  const cleaned = String(rawText ?? '').trim();
+  if (!cleaned) return [];
+
+  const hasZh = /[\u4e00-\u9fff\u3105-\u312f]/.test(cleaned);
+  const hasEn = /[a-zA-Z]{2,}/.test(cleaned);
+  if (hasZh && !hasEn) return [{ text: cleaned, lang: 'zh-TW' }];
+  if (hasEn && !hasZh) return [{ text: cleaned, lang: 'en-US' }];
+  if (!hasZh && !hasEn) return [{ text: cleaned, lang: defaultLang }];
+
+  // 逐段切分連續英文字詞（含常見撇號/連字號/空白）與中文段落
+  const parts = cleaned.match(/[A-Za-z0-9][A-Za-z0-9'’\-\s.,!?/:]*[A-Za-z0-9.!?]|[A-Za-z]+|[^A-Za-z]+/g) || [cleaned];
+  const merged: Array<{ text: string; lang: 'en-US' | 'zh-TW' }> = [];
+
+  for (const rawPart of parts) {
+    const piece = rawPart.trim();
+    if (!piece) continue;
+    const isPureEn = /[A-Za-z]/.test(piece) && !/[\u4e00-\u9fff]/.test(piece);
+    const isPurePunct = /^[\s.,!?;:：，。！？、()（）\[\]「」『』—\-–]+$/.test(piece);
+
+    if (isPurePunct) {
+      if (merged.length > 0) {
+        merged[merged.length - 1].text = `${merged[merged.length - 1].text}${piece}`;
+      }
+      continue;
+    }
+
+    const lang: 'en-US' | 'zh-TW' = isPureEn ? 'en-US' : 'zh-TW';
+    if (merged.length > 0 && merged[merged.length - 1].lang === lang) {
+      merged[merged.length - 1].text = `${merged[merged.length - 1].text} ${piece}`.trim();
+    } else {
+      merged.push({ text: piece, lang });
+    }
+  }
+
+  return merged.length > 0 ? merged : [{ text: cleaned, lang: defaultLang }];
+}
+
+/**
+ * 嚴格中英分軌雙語朗讀佇列（$0 免費原生 Web Speech API）
+ * - 切句前立刻 stopAllSpeech() 取消舊朗讀
+ * - 自動將混排段拆為純 en-US / 純 zh-TW 子句依序播放
+ * - 英文強制使用 findStandardEnglishVoice()、中文強制使用 findTaiwanChineseVoice()
+ * - 自動套用中英音量平衡設定（en / zh）
+ */
+export function speakBilingualQueue(
+  segments: BilingualQueueSegment[],
+  options?: BilingualQueueOptions
+): { cancel: () => void; promise: Promise<boolean> } {
+  stopAllSpeech();
+  const sessionToken = beginSpeechSession();
+  let locallyCancelled = false;
+
+  const cancel = () => {
+    if (locallyCancelled) return;
+    locallyCancelled = true;
+    stopAllSpeech();
+    options?.onCancel?.();
+  };
+
+  const expanded: BilingualQueueSegment[] = [];
+  for (const seg of segments) {
+    if (!seg?.text?.trim()) continue;
+    const splitParts = splitMixedBilingualSegments(seg.text, seg.lang);
+    splitParts.forEach((part, idx) => {
+      expanded.push({
+        text: part.lang === 'en-US' ? cleanEnglishText(part.text) : preprocessSpeechText(part.text, false),
+        lang: part.lang,
+        rate: seg.rate,
+        pitch: seg.pitch,
+        pauseAfterMs: idx === splitParts.length - 1 ? seg.pauseAfterMs : 60,
+      });
+    });
+  }
+
+  const promise = (async (): Promise<boolean> => {
+    if (
+      expanded.length === 0 ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
+      options?.onComplete?.();
+      return false;
+    }
+
+    const synth = window.speechSynthesis;
+    const voices = getAllAvailableVoices();
+    const enVoice = findStandardEnglishVoice(voices);
+    const twVoice = findTaiwanChineseVoice(voices);
+    const balance = getBilingualVolumeBalance();
+    const baseVolume = getPreferredSpeechVolume();
+
+    for (let i = 0; i < expanded.length; i++) {
+      if (locallyCancelled || !isSpeechSessionActive(sessionToken)) {
+        return false;
+      }
+
+      const seg = expanded[i];
+      if (!seg.text) continue;
+      options?.onStartSegment?.(i, seg);
+
+      const completed = await new Promise<boolean>((resolve) => {
+        if (locallyCancelled || !isSpeechSessionActive(sessionToken)) {
+          resolve(false);
+          return;
+        }
+        try {
+          const utt = new SpeechSynthesisUtterance(seg.text);
+          utt.lang = seg.lang;
+          const targetVoice = seg.lang === 'en-US' ? enVoice : twVoice;
+          if (targetVoice) {
+            utt.voice = targetVoice;
+          }
+          const defaultRate = seg.lang === 'en-US' ? 0.92 : 0.98;
+          utt.rate = Math.max(0.55, Math.min(1.5, seg.rate ?? defaultRate));
+          utt.pitch = Math.max(0.75, Math.min(1.25, seg.pitch ?? 1.0));
+          const langGain = seg.lang === 'en-US' ? balance.en : balance.zh;
+          utt.volume = Math.max(0.1, Math.min(1.0, baseVolume * langGain));
+
+          let settled = false;
+          const finish = (ok: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(watchdogTimer);
+            resolve(ok);
+          };
+
+          const watchdogMs = Math.max(12000, Math.min(28000, seg.text.length * 260 + 5000));
+          const watchdogTimer = setTimeout(() => {
+            try {
+              if (synth.paused) synth.resume();
+            } catch {}
+            finish(true);
+          }, watchdogMs);
+
+          utt.onend = () => finish(true);
+          utt.onerror = () => finish(false);
+
+          try {
+            if (synth.paused) synth.resume();
+          } catch {}
+          synth.speak(utt);
+        } catch {
+          resolve(false);
+        }
+      });
+
+      if (!completed || locallyCancelled || !isSpeechSessionActive(sessionToken)) {
+        return false;
+      }
+
+      const pauseMs = seg.pauseAfterMs ?? 90;
+      if (pauseMs > 0 && i < expanded.length - 1) {
+        await new Promise((r) => setTimeout(r, pauseMs));
+      }
+    }
+
+    if (!locallyCancelled && isSpeechSessionActive(sessionToken)) {
+      options?.onComplete?.();
+      return true;
+    }
+    return false;
+  })();
+
+  return { cancel, promise };
+}
+
 

@@ -60,7 +60,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       object: "the sensor (📦 那個感應器)",
       bridge: "the (🌉 橋樑)"
     },
-    phonetic_taiwan: "【 愛 ｜ 泰-絲-特 ｜ 德 ｜ 山-瑟 】",
+    phonetic_taiwan: "【 愛 ｜ 泰-絲-特 ｜ 德 ｜ 森-瑟 】",
     memory_trick: "「愛」工作的我 → 「泰」然自若做「特」測試 → 檢查訊號線抖得像爬「山」的感應器。",
     additional_context: "極簡 4 字句：I (主) + test (動) + the sensor (名)",
     category: "calibration"

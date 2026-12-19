@@ -29,6 +29,38 @@ interface KeywordMicroStoryRule {
 }
 
 const KEYWORD_MICRO_STORY_RULES: KeywordMicroStoryRule[] = [
+  // === 主題隔離層（釣魚／汽機車／電腦／美食／日常／多益優先於無塵室模板）===
+  {
+    keywords: ['fishing line', 'fishing', 'rod', 'reel', 'drag', 'lure', 'bait', 'bite', '釣魚', '釣線', '釣竿', '捲線器', '路亞'],
+    build: (en) =>
+      `週末清晨你來到海邊釣點，在釣具店剛配好全新捲線器與碳纖竿，下竿前你拉緊釣線確認沒有毛邊。你轉頭對身旁釣友笑著說 ${en}，裝備確認到位就等大魚上鉤！`,
+  },
+  {
+    keywords: ['motorcycle', 'scooter', 'helmet', 'chain', '重機', '機車', '安全帽', '鏈條', '跑山'],
+    build: (en) =>
+      `假日一早準備騎重機出門跑山，出發前你在車庫繞車巡檢一圈確認鏈條、煞車與安全帽扣環。你拍拍車友肩膀說 ${en}，確認車況滿分就能安心上路！`,
+  },
+  {
+    keywords: ['tire', 'brake', 'oil change', 'parking', 'highway', '汽車', '輪胎', '胎壓', '煞車', '保養廠'],
+    build: (en) =>
+      `長途出遊前你把愛車開進保養廠快速檢查胎壓與煞車皮，師傅拿著胎壓計走過來跟你對焦。你很自然地說出 ${en}，把安全細節顧好開起來最安心！`,
+  },
+  {
+    keywords: ['laptop', 'wifi', 'wi-fi', 'password', 'keyboard', 'mouse', 'restart pc', '電腦', '筆電', '密碼', '滑鼠'],
+    build: (en) =>
+      `在家整理新筆電或幫朋友排除網路問題時，螢幕跳出連線提示需要一步步確認。你一邊操作鍵盤一邊說 ${en}，幾秒鐘就把電腦設定搞定！`,
+  },
+  {
+    keywords: ['night market', 'crispy', 'spicy', 'steak', 'noodles', 'iced tea', 'menu', 'food', '夜市', '美食', '點餐', '牛排', '雞排'],
+    build: (en) =>
+      `晚上逛熱鬧的夜市或和朋友聚餐，香氣四溢的攤位前正好有外國朋友好奇詢問餐點。你大方微笑說出 ${en}，輕鬆點餐聊天零壓力！`,
+  },
+  {
+    keywords: ['toeic', 'salary', 'raise', 'interview', 'meeting', 'schedule', 'deadline', '多益', '加薪', '職場'],
+    build: (en) =>
+      `跨部門線上會議剛開始，主管快速確認本週進度與排程細節。你從容不迫地說出 ${en}，一句道地簡潔的職場英文立刻展現專業度！`,
+  },
+  // === 半導體與無塵室專屬情境 ===
   {
     keywords: ['jump sensor', 'jump'],
     build: (en) =>
@@ -139,12 +171,23 @@ export function getLessonMicroStory(
     }
   }
 
-  // Fallback vivid 2-sentence cleanroom story
+  // Fallback vivid 2-sentence story (respects non-fab topics so daily/life units never get cleanroom copy)
   const shortScenario = String(lesson?.scenario ?? '')
     .replace(/^🎬\s*/g, '')
     .replace(/【[^】]*】/g, '')
     .replace(/^情境[:：]?\s*/g, '')
     .trim();
+
+  const isNonFabCategory =
+    lesson?.category === 'daily' ||
+    /(生活|日常|釣魚|重機|汽車|美食|夜市|電腦|多益|旅遊|咖啡|餐廳)/.test(searchPool);
+
+  if (isNonFabCategory) {
+    if (shortScenario) {
+      return `在「${shortScenario}」的生活場景裡，你正需要自然流暢地開口回應對方。你輕鬆說出 ${cleanEn}，馬上就能把話接得順又道地！`;
+    }
+    return `日常生活中遇到需要用英文表達的瞬間，你放慢語速自信開口。你自然說出 ${cleanEn}，短短一句就能跟對方順暢對話！`;
+  }
 
   if (shortScenario) {
     return `無塵室現場正遇到「${shortScenario}」的關鍵時刻，你走近機台確認細節。你果斷開口說出 ${cleanEn}，馬上和搭檔同步完成處理！`;

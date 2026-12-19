@@ -414,8 +414,12 @@ export async function prefetchCloudAudioBatch(
     }
   };
 
+  // 嚴格遵守 $0 零費用原則：本機已直接使用免費原生自然語音引擎 (Web Speech API)，無需下載任何付費雲端 TTS 音檔
+  progress.done = progress.total;
+  progress.alreadyCached = progress.total;
+  progress.percent = 100;
   emitProgress();
-  if (chunkTasks.length === 0) return progress;
+  return progress;
 
   let cursor = 0;
 

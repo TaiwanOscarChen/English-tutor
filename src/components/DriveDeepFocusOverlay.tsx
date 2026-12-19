@@ -938,6 +938,16 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 )}
               </button>
               <span className="text-amber-300/95 font-bold whitespace-nowrap">行車安全 HUD</span>
+              <span
+                data-testid="hud-playback-status-pill"
+                className={`px-2 py-0.5 rounded-md text-xs font-black whitespace-nowrap ${
+                  isPlaying
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/45'
+                    : 'bg-slate-900 text-slate-300 border border-slate-700'
+                }`}
+              >
+                {isPlaying ? '播放中' : '已暫停'}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="truncate text-slate-200">
                 {nowPlaying?.badge
@@ -1306,7 +1316,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   }
                   const willPlay = !isPlaying;
                   onTogglePlayPause();
-                  showWhisper(willPlay ? '繼續播放' : '已暫停');
+                  showWhisper(willPlay ? '播放中' : '已暫停');
                 }}
                 aria-label={isPlaying ? '暫停播放' : '開始播放'}
                 className={`relative w-36 h-36 sm:w-48 sm:h-48 rounded-full flex flex-col items-center justify-center gap-1.5 transition-transform touch-manipulation border-2 ${

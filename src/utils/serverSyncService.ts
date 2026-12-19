@@ -349,9 +349,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     queueAutoServerSync(800);
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      queueAutoServerSync(1500);
-    }
-  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        queueAutoServerSync(1500);
+      }
+    });
+  }
 }

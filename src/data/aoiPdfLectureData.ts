@@ -91,7 +91,7 @@ export const AOI_PROCESS_STATE_STEPS: AoiProcessStateStep[] = [
     id: 'plc-step-1',
     english: 'No Wafer',
     chinese: '無晶圓／無待測料件',
-    kkPhonetic: '[no ˋwefɚ]',
+    kkPhonetic: '[no ˈwefɚ]',
     taiwanPhonetic: '諾 威佛',
     summary: '機台載台目前為空，尚未偵測到任何基板或晶圓進入。',
     lectureNarrationZh:
@@ -103,7 +103,7 @@ export const AOI_PROCESS_STATE_STEPS: AoiProcessStateStep[] = [
     id: 'plc-step-2',
     english: 'No Process',
     chinese: '有進料但尚未執行製程',
-    kkPhonetic: '[no ˋprɑsɛs]',
+    kkPhonetic: '[no ˈprɑsɛs]',
     taiwanPhonetic: '諾 普羅賽斯',
     summary: '料件已進入機台內部，但尚未收到配方啟動或開工指令。',
     lectureNarrationZh:
@@ -115,7 +115,7 @@ export const AOI_PROCESS_STATE_STEPS: AoiProcessStateStep[] = [
     id: 'plc-step-3',
     english: 'Wait Process',
     chinese: '準備就緒，等待開始製程',
-    kkPhonetic: '[wet ˋprɑsɛs]',
+    kkPhonetic: '[wet ˈprɑsɛs]',
     taiwanPhonetic: '威特 普羅賽斯',
     summary: '硬體與配方皆已就緒，正等待系統或遠端主機下達開工觸發。',
     lectureNarrationZh:
@@ -127,7 +127,7 @@ export const AOI_PROCESS_STATE_STEPS: AoiProcessStateStep[] = [
     id: 'plc-step-4',
     english: 'Processing',
     chinese: '正在進行檢測製程中',
-    kkPhonetic: '[ˋprɑsɛsɪŋ]',
+    kkPhonetic: '[ˈprɑsɛsɪŋ]',
     taiwanPhonetic: '普羅賽斯英',
     summary: '相機、光源與各軸馬達同步運轉，正在逐顆拍攝並判定瑕疵。',
     lectureNarrationZh:
@@ -139,7 +139,7 @@ export const AOI_PROCESS_STATE_STEPS: AoiProcessStateStep[] = [
     id: 'plc-step-5',
     english: 'End Process',
     chinese: '製程執行結束，準備下料',
-    kkPhonetic: '[ɛnd ˋprɑsɛs]',
+    kkPhonetic: '[ɛnd ˈprɑsɛs]',
     taiwanPhonetic: '恩德 普羅賽斯',
     summary: '整片檢測數據已回傳並存檔，機構準備將料件移送至下料端。',
     lectureNarrationZh:
@@ -157,7 +157,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Alarm Log',
     spokenEnglish: 'Alarm Log',
     chinese: '警報紀錄',
-    kkPhonetic: '[əˋlɑrm lɔg]',
+    kkPhonetic: '[əˈlɑrm lɔg]',
     taiwanPhonetic: '額拉姆 洛格',
     description: '記錄機台發生異常跳機的時間點與錯誤代碼',
     lectureNarrationZh:
@@ -173,7 +173,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'AOI / AOI-Analysis',
     spokenEnglish: 'A O I Analysis',
     chinese: '自動光學檢測／檢測分析',
-    kkPhonetic: '[e o aɪ əˋnæləsɪs]',
+    kkPhonetic: '[e o aɪ əˈnæləsɪs]',
     taiwanPhonetic: 'A O I 額奈樂西斯',
     description: '查看影像檢測結果與瑕疵判定分析數據',
     lectureNarrationZh:
@@ -189,7 +189,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'AOI-Log / AOI Export',
     spokenEnglish: 'A O I Log and Export',
     chinese: '檢測紀錄／檢測匯出',
-    kkPhonetic: '[e o aɪ lɔg ˋɛksport]',
+    kkPhonetic: '[e o aɪ lɔg ˈɛksport]',
     taiwanPhonetic: 'A O I 洛格 / 艾克斯波特',
     description: '記錄每次檢測的歷史數據與匯出報告（介面常簡寫為 AOI Exp）',
     lectureNarrationZh:
@@ -205,7 +205,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Auto Focus Log',
     spokenEnglish: 'Auto Focus Log',
     chinese: '自動對焦紀錄',
-    kkPhonetic: '[ˋɔto ˋfokəs lɔg]',
+    kkPhonetic: '[ˈɔto ˈfokəs lɔg]',
     taiwanPhonetic: '歐托 佛克斯 洛格',
     description: '追蹤相機自動對焦的高度與數值變化',
     lectureNarrationZh:
@@ -221,7 +221,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Motion Roller Log',
     spokenEnglish: 'Motion Roller Log',
     chinese: '運動滾輪紀錄',
-    kkPhonetic: '[ˋmoʃən ˋrolɚ lɔg]',
+    kkPhonetic: '[ˈmoʃən ˈrolɚ lɔg]',
     taiwanPhonetic: '莫宣 羅勒 洛格',
     description: '記錄傳送滾輪與機構運轉狀態',
     lectureNarrationZh:
@@ -237,7 +237,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Position Log',
     spokenEnglish: 'Position Log',
     chinese: '位置紀錄',
-    kkPhonetic: '[pəˋzɪʃən lɔg]',
+    kkPhonetic: '[pəˈzɪʃən lɔg]',
     taiwanPhonetic: '婆姿宣 洛格',
     description: '追蹤馬達各軸（XYZ）移動的座標位置',
     lectureNarrationZh:
@@ -269,7 +269,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Button Log',
     spokenEnglish: 'Button Log',
     chinese: '按鈕操作紀錄',
-    kkPhonetic: '[ˋbʌtn lɔg]',
+    kkPhonetic: '[ˈbʌtn lɔg]',
     taiwanPhonetic: '巴頓 洛格',
     description: '記錄操作人員點擊介面按鈕的歷史動作',
     lectureNarrationZh:
@@ -285,7 +285,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Login Log',
     spokenEnglish: 'Login Log',
     chinese: '登入紀錄',
-    kkPhonetic: '[ˋlɔgɪn lɔg]',
+    kkPhonetic: '[ˈlɔgɪn lɔg]',
     taiwanPhonetic: '洛格因 洛格',
     description: '記錄不同權限帳號（如工程師、操作員）登入時間',
     lectureNarrationZh:
@@ -317,7 +317,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Process Log',
     spokenEnglish: 'Process Log',
     chinese: '製程紀錄',
-    kkPhonetic: '[ˋprɑsɛs lɔg]',
+    kkPhonetic: '[ˈprɑsɛs lɔg]',
     taiwanPhonetic: '普羅賽斯 洛格',
     description: '記錄整批產品（Lot）生產流程的執行狀態',
     lectureNarrationZh:
@@ -333,7 +333,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Machine Log',
     spokenEnglish: 'Machine Log',
     chinese: '機台運作紀錄',
-    kkPhonetic: '[məˋʃin lɔg]',
+    kkPhonetic: '[məˈʃin lɔg]',
     taiwanPhonetic: '馬訊 洛格',
     description: '記錄機台整體開關機與運作狀態切換',
     lectureNarrationZh:
@@ -349,7 +349,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'System Log',
     spokenEnglish: 'System Log',
     chinese: '系統紀錄',
-    kkPhonetic: '[ˋsɪstəm lɔg]',
+    kkPhonetic: '[ˈsɪstəm lɔg]',
     taiwanPhonetic: '西斯騰 洛格',
     description: '記錄軟體底層運行與程式內部狀態',
     lectureNarrationZh:
@@ -365,7 +365,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Timer-Log',
     spokenEnglish: 'Timer Log',
     chinese: '計時器紀錄',
-    kkPhonetic: '[ˋtaɪmɚ lɔg]',
+    kkPhonetic: '[ˈtaɪmɚ lɔg]',
     taiwanPhonetic: '太默 洛格',
     description: '記錄各站別動作週期（Cycle Time）與耗時',
     lectureNarrationZh:
@@ -397,7 +397,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'AI PC / Loader Controller',
     spokenEnglish: 'AI PC and Loader Controller',
     chinese: 'AI 主機／上料機控制端',
-    kkPhonetic: '[e aɪ pi si ˋlodɚ]',
+    kkPhonetic: '[e aɪ pi si ˈlodɚ]',
     taiwanPhonetic: 'AI 主機 / 羅德控制端',
     description: '上料端與 AI 影像運算主機的相關控制紀錄（常見資料夾標記為 Loader 端主機）',
     lectureNarrationZh:
@@ -413,7 +413,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'SECS PC / Unloader Controller',
     spokenEnglish: 'SECS PC and Unloader Controller',
     chinese: 'SECS 通訊主機／下料機控制端',
-    kkPhonetic: '[sɛks pi si ʌnˋlodɚ]',
+    kkPhonetic: '[sɛks pi si ʌnˈlodɚ]',
     taiwanPhonetic: '賽克斯主機 / 安羅德控制端',
     description: '下料端與自動化通訊主機的相關控制紀錄（負責下料分選與工廠連線）',
     lectureNarrationZh:
@@ -431,7 +431,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Operation',
     spokenEnglish: 'Operation',
     chinese: '操作主畫面',
-    kkPhonetic: '[͵ɑpəˋreʃən]',
+    kkPhonetic: '[ˌɑpəˈreʃən]',
     taiwanPhonetic: '阿婆瑞宣',
     description: '日常生產監控與自動跑貨的主介面',
     lectureNarrationZh:
@@ -447,7 +447,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Manual Mode',
     spokenEnglish: 'Manual Mode',
     chinese: '手動模式',
-    kkPhonetic: '[ˋmænjʊəl mod]',
+    kkPhonetic: '[ˈmænjʊəl mod]',
     taiwanPhonetic: '曼紐歐 莫德',
     description: '調機時單動控制各軸馬達、氣缸、吸嘴的介面',
     lectureNarrationZh:
@@ -463,7 +463,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Hardware Setup',
     spokenEnglish: 'Hardware Setup',
     chinese: '硬體設定',
-    kkPhonetic: '[ˋhɑrd͵wɛr ˋsɛtʌp]',
+    kkPhonetic: '[ˈhɑrdˌwɛr ˈsɛtʌp]',
     taiwanPhonetic: '哈德威爾 賽特阿普',
     description: '設定相機、光源、馬達軸向等硬體參數',
     lectureNarrationZh:
@@ -479,7 +479,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Software Setup',
     spokenEnglish: 'Software Setup',
     chinese: '軟體設定',
-    kkPhonetic: '[ˋsɔft͵wɛr ˋsɛtʌp]',
+    kkPhonetic: '[ˈsɔftˌwɛr ˈsɛtʌp]',
     taiwanPhonetic: '索夫特威爾 賽特阿普',
     description: '設定系統路徑、存檔規則與軟體功能選項',
     lectureNarrationZh:
@@ -495,7 +495,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Log / Alarm Report',
     spokenEnglish: 'Log and Alarm Report',
     chinese: '紀錄／警報報告',
-    kkPhonetic: '[lɔg əˋlɑrm rɪˋport]',
+    kkPhonetic: '[lɔg əˈlɑrm rɪˈport]',
     taiwanPhonetic: '洛格 / 額拉姆 瑞波特',
     description: '查詢歷史操作紀錄與統計異常發生頻率',
     lectureNarrationZh:
@@ -511,7 +511,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Manual / Data Viewer',
     spokenEnglish: 'Manual and Data Viewer',
     chinese: '操作手冊／資料檢視器',
-    kkPhonetic: '[ˋmænjʊəl ˋdetə ˋvjuɚ]',
+    kkPhonetic: '[ˈmænjʊəl ˈdetə ˈvjuɚ]',
     taiwanPhonetic: '曼紐歐 / 戴塔 維優爾',
     description: '內建電子說明書與檢測數據檢視工具',
     lectureNarrationZh:
@@ -543,7 +543,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Initial',
     spokenEnglish: 'Initial',
     chinese: '初始化（原點復歸）',
-    kkPhonetic: '[ɪˋnɪʃəl]',
+    kkPhonetic: '[ɪˈnɪʃəl]',
     taiwanPhonetic: '以尼秀',
     description: '開機或異常排除後，讓所有機構回到原點基準位',
     lectureNarrationZh:
@@ -575,7 +575,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Lot End / Main Process',
     spokenEnglish: 'Lot End and Main Process',
     chinese: '結批／主製程',
-    kkPhonetic: '[lɑt ɛnd men ˋprɑsɛs]',
+    kkPhonetic: '[lɑt ɛnd men ˈprɑsɛs]',
     taiwanPhonetic: '拉特 恩德 / 梅恩 普羅賽斯',
     description: '結束當前批號生產結算／執行主要檢測流程',
     lectureNarrationZh:
@@ -591,7 +591,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Sucker Manager',
     spokenEnglish: 'Sucker Manager',
     chinese: '吸嘴管理',
-    kkPhonetic: '[ˋsʌkɚ ˋmænɪdʒɚ]',
+    kkPhonetic: '[ˈsʌkɚ ˈmænɪdʒɚ]',
     taiwanPhonetic: '薩克 麥尼居爾',
     description: '設定與管理取放料吸嘴（Nozzle）的參數與壽命',
     lectureNarrationZh:
@@ -607,7 +607,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Die Jump Recipe',
     spokenEnglish: 'Die Jump Recipe',
     chinese: '跳晶粒配方',
-    kkPhonetic: '[daɪ dʒʌmp ˋrɛsəpi]',
+    kkPhonetic: '[daɪ dʒʌmp ˈrɛsəpi]',
     taiwanPhonetic: '戴 醬普 瑞瑟批',
     description: '設定特定基板不需檢測的晶粒位置配方檔',
     lectureNarrationZh:
@@ -623,7 +623,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Golden Sample',
     spokenEnglish: 'Golden Sample',
     chinese: '黃金標準樣本',
-    kkPhonetic: '[ˋgoldən ˋsæmpəl]',
+    kkPhonetic: '[ˈgoldən ˈsæmpəl]',
     taiwanPhonetic: '勾登 散婆',
     description: '用於校正與驗證機台檢測準確度的標準良品',
     lectureNarrationZh:
@@ -657,7 +657,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'EC IO Trigger',
     spokenEnglish: 'EC I O Trigger',
     chinese: '設備常數（EC）輸入輸出觸發訊號',
-    kkPhonetic: '[i si aɪ o ˋtrɪgɚ]',
+    kkPhonetic: '[i si aɪ o ˈtrɪgɚ]',
     taiwanPhonetic: 'EC I O 吹格',
     description: '設備常數（Equipment Constant）對應的 I/O 觸發交握訊號',
     lectureNarrationZh:
@@ -673,7 +673,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Insp Result Map',
     spokenEnglish: 'Inspection Result Map',
     chinese: '檢測結果圖（整片 OK/NG 分佈圖）',
-    kkPhonetic: '[ɪnˋspɛkʃən rɪˋzʌlt mæp]',
+    kkPhonetic: '[ɪnˈspɛkʃən rɪˈzʌlt mæp]',
     taiwanPhonetic: '因斯佩 瑞造特 麥普',
     description: '以矩陣圖視覺化顯示整片基板每顆晶粒的 OK / NG 判定分佈',
     lectureNarrationZh:
@@ -689,7 +689,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'PRESENT / PLACEMENT',
     spokenEnglish: 'Present and Placement',
     chinese: '在席（料件存在）／放置到位狀態',
-    kkPhonetic: '[ˋprɛzənt ˋplesmənt]',
+    kkPhonetic: '[ˈprɛzənt ˈplesmənt]',
     taiwanPhonetic: '普瑞森特 / 普雷斯門特',
     description: '在席感測（偵測料盒存在）與放置到位感測（確認已確實平放鎖定）',
     lectureNarrationZh:
@@ -705,7 +705,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Super User / Tool Sign Off',
     spokenEnglish: 'Super User and Tool Sign Off',
     chinese: '最高權限帳號／機台簽核驗收',
-    kkPhonetic: '[ˋsupɚ ˋjuzɚ tul saɪn ɔf]',
+    kkPhonetic: '[ˈsupɚ ˈjuzɚ tul saɪn ɔf]',
     taiwanPhonetic: '蘇珀 優瑟 / 圖爾 賽恩奧夫',
     description: '工程師最高權限登入帳號，以及機台修護後的正式簽核放行流程',
     lectureNarrationZh:
@@ -721,7 +721,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Location ID / Section / On-Duty Phone / Version / Cycle',
     spokenEnglish: 'Location ID, Section, Version, and Cycle',
     chinese: '機台位置編號／站別區域／值班電話／軟體版本／循環週期',
-    kkPhonetic: '[loˋkeʃən ˋsɛkʃən ˋvɝʒən ˋsaɪkəl]',
+    kkPhonetic: '[loˈkeʃən ˈsɛkʃən ˈvɝʒən ˈsaɪkəl]',
     taiwanPhonetic: '羅開宣 / 賽克宣 / 佛玄 / 賽扣',
     description: '系統資訊列必備欄位：機台位置編號、站別區域、值班聯絡電話、軟體版本與循環週期',
     lectureNarrationZh:
@@ -737,7 +737,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Control State (Remote)',
     spokenEnglish: 'Control State Remote',
     chinese: '控制狀態（遠端連線模式）',
-    kkPhonetic: '[kənˋtrol stet rɪˋmot]',
+    kkPhonetic: '[kənˈtrol stet rɪˈmot]',
     taiwanPhonetic: '康綽 斯泰特 瑞莫特',
     description: '控制狀態為「遠端連線模式」，由工廠自動化主機自動派工與控制',
     lectureNarrationZh:
@@ -756,7 +756,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Pre Jump Sensor',
     spokenEnglish: 'Pre Jump Sensor',
     chinese: '跳料前感測器',
-    kkPhonetic: '[pri dʒʌmp ˋsɛnsɚ]',
+    kkPhonetic: '[pri dʒʌmp ˈsɛnsɚ]',
     taiwanPhonetic: '普瑞 醬普 森瑟',
     description: '偵測料件在進入下一站前是否發生跳料或位置異常的感測器',
     lectureNarrationZh:
@@ -788,7 +788,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Inspection',
     spokenEnglish: 'Inspection',
     chinese: '檢測',
-    kkPhonetic: '[ɪnˋspɛkʃən]',
+    kkPhonetic: '[ɪnˈspɛkʃən]',
     taiwanPhonetic: '因斯佩克宣',
     description: '執行光學拍照與瑕疵判定的動作',
     lectureNarrationZh:
@@ -804,7 +804,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Tuning Light',
     spokenEnglish: 'Tuning Light',
     chinese: '調整光源',
-    kkPhonetic: '[ˋtjunɪŋ laɪt]',
+    kkPhonetic: '[ˈtjunɪŋ laɪt]',
     taiwanPhonetic: '圖寧 賴特',
     description: '調整同軸光、環形光或背光的亮度與均勻度，讓瑕疵特徵更明顯',
     lectureNarrationZh:
@@ -820,7 +820,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Inspection Teach',
     spokenEnglish: 'Inspection Teach',
     chinese: '檢測教導',
-    kkPhonetic: '[ɪnˋspɛkʃən titʃ]',
+    kkPhonetic: '[ɪnˈspɛkʃən titʃ]',
     taiwanPhonetic: '因斯佩克宣 替取',
     description: '在軟體中框選檢測區域、設定灰階值與判定公差標準',
     lectureNarrationZh:
@@ -836,7 +836,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Align',
     spokenEnglish: 'Align',
     chinese: '定位',
-    kkPhonetic: '[əˋlaɪn]',
+    kkPhonetic: '[əˈlaɪn]',
     taiwanPhonetic: '額賴恩',
     description: '透過基準點（Mark）進行影像對位，修正產品放置的角度與偏移',
     lectureNarrationZh:
@@ -852,7 +852,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Layout',
     spokenEnglish: 'Layout',
     chinese: '模板',
-    kkPhonetic: '[ˋle͵aʊt]',
+    kkPhonetic: '[ˈleˌaʊt]',
     taiwanPhonetic: '雷奧特',
     description: '產品的排列圖譜（如幾行幾列的矩陣排布）',
     lectureNarrationZh:
@@ -868,7 +868,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Layout Transfer',
     spokenEnglish: 'Layout Transfer',
     chinese: '模板轉換',
-    kkPhonetic: '[ˋle͵aʊt trænsˋfɝ]',
+    kkPhonetic: '[ˈleˌaʊt trænsˈfɝ]',
     taiwanPhonetic: '雷奧特 傳斯佛',
     description: '將設計圖檔（如 CAD/Map）轉換成機台可讀取的檢測模板格式',
     lectureNarrationZh:
@@ -884,7 +884,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Detect Empty',
     spokenEnglish: 'Detect Empty',
     chinese: '搜索／無（沒找到）',
-    kkPhonetic: '[dɪˋtɛkt ˋɛmpti]',
+    kkPhonetic: '[dɪˈtɛkt ˈɛmpti]',
     taiwanPhonetic: '迪泰克特 恩普提',
     description: '偵測該位置是否為空盤、無晶粒或找不到目標物',
     lectureNarrationZh:
@@ -918,7 +918,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Substrate Inspection',
     spokenEnglish: 'Substrate Inspection',
     chinese: '基板檢測',
-    kkPhonetic: '[ˋsʌbstret ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈsʌbstret ɪnˈspɛkʃən]',
     taiwanPhonetic: '薩布斯吹特 因斯佩克宣',
     description: '檢查載板（Substrate）表面是否有刮傷、髒污、異物或線路缺陷',
     lectureNarrationZh:
@@ -934,7 +934,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'C4 Bump Inspection',
     spokenEnglish: 'C4 Bump Inspection',
     chinese: '錫球檢測',
-    kkPhonetic: '[si for bʌmp ɪnˋspɛkʃən]',
+    kkPhonetic: '[si for bʌmp ɪnˈspɛkʃən]',
     taiwanPhonetic: '西佛 棒普 因斯佩克宣',
     description: '檢查覆晶凸塊（C4 Bump）錫球的有無、大小、共面度與偏移',
     lectureNarrationZh:
@@ -950,7 +950,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Die Inspection',
     spokenEnglish: 'Die Inspection',
     chinese: '晶粒檢測',
-    kkPhonetic: '[daɪ ɪnˋspɛkʃən]',
+    kkPhonetic: '[daɪ ɪnˈspɛkʃən]',
     taiwanPhonetic: '戴 因斯佩克宣',
     description: '檢查單顆晶片（Die）表面是否有崩角（Chipping）、裂痕（Crack）或髒污',
     lectureNarrationZh:
@@ -966,7 +966,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Couple Die Inspection',
     spokenEnglish: 'Couple Die Inspection',
     chinese: '複數晶粒檢測',
-    kkPhonetic: '[ˋkʌpəl daɪ ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈkʌpəl daɪ ɪnˈspɛkʃən]',
     taiwanPhonetic: '卡婆 戴 因斯佩克宣',
     description: '針對多顆晶粒並排（如雙晶粒封裝）的相對位置與外觀檢測',
     lectureNarrationZh:
@@ -982,7 +982,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Underfill Inspection',
     spokenEnglish: 'Underfill Inspection',
     chinese: '底膠檢測',
-    kkPhonetic: '[ˋʌndɚ͵fɪl ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈʌndɚˌfɪl ɪnˈspɛkʃən]',
     taiwanPhonetic: '安德菲爾 因斯佩克宣',
     description: '檢查晶片底部填充膠（Underfill）的溢膠範圍、爬膠高度與氣泡缺膠',
     lectureNarrationZh:
@@ -998,7 +998,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'PC Inspection',
     spokenEnglish: 'P C Inspection',
     chinese: '被動元件檢測',
-    kkPhonetic: '[pi si ɪnˋspɛkʃən]',
+    kkPhonetic: '[pi si ɪnˈspɛkʃən]',
     taiwanPhonetic: '批西 因斯佩克宣',
     description: '檢查基板上的電容、電阻等被動元件（Passive Component）是否缺件、立碑或偏移',
     lectureNarrationZh:
@@ -1014,7 +1014,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'Lid Inspection',
     spokenEnglish: 'Lid Inspection',
     chinese: '散熱片檢測',
-    kkPhonetic: '[lɪd ɪnˋspɛkʃən]',
+    kkPhonetic: '[lɪd ɪnˈspɛkʃən]',
     taiwanPhonetic: '利德 因斯佩克宣',
     description: '檢查封裝頂部金屬散熱蓋（Lid）的外觀、平整度與貼合狀況',
     lectureNarrationZh:
@@ -1030,7 +1030,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'OCV Inspection',
     spokenEnglish: 'O C V Inspection',
     chinese: '字元檢測（品質驗證）',
-    kkPhonetic: '[o si vi ɪnˋspɛkʃən]',
+    kkPhonetic: '[o si vi ɪnˈspɛkʃən]',
     taiwanPhonetic: '歐西威 因斯佩克宣',
     description: '光學字元驗證（Optical Character Verification），比對雷射雕刻文字品質是否清晰、有無缺角',
     lectureNarrationZh:
@@ -1046,7 +1046,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'OCR Inspection',
     spokenEnglish: 'O C R Inspection',
     chinese: '字元辨識（內容讀取）',
-    kkPhonetic: '[o si ɑr ɪnˋspɛkʃən]',
+    kkPhonetic: '[o si ɑr ɪnˈspɛkʃən]',
     taiwanPhonetic: '歐西阿 因斯佩克宣',
     description: '光學字元辨識（Optical Character Recognition），讀取並辨識產品表面印製的英數字批號內容',
     lectureNarrationZh:
@@ -1062,7 +1062,7 @@ export const AOI_PDF_LECTURE_ITEMS: AoiLectureItem[] = [
     english: 'CU Pad',
     spokenEnglish: 'Copper Pad',
     chinese: '銅墊檢測（無銅墊）',
-    kkPhonetic: '[ˋkɑpɚ pæd]',
+    kkPhonetic: '[ˈkɑpɚ pæd]',
     taiwanPhonetic: '卡珀 派德',
     description: '檢查基板上的銅接墊（Copper Pad）是否有氧化、髒污或缺損（部分機型標註無銅墊項目）',
     lectureNarrationZh:

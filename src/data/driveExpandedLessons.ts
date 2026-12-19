@@ -205,13 +205,13 @@ const RAW_DRIVE_EXPANDED_ENTRIES: RawExpandedEntry[] = [
     english: 'Clean the optical sensor.',
     chinese: '清潔這個光學感測器。',
     components: { subject: '', action: 'Clean', bridge: 'the', object: 'optical sensor' },
-    phonetic: '【 克-林 ｜ 德 ｜ 阿普-提口 ｜ 仙-瑟 】',
-    memoryTrick: 'Clean（克林＝擦乾淨）＋ optical sensor（阿普提口仙瑟＝光學感測器）。',
+    phonetic: '【 克-林 ｜ 德 ｜ 阿普-提口 ｜ 森-瑟 】',
+    memoryTrick: 'Clean（克林＝擦乾淨）＋ optical sensor（阿普提口森瑟＝光學感測器）。',
     microStory: '晶圓到位卻一直偵測不到訊號，你用無塵拭紙沾一點酒精準備清理。你邊擦邊說 Clean the optical sensor.，一擦完感測紅燈馬上亮起來！',
     words: [
       ['Clean', '清潔', '/klin/', 'CLEAN', '克林'],
       ['optical', '光學的', '/ˈɑptɪkl/', 'OP-ti-cal', '阿普提口'],
-      ['sensor', '感測器', '/ˈsɛnsɚ/', 'SEN-sor', '仙瑟'],
+      ['sensor', '感測器', '/ˈsɛnsɚ/', 'SEN-sor', '森瑟'],
     ],
   },
   {

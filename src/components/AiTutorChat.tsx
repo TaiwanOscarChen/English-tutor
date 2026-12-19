@@ -726,7 +726,7 @@ export const AiTutorChat: React.FC<AiTutorChatProps> = ({ speechSpeed, onDecompo
       <div className="px-3 py-2 bg-amber-950/20 border-b border-amber-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px] shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/45 text-amber-300 font-black whitespace-nowrap shrink-0">
-            📅 今日實戰情境模擬
+            今日實戰情境模擬
           </span>
           <span className="text-slate-200 font-bold truncate">
             {todayTheme.weekdayLabel} · {todayTheme.scenarioTitle}

@@ -27,11 +27,12 @@ import {
   StoryBatchTopicId,
 } from '../types';
 import {
+  canAdaptSceneProtagonist,
   getAdaptedSceneDetails,
   MINI_STORY_THEME_META,
   STORY_BATCH_TOPICS,
 } from '../data/driveMiniStories';
-import { speakEnglish } from '../utils/speech';
+import { speakEnglish, stopAllSpeech } from '../utils/speech';
 import {
   playClickSound,
   playDriveSpeakStartCue,
@@ -275,7 +276,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
   return (
     <div
       id="drive-mini-story-library"
-      className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto pr-0.5 text-left"
+      className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-y-auto pr-0.5 pb-28 text-left"
     >
       {/* Top Bar: Header + Bedtime 3-Min Mode + AI Theme Generator + HUD Shortcut */}
       <div className="shrink-0 rounded-2xl bg-slate-900/90 border border-slate-800 px-3 py-2.5 space-y-2">
@@ -344,16 +345,6 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               <Moon className="w-3.5 h-3.5 shrink-0" />
               <span>{isBedtimeMode ? '睡前模式中 (0.85x·1篇即停)' : '睡前 3 分鐘'}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={onOpenHud}
-              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
-              title="以純黑防眩光行車安全 HUD 播放本篇迷你故事"
-            >
-              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-              <span>純黑 HUD</span>
-            </button>
           </div>
         </div>
 
@@ -398,7 +389,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                     : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-slate-600'
                 }`}
               >
-                {topic.emoji} {topic.label}
+                {topic.label}
               </button>
             ))}
           </div>
@@ -488,27 +479,9 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              {activeStory.isDailyAi ? (
-                <span className="px-2.5 py-0.5 rounded-md text-xs font-black bg-amber-400/20 text-amber-300 border border-amber-400/50">
-                  {activeStory.dailyTag || '今日新故事'}
-                </span>
-              ) : activeStory.isDailyFeatured ? (
-                <span className="px-2.5 py-0.5 rounded-md text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-400/45">
-                  {activeStory.dailyTag || '今日精選'}
-                </span>
-              ) : (
-                <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">
-                  {activeStory.themeLabel}
-                </span>
-              )}
-              <span className="text-xs sm:text-sm font-mono text-slate-300">
-                {activeStory.durationLabel} · 4 幕 4 句
+              <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">
+                {activeStory.themeLabel}
               </span>
-              {isBedtimeMode && (
-                <span className="px-2.5 py-0.5 rounded-md text-xs font-black bg-indigo-500/25 text-indigo-200 border border-indigo-400/50">
-                  0.85x 靜音助眠
-                </span>
-              )}
               <span
                 className={`px-2.5 py-0.5 rounded-md text-xs font-black font-mono border ${
                   activeRound === 2
@@ -517,8 +490,11 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                 }`}
               >
                 {activeRound === 1
-                  ? `第 1 輪說書 · 第 ${activeSceneIndex + 1}/4 幕`
-                  : `第 2 輪過電影 · 第 ${activeSceneIndex + 1}/4 幕`}
+                  ? `說書 · 第 ${activeSceneIndex + 1}/4 幕`
+                  : `過電影 · 第 ${activeSceneIndex + 1}/4 幕`}
+              </span>
+              <span className="text-xs font-mono text-slate-400">
+                {activeStory.durationLabel}{isBedtimeMode ? ' · 靜音助眠' : ''}
               </span>
             </div>
             <h3 className="text-lg sm:text-xl font-black text-white leading-snug">
@@ -580,47 +556,74 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
         {/* Feature 2 (換主角改編) + Feature 3 (4 關鍵詞複述) Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
           {/* Protagonist Switch */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs sm:text-sm font-bold text-slate-300 flex items-center gap-1 whitespace-nowrap">
-              <RefreshCw className="w-3 h-3 text-cyan-400 shrink-0" />
-              <span>換主角改編：</span>
-            </span>
-            <div
-              className="inline-flex items-center rounded-xl bg-slate-950 p-0.5 border border-slate-800"
-              role="group"
-              aria-label="換主角改編開關"
-            >
-              {(
-                [
-                  { id: 'original', label: '原句' },
-                  { id: 'I', label: 'I 我' },
-                  { id: 'We', label: 'We 我們' },
-                ] as Array<{ id: DriveMiniStoryProtagonist; label: string }>
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  id={`story-protagonist-${opt.id}`}
-                  type="button"
-                  aria-pressed={protagonist === opt.id}
-                  onClick={() => {
-                    playClickSound();
-                    onChangeProtagonist(opt.id);
-                    const previewEn = getAdaptedSceneDetails(activeScene, opt.id).english;
-                    if (!isPlaying && previewEn) {
-                      speakEnglish(previewEn, isBedtimeMode ? 0.85 : 0.92);
-                    }
-                  }}
-                  className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                    protagonist === opt.id
-                      ? 'bg-amber-400 text-slate-950 font-black'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
+          {(() => {
+            const isAdaptable = canAdaptSceneProtagonist(activeScene);
+            return (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-xs sm:text-sm font-bold text-slate-300 flex items-center gap-1 whitespace-nowrap">
+                  <RefreshCw className="w-3 h-3 text-cyan-400 shrink-0" />
+                  <span>換主角改編：</span>
+                </span>
+                <div
+                  className="inline-flex items-center rounded-xl bg-slate-950 p-0.5 border border-slate-800"
+                  role="group"
+                  aria-label="換主角改編開關"
                 >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+                  {(
+                    [
+                      { id: 'original', label: '原句' },
+                      { id: 'I', label: 'I 我' },
+                      { id: 'We', label: 'We 我們' },
+                    ] as Array<{ id: DriveMiniStoryProtagonist; label: string }>
+                  ).map((opt) => {
+                    const isDisabled = !isAdaptable && opt.id !== 'original';
+                    const isSelected = isAdaptable ? protagonist === opt.id : opt.id === 'original';
+                    return (
+                      <button
+                        key={opt.id}
+                        id={`story-protagonist-${opt.id}`}
+                        type="button"
+                        disabled={isDisabled}
+                        aria-pressed={isSelected}
+                        title={
+                          isDisabled
+                            ? '本句為固定問句／狀態句，保留原句最自然'
+                            : `切換為「${opt.label}」視角`
+                        }
+                        onClick={() => {
+                          if (isDisabled) return;
+                          playClickSound();
+                          stopAllSpeech();
+                          onChangeProtagonist(opt.id);
+                          const previewEn = getAdaptedSceneDetails(activeScene, opt.id).english;
+                          if (!isPlaying && previewEn) {
+                            speakEnglish(previewEn, isBedtimeMode ? 0.85 : 0.92);
+                          }
+                        }}
+                        className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
+                          isDisabled
+                            ? 'text-slate-600 cursor-not-allowed opacity-55'
+                            : isSelected
+                            ? 'bg-amber-400 text-slate-950 font-black cursor-pointer'
+                            : 'text-slate-300 hover:text-white cursor-pointer'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isAdaptable && (
+                  <span
+                    data-testid="story-protagonist-fixed-badge"
+                    className="px-2 py-0.5 rounded-md bg-slate-800/90 border border-slate-700 text-[11px] font-bold text-slate-400 whitespace-nowrap"
+                  >
+                    本句為固定問句
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Role-Play 3-Step Immersion + Keyword Retell Toggle + Paul Nation 4-3-2 Mini Fluency Challenge */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -860,7 +863,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   </div>
                   <div className="space-y-1">
                     <h4 className="text-base sm:text-lg font-black text-emerald-200">
-                      🎉 20 → 15 → 10 秒流利度三輪過關！
+                      20 → 15 → 10 秒流利度三輪過關！
                     </h4>
                     <p className="text-xs text-slate-300">
                       你剛剛用 3 輪加速把《{activeStory.title}》自然講完，這 4 句英文已經轉成口語反射！
@@ -944,7 +947,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                       <span
                         className={`px-2.5 py-0.5 rounded-lg border text-xs font-black ${currentRoundMeta.badgeClass}`}
                       >
-                        🏃 {currentRoundMeta.title}
+                        {currentRoundMeta.title}
                       </span>
                       <span className="text-xs text-slate-300 font-bold">
                         {currentRoundMeta.guidance}
@@ -1029,7 +1032,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                         <span>
                           {fluencyRoundIdx < FLUENCY_ROUNDS.length - 1
                             ? `講完了！直接進第 ${fluencyRoundIdx + 2} 輪 (${FLUENCY_ROUNDS[fluencyRoundIdx + 1].seconds}s)`
-                            : '講完了！過關慶祝 🎉'}
+                            : '講完了！過關慶祝'}
                         </span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
@@ -1175,7 +1178,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                 { id: 'workplace', label: '原廠溝通' },
                 { id: 'daily', label: '生活通勤' },
                 { id: 'moto', label: '重機週末' },
-                { id: 'ai', label: `✨ AI 今日新故事 (${aiStoriesCount})` },
+                { id: 'ai', label: `AI 今日新故事 (${aiStoriesCount})` },
               ] as Array<{ id: MiniStoryCatalogFilter; label: string }>
             ).map((f) => (
               <button
@@ -1200,7 +1203,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
         {filteredStoryEntries.length === 0 ? (
           <div className="rounded-xl bg-slate-900/75 border border-slate-800 p-4 text-center text-xs text-slate-400">
             {catalogFilter === 'ai'
-              ? '目前還沒有 AI 生成的新故事，點擊上方「✨ AI 再寫一篇新故事」立即創作！'
+              ? '目前還沒有 AI 生成的新故事，點擊上方「AI 再寫 1 篇」立即創作！'
               : '此分類暫無故事'}
           </div>
         ) : (
@@ -1237,9 +1240,9 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                         }`}
                       >
                         {story.isDailyAi
-                          ? story.dailyTag || '✨ 今日新故事'
+                          ? (story.dailyTag || '今日新故事').replace(/^✨\s*/, '')
                           : story.isDailyFeatured
-                          ? story.dailyTag || '📅 今日精選'
+                          ? (story.dailyTag || '今日精選').replace(/^📅\s*/, '')
                           : story.themeLabel}
                       </span>
                       <span className="text-[10px] font-mono text-slate-400 tabular-nums">

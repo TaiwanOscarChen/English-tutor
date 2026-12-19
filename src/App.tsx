@@ -37,6 +37,7 @@ import {
   CAREER_XP_UPDATED_EVENT,
   type CareerXpState,
 } from './config/learnerProfile';
+import { PROGRESS_BACKUP_RESTORED_EVENT } from './utils/progressBackup';
 
 // Resilient dynamic import helper: retries once and triggers single safe reload on stale chunk mismatch
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -327,6 +328,20 @@ export default function App() {
       queueAutoServerSync(2000);
     } catch {}
   };
+  useEffect(() => {
+    const handleGlobalSpeedApplied = (e: Event) => {
+      const next = (e as CustomEvent)?.detail?.speed;
+      if (typeof next === 'number' && Number.isFinite(next) && next >= 0.6 && next <= 1.4) {
+        const saved = saveGlobalSpeechSpeed(next);
+        setSpeechSpeedState(saved);
+        try {
+          globalOfflineSpeechPlaylist.updateConfig({ speechSpeed: saved });
+        } catch {}
+      }
+    };
+    window.addEventListener('fse-global-speed-applied', handleGlobalSpeedApplied);
+    return () => window.removeEventListener('fse-global-speed-applied', handleGlobalSpeedApplied);
+  }, []);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [progressChargeKey, setProgressChargeKey] = useState<number>(0);
 
@@ -1045,6 +1060,73 @@ export default function App() {
     return () => window.removeEventListener('fse-server-synced', handleServerSynced);
   }, []);
 
+  // 當使用者於「進階：備份與還原」成功匯入 JSON 或同步碼時，立即熱更新全站 React 狀態（無須手動重整，避免舊狀態回寫覆蓋）
+  useEffect(() => {
+    const handleBackupRestored = () => {
+      if (!isMountedRef.current) return;
+      try {
+        const readJsonArray = <T,>(key: string): T[] | null => {
+          const raw = localStorage.getItem(key);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed) ? (parsed as T[]) : null;
+        };
+
+        const restoredBookmarks = readJsonArray<Lesson>('fse_bookmarks');
+        if (restoredBookmarks) setBookmarkedLessons(restoredBookmarks);
+
+        const restoredVisited = readJsonArray<string>('fse_visited_lessons');
+        if (restoredVisited) setVisitedLessonIds(restoredVisited);
+
+        const restoredReadArt = readJsonArray<string>('fse_read_articles');
+        if (restoredReadArt) setReadArticleIds(restoredReadArt);
+
+        const restoredBookmarkedArt = readJsonArray<string>('fse_bookmarked_articles');
+        if (restoredBookmarkedArt) setBookmarkedArticleIds(restoredBookmarkedArt);
+
+        const restoredStreakRaw = localStorage.getItem('fse_streak');
+        if (restoredStreakRaw !== null) {
+          const parsedStreak = parseInt(restoredStreakRaw, 10);
+          if (Number.isFinite(parsedStreak) && parsedStreak >= 0) {
+            setStreakCount(parsedStreak);
+          }
+        }
+
+        const restoredImportedVocab = readJsonArray<VocabItem>('fse_imported_vocab');
+        if (restoredImportedVocab) setImportedVocab(restoredImportedVocab);
+
+        const restoredImportedLessons = readJsonArray<Lesson>('fse_imported_lessons');
+        if (restoredImportedLessons) setImportedLessons(restoredImportedLessons);
+
+        const savedDiag = localStorage.getItem('fse_user_diagnostics');
+        if (savedDiag) {
+          try {
+            const parsedDiag = JSON.parse(savedDiag);
+            if (parsedDiag && typeof parsedDiag === 'object') setDiagnostics(parsedDiag);
+          } catch {}
+        }
+
+        const savedShift = localStorage.getItem('fse_shift_settings');
+        if (savedShift) {
+          try {
+            const parsedShift = JSON.parse(savedShift);
+            if (parsedShift && typeof parsedShift === 'object') setShiftSettings(parsedShift);
+          } catch {}
+        }
+
+        setSrsMap(loadSrsMap());
+        setCareerXp(loadCareerXp());
+        setWeeklyGrowthSummary(getWeeklyGrowthSummary(getTaiwanDateString()));
+        const restoredSpeed = getStoredGlobalSpeechSpeed(0.85);
+        setSpeechSpeedState(restoredSpeed);
+        globalOfflineSpeechPlaylist.updateConfig({ speechSpeed: restoredSpeed });
+      } catch {}
+    };
+
+    window.addEventListener(PROGRESS_BACKUP_RESTORED_EVENT, handleBackupRestored);
+    return () => window.removeEventListener(PROGRESS_BACKUP_RESTORED_EVENT, handleBackupRestored);
+  }, []);
+
   const handleUpdateShiftSettings = (nextSettings: ShiftSettings) => {
     setShiftSettings(nextSettings);
     try {
@@ -1312,7 +1394,7 @@ export default function App() {
           lessonId: unit.id,
           title: unit.scenario,
           sentence: unit.english_sentence,
-          tag: unit.dailyTag || `✨ 今日新句 (${formatTaiwanMonthDay(unit.dailyDate || getTaiwanDateString())})`,
+          tag: unit.dailyTag || `今日新句 (${formatTaiwanMonthDay(unit.dailyDate || getTaiwanDateString())})`,
         });
       }
 
@@ -1504,7 +1586,7 @@ export default function App() {
             jumpToUnit: options?.jumpToUnit ?? true,
             showBanner: true,
           });
-          setDailyGenerateMessage(`✨ 已生成今日新單元：${res.lesson.english_sentence}`);
+          setDailyGenerateMessage(`已生成今日新單元：${res.lesson.english_sentence}`);
           return true;
         } else {
           setDailyGenerateMessage(res.error || '生成暫時無法完成，請稍後再試');
@@ -2200,6 +2282,8 @@ export default function App() {
                 setIsSpeedDrillOpen(true);
               }}
               onOpenPreferences={() => setIsPreferencesOpen(true)}
+              todayMicroDoneCount={todayMicroDoneCount}
+              dailyMicroGoal={DAILY_MICRO_GOAL_COUNT}
             />
           ) : (
             <div className="sticky top-0 z-40 w-full bg-slate-950/95 border-b border-slate-800/90 backdrop-blur-md shrink-0">
@@ -2556,34 +2640,6 @@ export default function App() {
                               : '已清空'}
                           </span>
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playSnap();
-                            stopAllSpeech();
-                            setIsSpeedDrillOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black border border-amber-400/45 bg-amber-400/12 hover:bg-amber-400/22 active:scale-[0.98] text-amber-300 transition-all cursor-pointer whitespace-nowrap shrink-0"
-                          title="30 秒聽音搶答"
-                        >
-                          <Zap className="w-3 h-3 text-amber-400 shrink-0" />
-                          <span>30秒搶答</span>
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playSnap();
-                            toggleMinimalMode();
-                          }}
-                          className="px-2 py-0.5 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900/80 border border-transparent hover:border-slate-800 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                          title="隱藏頂部導覽列"
-                        >
-                          極簡專注
-                        </button>
                       </div>
                     </div>
                     );
@@ -2604,7 +2660,7 @@ export default function App() {
                           <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
                           <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span className="font-black text-amber-200 whitespace-nowrap">
-                              ✨ 今日限定新單元已自動送達
+                              今日限定新單元已自動送達
                             </span>
                             <span className="text-[11px] font-mono text-cyan-200 truncate">
                               {dailyArrivalBanner.sentence}
@@ -2848,7 +2904,7 @@ export default function App() {
                                       </span>
                                     ) : mLesson.isAiDaily ? (
                                       <span className="px-1 py-0.5 rounded bg-amber-400/20 text-amber-200 font-bold text-[9px] leading-none">
-                                        ✨ AI新句
+                                        AI新句
                                       </span>
                                     ) : isDue ? (
                                       <span className="text-amber-300 font-bold text-[9px]">待複習</span>
@@ -2942,7 +2998,7 @@ export default function App() {
                     <LessonCard
                       lesson={
                         currentDailyLesson && !currentDailyLesson.dailyTag && dailyPack.newLessonIds.includes(currentDailyLesson.id)
-                          ? { ...currentDailyLesson, dailyTag: `✨ 今日新句 (${dailyPack.mmdd})` }
+                          ? { ...currentDailyLesson, dailyTag: `今日新句 (${dailyPack.mmdd})` }
                           : currentDailyLesson
                       }
                       speechSpeed={speechSpeed}
@@ -3187,7 +3243,7 @@ export default function App() {
                           }}
                           className={`py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs transition-colors duration-150 flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
                             isSelected
-                              ? 'bg-amber-400 text-slate-950 font-semibold shadow-md shadow-amber-500/20'
+                              ? 'bg-amber-400 text-slate-950 font-bold shadow-md shadow-amber-500/20'
                               : 'font-bold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
                           }`}
                         >

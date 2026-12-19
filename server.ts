@@ -953,6 +953,10 @@ async function synthesizeViaEdgeNeuralTts(
   const effectiveBakedRate = Number(Math.max(0.68, Math.min(1.24, 1 + clampedPercent / 100)).toFixed(2));
 
   for (const candidate of candidates) {
+    const edgeCooldownKey = `edge:${candidate.voice}`;
+    if (isTtsModelCoolingDown(edgeCooldownKey)) {
+      continue;
+    }
     const inst = new MsEdgeTTS();
     try {
       const buf = await withTimeout(
@@ -973,13 +977,16 @@ async function synthesizeViaEdgeNeuralTts(
           }
           return Buffer.concat(chunks);
         })(),
-        6500,
+        3800,
         `EdgeNeural:${candidate.voice}`
       );
       if (buf.length > 256 && isValidMpegAudioBuffer(buf)) {
+        ttsCongestionCooldown.delete(edgeCooldownKey);
         return { buffer: buf, voiceName: candidate.voice, bakedRate: effectiveBakedRate };
       }
+      markTtsModelCongested(edgeCooldownKey, 5 * 60 * 1000);
     } catch {
+      markTtsModelCongested(edgeCooldownKey, 5 * 60 * 1000);
       // Try secondary neural voice seamlessly
     } finally {
       try {
@@ -1015,7 +1022,11 @@ function wrapPcmAsWavIfNeeded(rawBuf: Buffer, inlineMime: string): Buffer {
 
 app.get("/api/tts", ttsRateLimiter, async (req, res) => {
   try {
-    const rawText = String(req.query.text || "")
+    const rawQueryText = String(req.query.text || "");
+    if (rawQueryText.length > 1200) {
+      return res.status(400).json({ error: "Text parameter exceeds maximum allowed length (1200 chars)" });
+    }
+    const rawText = rawQueryText
       .replace(/[\x00-\x1F\x7F]/g, " ")
       .replace(/\s+/g, " ")
       .trim()
@@ -1174,10 +1185,23 @@ app.get("/api/tts", ttsRateLimiter, async (req, res) => {
                   errLower.includes("503") ||
                   errLower.includes("unavailable") ||
                   errLower.includes("timed out");
-                if (isQuotaOrRate) {
+                const isUnsupportedOrInvalid =
+                  errLower.includes("404") ||
+                  errLower.includes("400") ||
+                  errLower.includes("403") ||
+                  errLower.includes("not found") ||
+                  errLower.includes("invalid") ||
+                  errLower.includes("unsupported") ||
+                  errLower.includes("permission");
+                if (isUnsupportedOrInvalid) {
+                  // Model unavailable/unsupported: cool down 30 minutes so requests never stall repeatedly
+                  markTtsModelCongested(neuralModel, 30 * 60 * 1000);
+                } else if (isQuotaOrRate) {
                   // Daily/rate quota hit: cool down 15 minutes so Tier 2 Edge Neural TTS responds instantaneously (<300ms)
                   markTtsModelCongested(neuralModel, 15 * 60 * 1000);
                 } else if (isUnavailable) {
+                  markTtsModelCongested(neuralModel, 2 * 60 * 1000);
+                } else {
                   markTtsModelCongested(neuralModel, 60 * 1000);
                 }
               }
@@ -2853,10 +2877,15 @@ app.post("/api/analyze-speech", async (req, res) => {
 
 // POST /api/error-code-handover - AI Machine Error Code & Emergency Handover Sentence Generator
 app.post("/api/error-code-handover", async (req, res) => {
-  const errorCode = String(req.body?.errorCode || "ALM-01").trim().slice(0, 60);
+  const rawCodeInput = typeof req.body?.errorCode === "string" ? req.body.errorCode.trim() : "";
+  const rawDescInput = typeof req.body?.issueDescription === "string" ? req.body.issueDescription.trim() : "";
+  if (!rawCodeInput && !rawDescInput) {
+    return res.status(400).json({ error: "請輸入機台警報代碼或異常描述" });
+  }
+  const errorCode = (rawCodeInput || "ALM-01").slice(0, 60);
   const machineType = String(req.body?.machineType || "Process Chamber").trim().slice(0, 80);
   const issueDescription = sanitizeTextToPublicSafe(
-    String(req.body?.issueDescription || "機台訊號異常與傳輸停滯").trim().slice(0, 400)
+    (rawDescInput || "機台訊號異常與傳輸停滯").slice(0, 400)
   ).text || "機台訊號異常與傳輸停滯";
   const defaultHandover = {
     errorCode: errorCode || "ALM-01",
@@ -4420,6 +4449,13 @@ app.post("/api/chat", async (req, res) => {
 app.post("/api/chat-stream", async (req, res) => {
   const { messages, userQuestion, message } = req.body || {};
   const resolvedQuestion = userQuestion ?? message;
+  const trimmedQuestion = typeof resolvedQuestion === "string" ? resolvedQuestion.trim() : "";
+  const hasHistory =
+    Array.isArray(messages) &&
+    messages.some((m: any) => typeof m?.content === "string" && m.content.trim().length > 0);
+  if (!trimmedQuestion && !hasHistory) {
+    return res.status(400).json({ error: "請輸入想詢問的英文問題" });
+  }
   const defaultReply = "我是 FSE 晶圓級英文導師！記住無塵室核心法則：先抓『主角 (S)』加『動作 (V)』，例如「We replace the valve.（我們更換閥門）」，溝通迅速又精準！";
 
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");

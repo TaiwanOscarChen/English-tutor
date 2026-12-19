@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lesson } from '../types';
-import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen, Gauge } from 'lucide-react';
+import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, XCircle, AlertTriangle, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen, Gauge } from 'lucide-react';
 import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, stopAllSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
 import { playLaserScanSound, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
 import { playSnap, playSuccess, playError, getStoredAnnotationLevel, ANNOTATION_LEVEL_CHANGED_EVENT, recordTodayActivity } from '../utils/uiSound';
@@ -9,7 +9,7 @@ import { getLessonPracticeQuestions } from '../utils/lessonQuizHelper';
 import { getLessonAllSentences, getSentenceComponents, getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { getLessonMicroStory } from '../utils/microStoryHelper';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
-import { lookupWordDefinition, getWordKKPhonetic, getSentenceKKPhonetic } from '../utils/wordDictionary';
+import { lookupWordDefinitionWithContext, getWordKKPhonetic, getSentenceKKPhonetic } from '../utils/wordDictionary';
 import { InteractiveSentenceViewer, AnnotationLevel, InteractiveSentenceViewerHandle } from './InteractiveSentenceViewer';
 import { SvoLegoFactory } from './SvoLegoFactory';
 import { GoldStarburst } from './GoldStarburst';
@@ -1144,7 +1144,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       const words = english.split(/\s+/).filter(Boolean);
       const lookedUp = words
         .map((w) =>
-          lookupWordDefinition(w)
+          lookupWordDefinitionWithContext(w, currentSentence.english)
             ?.translation?.replace(/\s*[\(（][^\)）]*[\)）]/g, '')
             .split('/')[0]
             ?.trim()
@@ -1488,9 +1488,9 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             {(lesson.isAiDaily || lesson.dailyTag) && (
               <span
                 className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/45 text-amber-200 text-[10px] font-black whitespace-nowrap shrink-0"
-                title={lesson.weekdayTheme ? `AI 每日主題：${lesson.weekdayTheme}` : 'Gemini 每日自動生成新單元'}
+                title={lesson.weekdayTheme ? `AI 每日主題：${lesson.weekdayTheme}` : '今日精選新單元'}
               >
-                {lesson.dailyTag || '✨ 今日新句'}
+                {(lesson.dailyTag || '今日新句').replace(/^✨\s*/, '')}
               </span>
             )}
             {isVisited && (
@@ -1520,20 +1520,6 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             >
               <Star className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-amber-400 text-amber-400' : ''}`} />
             </button>
-            {onOpenBeginnerGuide && (
-              <button
-                type="button"
-                onClick={() => {
-                  playSnap();
-                  onOpenBeginnerGuide();
-                }}
-                className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-amber-300 border border-slate-800 text-[10px] font-bold items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="30 秒學習指南與 KK 速查"
-              >
-                <HelpCircle className="w-3 h-3 shrink-0" />
-                <span>指南</span>
-              </button>
-            )}
           </div>
 
           {/* Minimalist Header Actions: Level Picker + More Menu */}
@@ -1696,7 +1682,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       onClick={() => handleSelectSentencePattern(idx)}
                       className={`flex-1 py-1.5 px-2 rounded-md text-xs transition-colors duration-150 cursor-pointer text-center whitespace-nowrap truncate min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                         isCurSentence
-                          ? 'bg-amber-400 text-slate-950 font-semibold shadow-xs'
+                          ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
                           : 'font-bold text-slate-300 hover:text-white hover:bg-slate-800/60'
                       }`}
                     >
@@ -2304,11 +2290,11 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                       {
                         role: 'object',
                         code: isLinkingAction ? 'C' : 'O',
-                        stepLabel: `${(hasExplicitSubject ? 1 : 0) + 1 + (hasExplicitBridge ? 1 : 0) + 1}. ${isLinkingAction ? '狀態' : '東西'}`,
-                        shortRole: isLinkingAction ? '狀態' : '東西',
+                        stepLabel: `${(hasExplicitSubject ? 1 : 0) + 1 + (hasExplicitBridge ? 1 : 0) + 1}. ${isLinkingAction ? '狀態（形容詞）' : '東西'}`,
+                        shortRole: isLinkingAction ? '狀態（形容詞）' : '東西',
                         hint: isLinkingAction
-                          ? '說明主角目前的狀態（如就緒、正常、完成），落在句尾。'
-                          : '動作作用的設備零件、感測器或系統目標，落在句尾。',
+                          ? '說明主角目前的狀態（形容詞，如準備好了、正常、完成），落在句尾。'
+                          : '動作作用的對象或目標，落在句尾。',
                         details: objectDetails,
                         theme: {
                           stripe: 'border-l-2 border-l-emerald-400/60',
@@ -2705,15 +2691,18 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           >
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0 flex-1">
-                                <span className="font-black text-amber-300 whitespace-nowrap shrink-0">
-                                  ⚠️ 台式直譯防踩雷
+                                <span className="font-black text-amber-300 whitespace-nowrap shrink-0 inline-flex items-center gap-1">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                                  <span>台式直譯防踩雷</span>
                                 </span>
-                                <span className="font-en text-rose-300/95 line-through decoration-rose-400/80 break-words">
-                                  ❌ {chinglishAlert.wrongEn}
+                                <span className="font-en text-rose-300/95 line-through decoration-rose-400/80 break-words inline-flex items-center gap-1">
+                                  <XCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                                  <span>{chinglishAlert.wrongEn}</span>
                                 </span>
                                 <span className="text-slate-500 font-bold" aria-hidden="true">→</span>
-                                <span className="font-en font-extrabold text-emerald-300 break-words">
-                                  ✅ {chinglishAlert.rightEn}
+                                <span className="font-en font-extrabold text-emerald-300 break-words inline-flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                                  <span>{chinglishAlert.rightEn}</span>
                                 </span>
                               </div>
                               <button
@@ -3140,7 +3129,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                           .replace(/[.,!?]/g, '')
                                           .split(/\s+/)
                                           .map((w) =>
-                                            lookupWordDefinition(w)
+                                            lookupWordDefinitionWithContext(w, cleanOptEng)
                                               ?.translation?.replace(/\s*[\(（][^\)）]*[\)）]/g, '')
                                               .split('/')[0]
                                               ?.trim()
@@ -3343,22 +3332,26 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                 [
                                   {
                                     mode: 'affirmative' as const,
-                                    label: '✅ 肯定',
+                                    label: '肯定',
+                                    Icon: CheckCircle2,
                                     activeClass: 'bg-emerald-400 text-slate-950 font-black',
                                   },
                                   {
                                     mode: 'negative' as const,
-                                    label: '❌ 否定',
+                                    label: '否定',
+                                    Icon: XCircle,
                                     activeClass: 'bg-rose-400 text-slate-950 font-black',
                                   },
                                   {
                                     mode: 'question' as const,
-                                    label: '❓ 疑問',
+                                    label: '疑問',
+                                    Icon: HelpCircle,
                                     activeClass: 'bg-cyan-400 text-slate-950 font-black',
                                   },
                                 ] as const
                               ).map((opt) => {
                                 const isSel = polarityMode === opt.mode;
+                                const OptIcon = opt.Icon;
                                 return (
                                   <button
                                     key={opt.mode}
@@ -3370,13 +3363,14 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                                       setPolarityMode(opt.mode);
                                       speakEnglish(polaritySet[opt.mode].english, currentSpeed);
                                     }}
-                                    className={`px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                                    className={`px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1 ${
                                       isSel
                                         ? opt.activeClass
                                         : 'font-bold text-slate-300 hover:text-white hover:bg-slate-800'
                                     }`}
                                   >
-                                    {opt.label}
+                                    <OptIcon className="w-3 h-3 shrink-0" />
+                                    <span>{opt.label}</span>
                                   </button>
                                 );
                               })}
@@ -4262,7 +4256,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       )}
 
       {/* Mobile Fixed Bottom Playback & Navigation Dock (< 768px, single-hand thumb friendly) */}
-      {typeof document !== 'undefined' && createPortal(
+      {typeof document !== 'undefined' && document.body && createPortal(
         <div
           role="region"
           aria-label="手機版快速朗讀與換關底部操作列"

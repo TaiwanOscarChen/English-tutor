@@ -66,7 +66,7 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-01',
     word: 'Die Jump Sensor',
-    kkPhonetic: '[daɪ dʒʌmp ˋsɛnsɚ]',
+    kkPhonetic: '[daɪ dʒʌmp ˈsɛnsɚ]',
     ipa: '/daɪ dʒʌmp ˈsɛn.sər/',
     syllables: 'Die · Jump · Sen·sor',
     zhuyinPhonetic: 'ㄉㄞ ㄐㄧㄤˋ-ㄆㄨˇ ㄙㄣ-ㄙㄜˋ',
@@ -74,7 +74,7 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
     singleSounds: [
       { sound: 'Die', kk: '[daɪ]', zhuyin: 'ㄉㄞ', homophone: '戴 (晶粒)' },
       { sound: 'Jump', kk: '[dʒʌmp]', zhuyin: 'ㄐㄧㄤˋ-ㄆㄨˇ', homophone: '醬普 (跳躍)' },
-      { sound: 'Sen', kk: '[ˋsɛn]', zhuyin: 'ㄙㄣ', homophone: '森' },
+      { sound: 'Sen', kk: '[ˈsɛn]', zhuyin: 'ㄙㄣ', homophone: '森' },
       { sound: 'sor', kk: '[sɚ]', zhuyin: 'ㄙㄜˋ', homophone: '瑟 (感測器)' }
     ],
     partOfSpeech: 'n.',
@@ -114,14 +114,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-03',
     word: 'Inspection',
-    kkPhonetic: '[ɪnˋspɛkʃən]',
+    kkPhonetic: '[ɪnˈspɛkʃən]',
     ipa: '/ɪnˈspɛk.ʃən/',
     syllables: 'In·spec·tion',
     zhuyinPhonetic: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 因 · 斯佩克 · 宣 】',
     singleSounds: [
       { sound: 'In', kk: '[ɪn]', zhuyin: 'ㄧㄣ', homophone: '因 (往內)' },
-      { sound: 'spec', kk: '[ˋspɛk]', zhuyin: 'ㄙ-ㄆㄟˋ-ㄎㄜ', homophone: '斯佩克 (看)' },
+      { sound: 'spec', kk: '[ˈspɛk]', zhuyin: 'ㄙ-ㄆㄟˋ-ㄎㄜ', homophone: '斯佩克 (看)' },
       { sound: 'tion', kk: '[ʃən]', zhuyin: 'ㄒㄩㄢ', homophone: '宣 (名詞字尾)' }
     ],
     partOfSpeech: 'n.',
@@ -138,13 +138,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-04',
     word: 'Tuning Light',
-    kkPhonetic: '[ˋtunɪŋ laɪt]',
+    kkPhonetic: '[ˈtunɪŋ laɪt]',
     ipa: '/ˈtuː.nɪŋ laɪt/',
     syllables: 'Tu·ning · Light',
     zhuyinPhonetic: 'ㄊㄨˊ-ㄋㄧㄥˊ ㄌㄞˋ-ㄊㄜ',
     taiwanPhonetic: '【 圖寧 · 賴特 】',
     singleSounds: [
-      { sound: 'Tu', kk: '[ˋtu]', zhuyin: 'ㄊㄨˊ', homophone: '圖' },
+      { sound: 'Tu', kk: '[ˈtu]', zhuyin: 'ㄊㄨˊ', homophone: '圖' },
       { sound: 'ning', kk: '[nɪŋ]', zhuyin: 'ㄋㄧㄥˊ', homophone: '寧 (調整)' },
       { sound: 'Light', kk: '[laɪt]', zhuyin: 'ㄌㄞˋ-ㄊㄜ', homophone: '賴特 (光源)' }
     ],
@@ -162,13 +162,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-05',
     word: 'Inspection Teach',
-    kkPhonetic: '[ɪnˋspɛkʃən titʃ]',
+    kkPhonetic: '[ɪnˈspɛkʃən titʃ]',
     ipa: '/ɪnˈspɛk.ʃən tiːtʃ/',
     syllables: 'In·spec·tion · Teach',
     zhuyinPhonetic: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ ㄊㄧˋ-ㄑㄩˇ',
     taiwanPhonetic: '【 因斯佩克宣 · 替取 】',
     singleSounds: [
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' },
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' },
       { sound: 'Teach', kk: '[titʃ]', zhuyin: 'ㄊㄧˋ-ㄑㄩˇ', homophone: '替取 (教導)' }
     ],
     partOfSpeech: 'n.',
@@ -185,14 +185,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-06',
     word: 'Align',
-    kkPhonetic: '[əˋlaɪn]',
+    kkPhonetic: '[əˈlaɪn]',
     ipa: '/əˈlaɪn/',
     syllables: 'A·lign',
     zhuyinPhonetic: 'ㄜ-ㄌㄞˋ-ㄣ',
     taiwanPhonetic: '【 額 · 賴恩 】',
     singleSounds: [
       { sound: 'A', kk: '[ə]', zhuyin: 'ㄜ', homophone: '額' },
-      { sound: 'lign', kk: '[ˋlaɪn]', zhuyin: 'ㄌㄞˋ-ㄣ', homophone: '賴恩 (g不發音)' }
+      { sound: 'lign', kk: '[ˈlaɪn]', zhuyin: 'ㄌㄞˋ-ㄣ', homophone: '賴恩 (g不發音)' }
     ],
     partOfSpeech: 'v.',
     translation: '定位',
@@ -208,14 +208,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-07',
     word: 'Layout',
-    kkPhonetic: '[ˋle͵aʊt]',
+    kkPhonetic: '[ˈleˌaʊt]',
     ipa: '/ˈleɪ.aʊt/',
     syllables: 'Lay·out',
     zhuyinPhonetic: 'ㄌㄟˊ-ㄠˋ-ㄊㄜ',
     taiwanPhonetic: '【 雷 · 奧特 】',
     singleSounds: [
-      { sound: 'Lay', kk: '[ˋle]', zhuyin: 'ㄌㄟˊ', homophone: '雷 (鋪設)' },
-      { sound: 'out', kk: '[͵aʊt]', zhuyin: 'ㄠˋ-ㄊㄜ', homophone: '奧特 (展開)' }
+      { sound: 'Lay', kk: '[ˈle]', zhuyin: 'ㄌㄟˊ', homophone: '雷 (鋪設)' },
+      { sound: 'out', kk: '[ˌaʊt]', zhuyin: 'ㄠˋ-ㄊㄜ', homophone: '奧特 (展開)' }
     ],
     partOfSpeech: 'n.',
     translation: '模板',
@@ -231,14 +231,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-08',
     word: 'Layout Transfer',
-    kkPhonetic: '[ˋle͵aʊt ˋtrænsfɚ]',
+    kkPhonetic: '[ˈleˌaʊt ˈtrænsfɚ]',
     ipa: '/ˈleɪ.aʊt ˈtræns.fər/',
     syllables: 'Lay·out · Trans·fer',
     zhuyinPhonetic: 'ㄌㄟˊ-ㄠˋ-ㄊㄜ ㄔㄨㄢ-ㄙ-ㄈㄜ',
     taiwanPhonetic: '【 雷奧特 · 穿斯弗 】',
     singleSounds: [
-      { sound: 'Layout', kk: '[ˋle͵aʊt]', zhuyin: 'ㄌㄟˊ-ㄠˋ-ㄊㄜ', homophone: '雷奧特 (模板)' },
-      { sound: 'Trans', kk: '[ˋtræns]', zhuyin: 'ㄔㄨㄢ-ㄙ', homophone: '穿斯 (轉換)' },
+      { sound: 'Layout', kk: '[ˈleˌaʊt]', zhuyin: 'ㄌㄟˊ-ㄠˋ-ㄊㄜ', homophone: '雷奧特 (模板)' },
+      { sound: 'Trans', kk: '[ˈtræns]', zhuyin: 'ㄔㄨㄢ-ㄙ', homophone: '穿斯 (轉換)' },
       { sound: 'fer', kk: '[fɚ]', zhuyin: 'ㄈㄜ', homophone: '弗 (移轉)' }
     ],
     partOfSpeech: 'n.',
@@ -255,15 +255,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-09',
     word: 'Detect Empty',
-    kkPhonetic: '[dɪˋtɛkt ˋɛmptɪ]',
+    kkPhonetic: '[dɪˈtɛkt ˈɛmptɪ]',
     ipa: '/dɪˈtɛkt ˈɛmp.ti/',
     syllables: 'De·tect · Emp·ty',
     zhuyinPhonetic: 'ㄉㄧ-ㄊㄟˋ-ㄎㄜ-ㄊㄜ ㄣ-ㄆㄨˇ-ㄊㄧˋ',
     taiwanPhonetic: '【 迪泰克特 · 恩普替 】',
     singleSounds: [
       { sound: 'De', kk: '[dɪ]', zhuyin: 'ㄉㄧ', homophone: '迪' },
-      { sound: 'tect', kk: '[ˋtɛkt]', zhuyin: 'ㄊㄟˋ-ㄎㄜ-ㄊㄜ', homophone: '泰克特 (搜索)' },
-      { sound: 'Emp', kk: '[ˋɛmp]', zhuyin: 'ㄣ-ㄆㄨˇ', homophone: '恩普' },
+      { sound: 'tect', kk: '[ˈtɛkt]', zhuyin: 'ㄊㄟˋ-ㄎㄜ-ㄊㄜ', homophone: '泰克特 (搜索)' },
+      { sound: 'Emp', kk: '[ˈɛmp]', zhuyin: 'ㄣ-ㄆㄨˇ', homophone: '恩普' },
       { sound: 'ty', kk: '[tɪ]', zhuyin: 'ㄊㄧˋ', homophone: '替 (空的)' }
     ],
     partOfSpeech: 'v./n.',
@@ -280,13 +280,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-10',
     word: '2D Code',
-    kkPhonetic: '[ˋtu ˋdi kod]',
+    kkPhonetic: '[ˈtu ˈdi kod]',
     ipa: '/ˌtuːˈdiː koʊd/',
     syllables: '2·D · Code',
     zhuyinPhonetic: 'ㄊㄨˋ-ㄉㄧˊ ㄎㄡ-ㄉㄜˊ',
     taiwanPhonetic: '【 兔迪 · 扣得 】',
     singleSounds: [
-      { sound: '2D', kk: '[ˋtu ˋdi]', zhuyin: 'ㄊㄨˋ-ㄉㄧˊ', homophone: '兔迪 (2維)' },
+      { sound: '2D', kk: '[ˈtu ˈdi]', zhuyin: 'ㄊㄨˋ-ㄉㄧˊ', homophone: '兔迪 (2維)' },
       { sound: 'Code', kk: '[kod]', zhuyin: 'ㄎㄡ-ㄉㄜˊ', homophone: '扣得 (條碼)' }
     ],
     partOfSpeech: 'n.',
@@ -303,15 +303,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-11',
     word: 'Substrate Inspection',
-    kkPhonetic: '[ˋsʌbstret ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈsʌbstret ɪnˈspɛkʃən]',
     ipa: '/ˈsʌb.streɪt ɪnˈspɛk.ʃən/',
     syllables: 'Sub·strate · In·spec·tion',
     zhuyinPhonetic: 'ㄙㄚˋ-ㄅㄨ-ㄙ-ㄘㄨㄟˋ-ㄊㄜ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 薩布斯翠特 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'Sub', kk: '[ˋsʌb]', zhuyin: 'ㄙㄚˋ-ㄅㄨ', homophone: '薩布 (底下)' },
+      { sound: 'Sub', kk: '[ˈsʌb]', zhuyin: 'ㄙㄚˋ-ㄅㄨ', homophone: '薩布 (底下)' },
       { sound: 'strate', kk: '[stret]', zhuyin: 'ㄙ-ㄘㄨㄟˋ-ㄊㄜ', homophone: '斯翠特 (基板層)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '基板檢測',
@@ -327,15 +327,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-12',
     word: 'C4 Bump Inspection',
-    kkPhonetic: '[ˋsi ˋfor bʌmp ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈsi ˈfor bʌmp ɪnˈspɛkʃən]',
     ipa: '/ˌsiːˈfɔːr bʌmp ɪnˈspɛk.ʃən/',
     syllables: 'C·4 · Bump · In·spec·tion',
     zhuyinPhonetic: 'ㄒㄧ-ㄈㄛˊ ㄅㄤˋ-ㄆㄨˇ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 西佛 · 棒普 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'C4', kk: '[ˋsi ˋfor]', zhuyin: 'ㄒㄧ-ㄈㄛˊ', homophone: '西佛 (覆晶連接)' },
+      { sound: 'C4', kk: '[ˈsi ˈfor]', zhuyin: 'ㄒㄧ-ㄈㄛˊ', homophone: '西佛 (覆晶連接)' },
       { sound: 'Bump', kk: '[bʌmp]', zhuyin: 'ㄅㄤˋ-ㄆㄨˇ', homophone: '棒普 (錫球凸塊)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '錫球檢測',
@@ -351,14 +351,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-13',
     word: 'Die Inspection',
-    kkPhonetic: '[daɪ ɪnˋspɛkʃən]',
+    kkPhonetic: '[daɪ ɪnˈspɛkʃən]',
     ipa: '/daɪ ɪnˈspɛk.ʃən/',
     syllables: 'Die · In·spec·tion',
     zhuyinPhonetic: 'ㄉㄞ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 戴 · 因斯佩克宣 】',
     singleSounds: [
       { sound: 'Die', kk: '[daɪ]', zhuyin: 'ㄉㄞ', homophone: '戴 (晶粒)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '晶粒檢測',
@@ -374,15 +374,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-14',
     word: 'Couple Die Inspection',
-    kkPhonetic: '[ˋkʌp! daɪ ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈkʌp! daɪ ɪnˈspɛkʃən]',
     ipa: '/ˈkʌp.əl daɪ ɪnˈspɛk.ʃən/',
     syllables: 'Cou·ple · Die · In·spec·tion',
     zhuyinPhonetic: 'ㄎㄚˇ-ㄆㄛˊ ㄉㄞ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 卡婆 · 戴 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'Couple', kk: '[ˋkʌp!]', zhuyin: 'ㄎㄚˇ-ㄆㄛˊ', homophone: '卡婆 (複數/成對)' },
+      { sound: 'Couple', kk: '[ˈkʌp!]', zhuyin: 'ㄎㄚˇ-ㄆㄛˊ', homophone: '卡婆 (複數/成對)' },
       { sound: 'Die', kk: '[daɪ]', zhuyin: 'ㄉㄞ', homophone: '戴 (晶粒)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '複數晶粒檢測',
@@ -398,15 +398,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-15',
     word: 'Underfill Inspection',
-    kkPhonetic: '[ˋʌndɚ͵fɪl ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈʌndɚˌfɪl ɪnˈspɛkʃən]',
     ipa: '/ˈʌn.dər.fɪl ɪnˈspɛk.ʃən/',
     syllables: 'Un·der·fill · In·spec·tion',
     zhuyinPhonetic: 'ㄢ-ㄉㄜˊ-ㄈㄟ-ㄛ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 安德菲爾 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'Under', kk: '[ˋʌndɚ]', zhuyin: 'ㄢ-ㄉㄜˊ', homophone: '安德 (在底部)' },
-      { sound: 'fill', kk: '[͵fɪl]', zhuyin: 'ㄈㄟ-ㄛ', homophone: '菲爾 (填膠)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'Under', kk: '[ˈʌndɚ]', zhuyin: 'ㄢ-ㄉㄜˊ', homophone: '安德 (在底部)' },
+      { sound: 'fill', kk: '[ˌfɪl]', zhuyin: 'ㄈㄟ-ㄛ', homophone: '菲爾 (填膠)' },
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '底膠檢測',
@@ -422,14 +422,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-16',
     word: 'PC Inspection',
-    kkPhonetic: '[ˋpi ˋsi ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈpi ˈsi ɪnˈspɛkʃən]',
     ipa: '/ˌpiːˈsiː ɪnˈspɛk.ʃən/',
     syllables: 'P·C · In·spec·tion',
     zhuyinPhonetic: 'ㄆㄧ-ㄒㄧ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 批西 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'PC', kk: '[ˋpi ˋsi]', zhuyin: 'ㄆㄧ-ㄒㄧ', homophone: '批西 (被動元件)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'PC', kk: '[ˈpi ˈsi]', zhuyin: 'ㄆㄧ-ㄒㄧ', homophone: '批西 (被動元件)' },
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '被動元件檢測',
@@ -445,14 +445,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-17',
     word: 'Lid Inspection',
-    kkPhonetic: '[lɪd ɪnˋspɛkʃən]',
+    kkPhonetic: '[lɪd ɪnˈspɛkʃən]',
     ipa: '/lɪd ɪnˈspɛk.ʃən/',
     syllables: 'Lid · In·spec·tion',
     zhuyinPhonetic: 'ㄌㄧˋ-ㄉㄜˊ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 利德 · 因斯佩克宣 】',
     singleSounds: [
       { sound: 'Lid', kk: '[lɪd]', zhuyin: 'ㄌㄧˋ-ㄉㄜˊ', homophone: '利德 (散熱上蓋)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '散熱片檢測',
@@ -468,14 +468,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-18',
     word: 'OCV Inspection',
-    kkPhonetic: '[ˋo ˋsi ˋvi ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈo ˈsi ˈvi ɪnˈspɛkʃən]',
     ipa: '/ˌoʊ.siːˈviː ɪnˈspɛk.ʃən/',
     syllables: 'O·C·V · In·spec·tion',
     zhuyinPhonetic: 'ㄡ-ㄒㄧ-ㄨㄟˊ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 歐西維 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'OCV', kk: '[ˋo ˋsi ˋvi]', zhuyin: 'ㄡ-ㄒㄧ-ㄨㄟˊ', homophone: '歐西維 (字元驗證)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'OCV', kk: '[ˈo ˈsi ˈvi]', zhuyin: 'ㄡ-ㄒㄧ-ㄨㄟˊ', homophone: '歐西維 (字元驗證)' },
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '字元檢測',
@@ -491,14 +491,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-19',
     word: 'OCR Inspection',
-    kkPhonetic: '[ˋo ˋsi ˋɑr ɪnˋspɛkʃən]',
+    kkPhonetic: '[ˈo ˈsi ˈɑr ɪnˈspɛkʃən]',
     ipa: '/ˌoʊ.siːˈɑːr ɪnˈspɛk.ʃən/',
     syllables: 'O·C·R · In·spec·tion',
     zhuyinPhonetic: 'ㄡ-ㄒㄧ-ㄚˇ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ',
     taiwanPhonetic: '【 歐西阿 · 因斯佩克宣 】',
     singleSounds: [
-      { sound: 'OCR', kk: '[ˋo ˋsi ˋɑr]', zhuyin: 'ㄡ-ㄒㄧ-ㄚˇ', homophone: '歐西阿 (字元辨識)' },
-      { sound: 'Inspection', kk: '[ɪnˋspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
+      { sound: 'OCR', kk: '[ˈo ˈsi ˈɑr]', zhuyin: 'ㄡ-ㄒㄧ-ㄚˇ', homophone: '歐西阿 (字元辨識)' },
+      { sound: 'Inspection', kk: '[ɪnˈspɛkʃən]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '因斯佩克宣 (檢測)' }
     ],
     partOfSpeech: 'n.',
     translation: '字元辨識',
@@ -514,13 +514,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s1-20',
     word: 'Cu Pad',
-    kkPhonetic: '[ˋkɑpɚ pæd]',
+    kkPhonetic: '[ˈkɑpɚ pæd]',
     ipa: '/ˈkɑː.pər pæd/',
     syllables: 'Cu · Pad',
     zhuyinPhonetic: 'ㄎㄚˇ-ㄆㄜˋ ㄆㄞˋ-ㄉㄜˊ',
     taiwanPhonetic: '【 卡珀 · 派德 】',
     singleSounds: [
-      { sound: 'Cu', kk: '[ˋkɑpɚ]', zhuyin: 'ㄎㄚˇ-ㄆㄜˋ', homophone: '卡珀 (銅元素 Cu)' },
+      { sound: 'Cu', kk: '[ˈkɑpɚ]', zhuyin: 'ㄎㄚˇ-ㄆㄜˋ', homophone: '卡珀 (銅元素 Cu)' },
       { sound: 'Pad', kk: '[pæd]', zhuyin: 'ㄆㄞˋ-ㄉㄜˊ', homophone: '派德 (銅墊)' }
     ],
     partOfSpeech: 'n.',
@@ -539,13 +539,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-01',
     word: 'Process State',
-    kkPhonetic: '[ˋprɑsɛs stet]',
+    kkPhonetic: '[ˈprɑsɛs stet]',
     ipa: '/ˈprɑː.sɛs steɪt/',
     syllables: 'Pro·cess · State',
     zhuyinPhonetic: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ ㄙ-ㄊㄟˋ-ㄊㄜ',
     taiwanPhonetic: '【 普羅賽斯 · 斯泰特 】',
     singleSounds: [
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' },
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' },
       { sound: 'State', kk: '[stet]', zhuyin: 'ㄙ-ㄊㄟˋ-ㄊㄜ', homophone: '斯泰特 (狀態)' }
     ],
     partOfSpeech: 'n.',
@@ -562,14 +562,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-02',
     word: 'Wait Process',
-    kkPhonetic: '[wet ˋprɑsɛs]',
+    kkPhonetic: '[wet ˈprɑsɛs]',
     ipa: '/weɪt ˈprɑː.sɛs/',
     syllables: 'Wait · Pro·cess',
     zhuyinPhonetic: 'ㄨㄟˋ-ㄊㄜ ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ',
     taiwanPhonetic: '【 威特 · 普羅賽斯 】',
     singleSounds: [
       { sound: 'Wait', kk: '[wet]', zhuyin: 'ㄨㄟˋ-ㄊㄜ', homophone: '威特 (等待)' },
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' }
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' }
     ],
     partOfSpeech: 'n.',
     translation: '等待製程',
@@ -585,13 +585,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-03',
     word: 'Processing',
-    kkPhonetic: '[ˋprɑsɛsɪŋ]',
+    kkPhonetic: '[ˈprɑsɛsɪŋ]',
     ipa: '/ˈprɑː.sɛs.ɪŋ/',
     syllables: 'Pro·cess·ing',
     zhuyinPhonetic: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ-ㄧㄥ',
     taiwanPhonetic: '【 普羅賽斯英 】',
     singleSounds: [
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' },
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' },
       { sound: 'ing', kk: '[ɪŋ]', zhuyin: 'ㄧㄥ', homophone: '英 (進行中)' }
     ],
     partOfSpeech: 'n./adj.',
@@ -608,14 +608,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-04',
     word: 'PLC Status',
-    kkPhonetic: '[ˋpi ˋɛl ˋsi ˋstetəs]',
+    kkPhonetic: '[ˈpi ˈɛl ˈsi ˈstetəs]',
     ipa: '/ˌpiː.ɛlˈsiː ˈsteɪ.təs/',
     syllables: 'P·L·C · Sta·tus',
     zhuyinPhonetic: 'ㄆㄧ-ㄞ-ㄡ-ㄒㄧ ㄙ-ㄊㄟˋ-ㄊㄜ-ㄙ',
     taiwanPhonetic: '【 批艾歐西 · 斯泰特斯 】',
     singleSounds: [
-      { sound: 'PLC', kk: '[ˋpi ˋɛl ˋsi]', zhuyin: 'ㄆㄧ-ㄞ-ㄡ-ㄒㄧ', homophone: '批艾歐西 (控制器)' },
-      { sound: 'Status', kk: '[ˋstetəs]', zhuyin: 'ㄙ-ㄊㄟˋ-ㄊㄜ-ㄙ', homophone: '斯泰特斯 (狀態)' }
+      { sound: 'PLC', kk: '[ˈpi ˈɛl ˈsi]', zhuyin: 'ㄆㄧ-ㄞ-ㄡ-ㄒㄧ', homophone: '批艾歐西 (控制器)' },
+      { sound: 'Status', kk: '[ˈstetəs]', zhuyin: 'ㄙ-ㄊㄟˋ-ㄊㄜ-ㄙ', homophone: '斯泰特斯 (狀態)' }
     ],
     partOfSpeech: 'n.',
     translation: 'PLC 控制器狀態',
@@ -631,13 +631,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-05',
     word: 'Control State',
-    kkPhonetic: '[kənˋtrol stet]',
+    kkPhonetic: '[kənˈtrol stet]',
     ipa: '/kənˈtroʊl steɪt/',
     syllables: 'Con·trol · State',
     zhuyinPhonetic: 'ㄎㄣ-ㄔㄨㄛ ㄙ-ㄊㄟˋ-ㄊㄜ',
     taiwanPhonetic: '【 肯綽 · 斯泰特 】',
     singleSounds: [
-      { sound: 'Control', kk: '[kənˋtrol]', zhuyin: 'ㄎㄣ-ㄔㄨㄛ', homophone: '肯綽 (控制)' },
+      { sound: 'Control', kk: '[kənˈtrol]', zhuyin: 'ㄎㄣ-ㄔㄨㄛ', homophone: '肯綽 (控制)' },
       { sound: 'State', kk: '[stet]', zhuyin: 'ㄙ-ㄊㄟˋ-ㄊㄜ', homophone: '斯泰特 (狀態)' }
     ],
     partOfSpeech: 'n.',
@@ -654,14 +654,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-06',
     word: 'No Wafer',
-    kkPhonetic: '[no ˋwefɚ]',
+    kkPhonetic: '[no ˈwefɚ]',
     ipa: '/noʊ ˈweɪ.fər/',
     syllables: 'No · Wa·fer',
     zhuyinPhonetic: 'ㄋㄡ ㄨㄟ-ㄈㄜˋ',
     taiwanPhonetic: '【 諾 · 威佛 】',
     singleSounds: [
       { sound: 'No', kk: '[no]', zhuyin: 'ㄋㄡ', homophone: '諾 (無)' },
-      { sound: 'Wafer', kk: '[ˋwefɚ]', zhuyin: 'ㄨㄟ-ㄈㄜˋ', homophone: '威佛 (晶圓/料件)' }
+      { sound: 'Wafer', kk: '[ˈwefɚ]', zhuyin: 'ㄨㄟ-ㄈㄜˋ', homophone: '威佛 (晶圓/料件)' }
     ],
     partOfSpeech: 'n.',
     translation: '無晶圓／無待測料件（階段 1）',
@@ -677,14 +677,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-07',
     word: 'No Process',
-    kkPhonetic: '[no ˋprɑsɛs]',
+    kkPhonetic: '[no ˈprɑsɛs]',
     ipa: '/noʊ ˈprɑː.sɛs/',
     syllables: 'No · Pro·cess',
     zhuyinPhonetic: 'ㄋㄡ ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ',
     taiwanPhonetic: '【 諾 · 普羅賽斯 】',
     singleSounds: [
       { sound: 'No', kk: '[no]', zhuyin: 'ㄋㄡ', homophone: '諾 (尚未)' },
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' }
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' }
     ],
     partOfSpeech: 'n.',
     translation: '未執行製程（階段 2）',
@@ -700,14 +700,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-08',
     word: 'End Process',
-    kkPhonetic: '[ɛnd ˋprɑsɛs]',
+    kkPhonetic: '[ɛnd ˈprɑsɛs]',
     ipa: '/ɛnd ˈprɑː.sɛs/',
     syllables: 'End · Pro·cess',
     zhuyinPhonetic: 'ㄣ-ㄉㄜˊ ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ',
     taiwanPhonetic: '【 恩德 · 普羅賽斯 】',
     singleSounds: [
       { sound: 'End', kk: '[ɛnd]', zhuyin: 'ㄣ-ㄉㄜˊ', homophone: '恩德 (結束)' },
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' }
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' }
     ],
     partOfSpeech: 'n.',
     translation: '製程結束（階段 5）',
@@ -723,15 +723,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-09',
     word: 'EC Count BGA',
-    kkPhonetic: '[ˋi ˋsi kaʊnt ˋbi ˋdʒi ˋe]',
+    kkPhonetic: '[ˈi ˈsi kaʊnt ˈbi ˈdʒi ˈe]',
     ipa: '/ˌiːˈsiː kaʊnt ˌbiː.dʒiːˈeɪ/',
     syllables: 'E·C · Count · B·G·A',
     zhuyinPhonetic: 'ㄧ-ㄒㄧ ㄎㄤˋ-ㄊㄜ ㄅㄧ-ㄐㄧ-ㄟ',
     taiwanPhonetic: '【 伊西 · 康特 · 逼機欸 】',
     singleSounds: [
-      { sound: 'EC', kk: '[ˋi ˋsi]', zhuyin: 'ㄧ-ㄒㄧ', homophone: '伊西 (設備常數)' },
+      { sound: 'EC', kk: '[ˈi ˈsi]', zhuyin: 'ㄧ-ㄒㄧ', homophone: '伊西 (設備常數)' },
       { sound: 'Count', kk: '[kaʊnt]', zhuyin: 'ㄎㄤˋ-ㄊㄜ', homophone: '康特 (計數)' },
-      { sound: 'BGA', kk: '[ˋbi ˋdʒi ˋe]', zhuyin: 'ㄅㄧ-ㄐㄧ-ㄟ', homophone: '逼機欸 (球閘陣列封裝)' }
+      { sound: 'BGA', kk: '[ˈbi ˈdʒi ˈe]', zhuyin: 'ㄅㄧ-ㄐㄧ-ㄟ', homophone: '逼機欸 (球閘陣列封裝)' }
     ],
     partOfSpeech: 'n.',
     translation: '計數器／BGA 封裝元件數量統計',
@@ -747,15 +747,15 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-10',
     word: 'EC IO Trigger',
-    kkPhonetic: '[ˋi ˋsi ˋaɪ ˋo ˋtrɪgɚ]',
+    kkPhonetic: '[ˈi ˈsi ˈaɪ ˈo ˈtrɪgɚ]',
     ipa: '/ˌiːˈsiː ˌaɪˈoʊ ˈtrɪɡ.ər/',
     syllables: 'E·C · I·O · Trig·ger',
     zhuyinPhonetic: 'ㄧ-ㄒㄧ ㄞ-ㄡ ㄔㄨㄟ-ㄍㄜˋ',
     taiwanPhonetic: '【 伊西 · 愛歐 · 崔格 】',
     singleSounds: [
-      { sound: 'EC', kk: '[ˋi ˋsi]', zhuyin: 'ㄧ-ㄒㄧ', homophone: '伊西 (設備常數)' },
-      { sound: 'IO', kk: '[ˋaɪ ˋo]', zhuyin: 'ㄞ-ㄡ', homophone: '愛歐 (輸入輸出)' },
-      { sound: 'Trigger', kk: '[ˋtrɪgɚ]', zhuyin: 'ㄔㄨㄟ-ㄍㄜˋ', homophone: '崔格 (觸發訊號)' }
+      { sound: 'EC', kk: '[ˈi ˈsi]', zhuyin: 'ㄧ-ㄒㄧ', homophone: '伊西 (設備常數)' },
+      { sound: 'IO', kk: '[ˈaɪ ˈo]', zhuyin: 'ㄞ-ㄡ', homophone: '愛歐 (輸入輸出)' },
+      { sound: 'Trigger', kk: '[ˈtrɪgɚ]', zhuyin: 'ㄔㄨㄟ-ㄍㄜˋ', homophone: '崔格 (觸發訊號)' }
     ],
     partOfSpeech: 'n.',
     translation: '設備常數輸入輸出觸發訊號',
@@ -771,14 +771,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-11',
     word: 'Insp Result Map',
-    kkPhonetic: '[ɪnˋspɛkt rɪˋzʌlt mæp]',
+    kkPhonetic: '[ɪnˈspɛkt rɪˈzʌlt mæp]',
     ipa: '/ɪnˈspɛkt rɪˈzʌlt mæp/',
     syllables: 'Insp · Re·sult · Map',
     zhuyinPhonetic: 'ㄧㄣ-ㄙ-ㄆㄟˋ ㄖㄨㄟ-ㄗㄠˋ-ㄊㄜ ㄇㄞˋ-ㄆㄨ',
     taiwanPhonetic: '【 因斯佩 · 瑞造特 · 麥普 】',
     singleSounds: [
-      { sound: 'Insp', kk: '[ɪnˋspɛkt]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ', homophone: '因斯佩 (檢測縮寫)' },
-      { sound: 'Result', kk: '[rɪˋzʌlt]', zhuyin: 'ㄖㄨㄟ-ㄗㄠˋ-ㄊㄜ', homophone: '瑞造特 (結果)' },
+      { sound: 'Insp', kk: '[ɪnˈspɛkt]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ', homophone: '因斯佩 (檢測縮寫)' },
+      { sound: 'Result', kk: '[rɪˈzʌlt]', zhuyin: 'ㄖㄨㄟ-ㄗㄠˋ-ㄊㄜ', homophone: '瑞造特 (結果)' },
       { sound: 'Map', kk: '[mæp]', zhuyin: 'ㄇㄞˋ-ㄆㄨ', homophone: '麥普 (分佈圖)' }
     ],
     partOfSpeech: 'n.',
@@ -795,14 +795,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-12',
     word: 'Present Placement',
-    kkPhonetic: '[ˋprɛznt ˋplesmənt]',
+    kkPhonetic: '[ˈprɛznt ˈplesmənt]',
     ipa: '/ˈprɛz.ənt ˈpleɪs.mənt/',
     syllables: 'Pre·sent · Place·ment',
     zhuyinPhonetic: 'ㄆㄨ-ㄖㄨㄟˋ-ㄗㄥ-ㄊㄜ ㄆㄨ-ㄌㄟˋ-ㄙ-ㄇㄣ-ㄊㄜ',
     taiwanPhonetic: '【 普瑞森特 · 普雷斯門特 】',
     singleSounds: [
-      { sound: 'Present', kk: '[ˋprɛznt]', zhuyin: 'ㄆㄨ-ㄖㄨㄟˋ-ㄗㄥ-ㄊㄜ', homophone: '普瑞森特 (在席偵測)' },
-      { sound: 'Placement', kk: '[ˋplesmənt]', zhuyin: 'ㄆㄨ-ㄌㄟˋ-ㄙ-ㄇㄣ-ㄊㄜ', homophone: '普雷斯門特 (放置到位)' }
+      { sound: 'Present', kk: '[ˈprɛznt]', zhuyin: 'ㄆㄨ-ㄖㄨㄟˋ-ㄗㄥ-ㄊㄜ', homophone: '普瑞森特 (在席偵測)' },
+      { sound: 'Placement', kk: '[ˈplesmənt]', zhuyin: 'ㄆㄨ-ㄌㄟˋ-ㄙ-ㄇㄣ-ㄊㄜ', homophone: '普雷斯門特 (放置到位)' }
     ],
     partOfSpeech: 'n.',
     translation: '在席偵測／放置到位狀態',
@@ -821,10 +821,10 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
     kkPhonetic: '[tul saɪn ɔf]',
     ipa: '/tuːl saɪn ɔːf/',
     syllables: 'Tool · Sign · Off',
-    zhuyinPhonetic: 'ㄊㄨˊ-歐 ㄙㄞˋ-ㄣ ㄛ-ㄈㄨ',
+    zhuyinPhonetic: 'ㄊㄨˊ-ㄡ ㄙㄞˋ-ㄣ ㄛ-ㄈㄨ',
     taiwanPhonetic: '【 圖歐 · 賽恩 · 歐夫 】',
     singleSounds: [
-      { sound: 'Tool', kk: '[tul]', zhuyin: 'ㄊㄨˊ-歐', homophone: '圖歐 (機台)' },
+      { sound: 'Tool', kk: '[tul]', zhuyin: 'ㄊㄨˊ-ㄡ', homophone: '圖歐 (機台)' },
       { sound: 'Sign Off', kk: '[saɪn ɔf]', zhuyin: 'ㄙㄞˋ-ㄣ ㄛ-ㄈㄨ', homophone: '賽恩歐夫 (簽核驗收)' }
     ],
     partOfSpeech: 'n.',
@@ -841,14 +841,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-14',
     word: 'Location ID',
-    kkPhonetic: '[loˋkeʃən ˋaɪ ˋdi]',
+    kkPhonetic: '[loˈkeʃən ˈaɪ ˈdi]',
     ipa: '/loʊˈkeɪ.ʃən ˌaɪˈdiː/',
     syllables: 'Lo·ca·tion · I·D',
     zhuyinPhonetic: 'ㄌㄡ-ㄎㄟˋ-ㄒㄩㄢ ㄞ-ㄉㄧ',
     taiwanPhonetic: '【 洛凱宣 · 愛迪 】',
     singleSounds: [
-      { sound: 'Location', kk: '[loˋkeʃən]', zhuyin: 'ㄌㄡ-ㄎㄟˋ-ㄒㄩㄢ', homophone: '洛凱宣 (位置)' },
-      { sound: 'ID', kk: '[ˋaɪ ˋdi]', zhuyin: 'ㄞ-ㄉㄧ', homophone: '愛迪 (編號)' }
+      { sound: 'Location', kk: '[loˈkeʃən]', zhuyin: 'ㄌㄡ-ㄎㄟˋ-ㄒㄩㄢ', homophone: '洛凱宣 (位置)' },
+      { sound: 'ID', kk: '[ˈaɪ ˈdi]', zhuyin: 'ㄞ-ㄉㄧ', homophone: '愛迪 (編號)' }
     ],
     partOfSpeech: 'n.',
     translation: '機台位置編號（站別／版本／週期）',
@@ -866,13 +866,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-01',
     word: 'Alarm Log',
-    kkPhonetic: '[əˋlɑrm lɔg]',
+    kkPhonetic: '[əˈlɑrm lɔg]',
     ipa: '/əˈlɑːrm lɔːɡ/',
     syllables: 'A·larm · Log',
     zhuyinPhonetic: 'ㄜ-ㄌㄚˇ-ㄇㄨ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 額拉姆 · 洛格 】',
     singleSounds: [
-      { sound: 'Alarm', kk: '[əˋlɑrm]', zhuyin: 'ㄜ-ㄌㄚˇ-ㄇㄨ', homophone: '額拉姆 (警報)' },
+      { sound: 'Alarm', kk: '[əˈlɑrm]', zhuyin: 'ㄜ-ㄌㄚˇ-ㄇㄨ', homophone: '額拉姆 (警報)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (日誌)' }
     ],
     partOfSpeech: 'n.',
@@ -889,14 +889,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-02',
     word: 'Auto Focus Log',
-    kkPhonetic: '[ˋɔto ˋfokəs lɔg]',
+    kkPhonetic: '[ˈɔto ˈfokəs lɔg]',
     ipa: '/ˈɔː.toʊ ˈfoʊ.kəs lɔːɡ/',
     syllables: 'Au·to · Fo·cus · Log',
     zhuyinPhonetic: 'ㄡ-ㄊㄡˋ ㄈㄛˊ-ㄎㄜ-ㄙ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 歐透 · 佛克斯 · 洛格 】',
     singleSounds: [
-      { sound: 'Auto', kk: '[ˋɔto]', zhuyin: 'ㄡ-ㄊㄡˋ', homophone: '歐透 (自動)' },
-      { sound: 'Focus', kk: '[ˋfokəs]', zhuyin: 'ㄈㄛˊ-ㄎㄜ-ㄙ', homophone: '佛克斯 (對焦)' },
+      { sound: 'Auto', kk: '[ˈɔto]', zhuyin: 'ㄡ-ㄊㄡˋ', homophone: '歐透 (自動)' },
+      { sound: 'Focus', kk: '[ˈfokəs]', zhuyin: 'ㄈㄛˊ-ㄎㄜ-ㄙ', homophone: '佛克斯 (對焦)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -913,14 +913,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-03',
     word: 'Motion Roller Log',
-    kkPhonetic: '[ˋmoʃən ˋrolɚ lɔg]',
+    kkPhonetic: '[ˈmoʃən ˈrolɚ lɔg]',
     ipa: '/ˈmoʊ.ʃən ˈroʊ.lər lɔːɡ/',
     syllables: 'Mo·tion · Rol·ler · Log',
     zhuyinPhonetic: 'ㄇㄛˋ-ㄒㄩㄢ ㄌㄨㄛˊ-ㄌㄜˋ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 莫宣 · 羅勒 · 洛格 】',
     singleSounds: [
-      { sound: 'Motion', kk: '[ˋmoʃən]', zhuyin: 'ㄇㄛˋ-ㄒㄩㄢ', homophone: '莫宣 (運動)' },
-      { sound: 'Roller', kk: '[ˋrolɚ]', zhuyin: 'ㄌㄨㄛˊ-ㄌㄜˋ', homophone: '羅勒 (滾輪)' },
+      { sound: 'Motion', kk: '[ˈmoʃən]', zhuyin: 'ㄇㄛˋ-ㄒㄩㄢ', homophone: '莫宣 (運動)' },
+      { sound: 'Roller', kk: '[ˈrolɚ]', zhuyin: 'ㄌㄨㄛˊ-ㄌㄜˋ', homophone: '羅勒 (滾輪)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (日誌)' }
     ],
     partOfSpeech: 'n.',
@@ -937,14 +937,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-04',
     word: 'Sucker Manager',
-    kkPhonetic: '[ˋsʌkɚ ˋmænɪdʒɚ]',
+    kkPhonetic: '[ˈsʌkɚ ˈmænɪdʒɚ]',
     ipa: '/ˈsʌk.ər ˈmæn.ɪ.dʒər/',
     syllables: 'Suck·er · Man·a·ger',
     zhuyinPhonetic: 'ㄙㄚˋ-ㄎㄜ ㄇㄞˋ-ㄋㄧ-ㄐㄩ-ㄦ',
     taiwanPhonetic: '【 薩克 · 麥尼居爾 】',
     singleSounds: [
-      { sound: 'Sucker', kk: '[ˋsʌkɚ]', zhuyin: 'ㄙㄚˋ-ㄎㄜ', homophone: '薩克 (真空吸嘴)' },
-      { sound: 'Manager', kk: '[ˋmænɪdʒɚ]', zhuyin: 'ㄇㄞˋ-ㄋㄧ-ㄐㄩ-ㄦ', homophone: '麥尼居爾 (管理介面)' }
+      { sound: 'Sucker', kk: '[ˈsʌkɚ]', zhuyin: 'ㄙㄚˋ-ㄎㄜ', homophone: '薩克 (真空吸嘴)' },
+      { sound: 'Manager', kk: '[ˈmænɪdʒɚ]', zhuyin: 'ㄇㄞˋ-ㄋㄧ-ㄐㄩ-ㄦ', homophone: '麥尼居爾 (管理介面)' }
     ],
     partOfSpeech: 'n.',
     translation: '吸嘴管理',
@@ -960,14 +960,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-05',
     word: 'Golden Sample',
-    kkPhonetic: '[ˋgoldən ˋsæmp!]',
+    kkPhonetic: '[ˈgoldən ˈsæmp!]',
     ipa: '/ˈɡoʊl.dən ˈsæm.pəl/',
     syllables: 'Gol·den · Sam·ple',
     zhuyinPhonetic: 'ㄍㄡ-ㄉㄥ ㄙㄢˋ-ㄆㄛˊ',
     taiwanPhonetic: '【 勾登 · 散婆 】',
     singleSounds: [
-      { sound: 'Golden', kk: '[ˋgoldən]', zhuyin: 'ㄍㄡ-ㄉㄥ', homophone: '勾登 (黃金標準)' },
-      { sound: 'Sample', kk: '[ˋsæmp!]', zhuyin: 'ㄙㄢˋ-ㄆㄛˊ', homophone: '散婆 (樣本)' }
+      { sound: 'Golden', kk: '[ˈgoldən]', zhuyin: 'ㄍㄡ-ㄉㄥ', homophone: '勾登 (黃金標準)' },
+      { sound: 'Sample', kk: '[ˈsæmp!]', zhuyin: 'ㄙㄢˋ-ㄆㄛˊ', homophone: '散婆 (樣本)' }
     ],
     partOfSpeech: 'n.',
     translation: '黃金樣本',
@@ -983,14 +983,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-06',
     word: 'AOI Analysis',
-    kkPhonetic: '[ˋe ˋo ˋaɪ əˋnæləsɪs]',
+    kkPhonetic: '[ˈe ˈo ˈaɪ əˈnæləsɪs]',
     ipa: '/ˌeɪ.oʊˈaɪ əˈnæl.ə.sɪs/',
     syllables: 'A·O·I · A·nal·y·sis',
     zhuyinPhonetic: 'ㄟ-ㄡ-ㄞ ㄜ-ㄋㄞˋ-ㄌㄜ-ㄙ-ㄙ',
     taiwanPhonetic: '【 欸歐愛 · 額奈勒西斯 】',
     singleSounds: [
-      { sound: 'AOI', kk: '[ˋe ˋo ˋaɪ]', zhuyin: 'ㄟ-ㄡ-ㄞ', homophone: '欸歐愛 (自動光學檢測)' },
-      { sound: 'Analysis', kk: '[əˋnæləsɪs]', zhuyin: 'ㄜ-ㄋㄞˋ-ㄌㄜ-ㄙ-ㄙ', homophone: '額奈勒西斯 (分析)' }
+      { sound: 'AOI', kk: '[ˈe ˈo ˈaɪ]', zhuyin: 'ㄟ-ㄡ-ㄞ', homophone: '欸歐愛 (自動光學檢測)' },
+      { sound: 'Analysis', kk: '[əˈnæləsɪs]', zhuyin: 'ㄜ-ㄋㄞˋ-ㄌㄜ-ㄙ-ㄙ', homophone: '額奈勒西斯 (分析)' }
     ],
     partOfSpeech: 'n.',
     translation: '自動光學檢測分析',
@@ -1006,13 +1006,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-07',
     word: 'AOI Log',
-    kkPhonetic: '[ˋe ˋo ˋaɪ lɔg]',
+    kkPhonetic: '[ˈe ˈo ˈaɪ lɔg]',
     ipa: '/ˌeɪ.oʊˈaɪ lɔːɡ/',
     syllables: 'A·O·I · Log',
     zhuyinPhonetic: 'ㄟ-ㄡ-ㄞ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 欸歐愛 · 洛格 】',
     singleSounds: [
-      { sound: 'AOI', kk: '[ˋe ˋo ˋaɪ]', zhuyin: 'ㄟ-ㄡ-ㄞ', homophone: '欸歐愛 (光學檢測)' },
+      { sound: 'AOI', kk: '[ˈe ˈo ˈaɪ]', zhuyin: 'ㄟ-ㄡ-ㄞ', homophone: '欸歐愛 (光學檢測)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1029,13 +1029,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-08',
     word: 'Position Log',
-    kkPhonetic: '[pəˋzɪʃən lɔg]',
+    kkPhonetic: '[pəˈzɪʃən lɔg]',
     ipa: '/pəˈzɪʃ.ən lɔːɡ/',
     syllables: 'Po·si·tion · Log',
     zhuyinPhonetic: 'ㄆㄜ-ㄗ-ㄒㄩㄢ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 珀姿宣 · 洛格 】',
     singleSounds: [
-      { sound: 'Position', kk: '[pəˋzɪʃən]', zhuyin: 'ㄆㄜ-ㄗ-ㄒㄩㄢ', homophone: '珀姿宣 (座標位置)' },
+      { sound: 'Position', kk: '[pəˈzɪʃən]', zhuyin: 'ㄆㄜ-ㄗ-ㄒㄩㄢ', homophone: '珀姿宣 (座標位置)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1076,13 +1076,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-10',
     word: 'Button Log',
-    kkPhonetic: '[ˋbʌtn lɔg]',
+    kkPhonetic: '[ˈbʌtn lɔg]',
     ipa: '/ˈbʌt.ən lɔːɡ/',
     syllables: 'But·ton · Log',
     zhuyinPhonetic: 'ㄅㄚˋ-ㄊㄣ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 巴騰 · 洛格 】',
     singleSounds: [
-      { sound: 'Button', kk: '[ˋbʌtn]', zhuyin: 'ㄅㄚˋ-ㄊㄣ', homophone: '巴騰 (按鈕)' },
+      { sound: 'Button', kk: '[ˈbʌtn]', zhuyin: 'ㄅㄚˋ-ㄊㄣ', homophone: '巴騰 (按鈕)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1099,13 +1099,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-11',
     word: 'Login Log',
-    kkPhonetic: '[ˋlɔgɪn lɔg]',
+    kkPhonetic: '[ˈlɔgɪn lɔg]',
     ipa: '/ˈlɔːɡ.ɪn lɔːɡ/',
     syllables: 'Log·in · Log',
     zhuyinPhonetic: 'ㄌㄨㄛˋ-ㄍㄜ-ㄧㄣ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 洛格因 · 洛格 】',
     singleSounds: [
-      { sound: 'Login', kk: '[ˋlɔgɪn]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜ-ㄧㄣ', homophone: '洛格因 (帳號登入)' },
+      { sound: 'Login', kk: '[ˈlɔgɪn]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜ-ㄧㄣ', homophone: '洛格因 (帳號登入)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1145,13 +1145,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-13',
     word: 'Process Log',
-    kkPhonetic: '[ˋprɑsɛs lɔg]',
+    kkPhonetic: '[ˈprɑsɛs lɔg]',
     ipa: '/ˈprɑː.sɛs lɔːɡ/',
     syllables: 'Pro·cess · Log',
     zhuyinPhonetic: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 普羅賽斯 · 洛格 】',
     singleSounds: [
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' },
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1168,13 +1168,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-14',
     word: 'Machine Log',
-    kkPhonetic: '[məˋʃin lɔg]',
+    kkPhonetic: '[məˈʃin lɔg]',
     ipa: '/məˈʃiːn lɔːɡ/',
     syllables: 'Ma·chine · Log',
     zhuyinPhonetic: 'ㄇㄜ-ㄒㄧㄣ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 莫辛 · 洛格 】',
     singleSounds: [
-      { sound: 'Machine', kk: '[məˋʃin]', zhuyin: 'ㄇㄜ-ㄒㄧㄣ', homophone: '莫辛 (機台)' },
+      { sound: 'Machine', kk: '[məˈʃin]', zhuyin: 'ㄇㄜ-ㄒㄧㄣ', homophone: '莫辛 (機台)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1191,13 +1191,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-15',
     word: 'System Log',
-    kkPhonetic: '[ˋsɪstəm lɔg]',
+    kkPhonetic: '[ˈsɪstəm lɔg]',
     ipa: '/ˈsɪs.təm lɔːɡ/',
     syllables: 'Sys·tem · Log',
     zhuyinPhonetic: 'ㄙ-ㄙ-ㄊㄜ-ㄇㄨ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 西斯騰 · 洛格 】',
     singleSounds: [
-      { sound: 'System', kk: '[ˋsɪstəm]', zhuyin: 'ㄙ-ㄙ-ㄊㄜ-ㄇㄨ', homophone: '西斯騰 (系統)' },
+      { sound: 'System', kk: '[ˈsɪstəm]', zhuyin: 'ㄙ-ㄙ-ㄊㄜ-ㄇㄨ', homophone: '西斯騰 (系統)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1214,13 +1214,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-16',
     word: 'Timer Log',
-    kkPhonetic: '[ˋtaɪmɚ lɔg]',
+    kkPhonetic: '[ˈtaɪmɚ lɔg]',
     ipa: '/ˈtaɪ.mər lɔːɡ/',
     syllables: 'Ti·mer · Log',
     zhuyinPhonetic: 'ㄊㄞˋ-ㄇㄜˋ ㄌㄨㄛˋ-ㄍㄜˊ',
     taiwanPhonetic: '【 太默 · 洛格 】',
     singleSounds: [
-      { sound: 'Timer', kk: '[ˋtaɪmɚ]', zhuyin: 'ㄊㄞˋ-ㄇㄜˋ', homophone: '太默 (計時器)' },
+      { sound: 'Timer', kk: '[ˈtaɪmɚ]', zhuyin: 'ㄊㄞˋ-ㄇㄜˋ', homophone: '太默 (計時器)' },
       { sound: 'Log', kk: '[lɔg]', zhuyin: 'ㄌㄨㄛˋ-ㄍㄜˊ', homophone: '洛格 (紀錄)' }
     ],
     partOfSpeech: 'n.',
@@ -1260,14 +1260,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-18',
     word: 'Loader Inspection PC',
-    kkPhonetic: '[ˋlodɚ ɪnˋspɛkʃən ˋpi ˋsi]',
+    kkPhonetic: '[ˈlodɚ ɪnˈspɛkʃən ˈpi ˈsi]',
     ipa: '/ˈloʊ.dər ɪnˈspɛk.ʃən ˌpiːˈsiː/',
     syllables: 'Load·er · In·spec·tion · P·C',
     zhuyinPhonetic: 'ㄌㄡ-ㄉㄜˋ ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ ㄆㄧ-ㄒㄧ',
     taiwanPhonetic: '【 洛德 · 因斯佩克宣 · 批西 】',
     singleSounds: [
-      { sound: 'Loader', kk: '[ˋlodɚ]', zhuyin: 'ㄌㄡ-ㄉㄜˋ', homophone: '洛德 (上料端)' },
-      { sound: 'Inspection PC', kk: '[ɪnˋspɛkʃən ˋpi ˋsi]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ ㄆㄧ-ㄒㄧ', homophone: '光學運算主機' }
+      { sound: 'Loader', kk: '[ˈlodɚ]', zhuyin: 'ㄌㄡ-ㄉㄜˋ', homophone: '洛德 (上料端)' },
+      { sound: 'Inspection PC', kk: '[ɪnˈspɛkʃən ˈpi ˈsi]', zhuyin: 'ㄧㄣ-ㄙ-ㄆㄟˋ-ㄎㄜ-ㄒㄩㄢ ㄆㄧ-ㄒㄧ', homophone: '光學運算主機' }
     ],
     partOfSpeech: 'n.',
     translation: '上料機控制端／AI 運算主機',
@@ -1283,14 +1283,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-19',
     word: 'Unloader Host PC',
-    kkPhonetic: '[ʌnˋlodɚ host ˋpi ˋsi]',
+    kkPhonetic: '[ʌnˈlodɚ host ˈpi ˈsi]',
     ipa: '/ʌnˈloʊ.dər hoʊst ˌpiːˈsiː/',
     syllables: 'Un·load·er · Host · P·C',
     zhuyinPhonetic: 'ㄢ-ㄌㄡ-ㄉㄜˋ ㄏㄡ-ㄙ-ㄊㄜ ㄆㄧ-ㄒㄧ',
     taiwanPhonetic: '【 安洛德 · 侯斯特 · 批西 】',
     singleSounds: [
-      { sound: 'Unloader', kk: '[ʌnˋlodɚ]', zhuyin: 'ㄢ-ㄌㄡ-ㄉㄜˋ', homophone: '安洛德 (下料端)' },
-      { sound: 'Host PC', kk: '[host ˋpi ˋsi]', zhuyin: 'ㄏㄡ-ㄙ-ㄊㄜ ㄆㄧ-ㄒㄧ', homophone: '通訊主機' }
+      { sound: 'Unloader', kk: '[ʌnˈlodɚ]', zhuyin: 'ㄢ-ㄌㄡ-ㄉㄜˋ', homophone: '安洛德 (下料端)' },
+      { sound: 'Host PC', kk: '[host ˈpi ˈsi]', zhuyin: 'ㄏㄡ-ㄙ-ㄊㄜ ㄆㄧ-ㄒㄧ', homophone: '通訊主機' }
     ],
     partOfSpeech: 'n.',
     translation: '下料機控制端／SECS 通訊主機',
@@ -1308,14 +1308,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-01',
     word: 'Operation',
-    kkPhonetic: '[͵ɑpəˋreʃən]',
+    kkPhonetic: '[ˌɑpəˈreʃən]',
     ipa: '/ˌɑː.pəˈreɪ.ʃən/',
     syllables: 'Op·er·a·tion',
     zhuyinPhonetic: 'ㄚ-ㄆㄜ-ㄖㄨㄟˋ-ㄒㄩㄢ',
     taiwanPhonetic: '【 阿珀瑞宣 】',
     singleSounds: [
-      { sound: 'Op·er', kk: '[͵ɑpə]', zhuyin: 'ㄚ-ㄆㄜ', homophone: '阿珀 (運作)' },
-      { sound: 'a·tion', kk: '[ˋreʃən]', zhuyin: 'ㄖㄨㄟˋ-ㄒㄩㄢ', homophone: '瑞宣 (操作)' }
+      { sound: 'Op·er', kk: '[ˌɑpə]', zhuyin: 'ㄚ-ㄆㄜ', homophone: '阿珀 (運作)' },
+      { sound: 'a·tion', kk: '[ˈreʃən]', zhuyin: 'ㄖㄨㄟˋ-ㄒㄩㄢ', homophone: '瑞宣 (操作)' }
     ],
     partOfSpeech: 'n.',
     translation: '操作主畫面',
@@ -1331,13 +1331,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-02',
     word: 'Manual Mode',
-    kkPhonetic: '[ˋmænjuəl mod]',
+    kkPhonetic: '[ˈmænjuəl mod]',
     ipa: '/ˈmæn.ju.əl moʊd/',
     syllables: 'Man·u·al · Mode',
     zhuyinPhonetic: 'ㄇㄞˋ-ㄋㄧㄡ-歐 ㄇㄡ-ㄉㄜˊ',
     taiwanPhonetic: '【 麥紐歐 · 莫德 】',
     singleSounds: [
-      { sound: 'Manual', kk: '[ˋmænjuəl]', zhuyin: 'ㄇㄞˋ-ㄋㄧㄡ-歐', homophone: '麥紐歐 (手動)' },
+      { sound: 'Manual', kk: '[ˈmænjuəl]', zhuyin: 'ㄇㄞˋ-ㄋㄧㄡ-歐', homophone: '麥紐歐 (手動)' },
       { sound: 'Mode', kk: '[mod]', zhuyin: 'ㄇㄡ-ㄉㄜˊ', homophone: '莫德 (模式)' }
     ],
     partOfSpeech: 'n.',
@@ -1354,14 +1354,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-03',
     word: 'Hardware Setup',
-    kkPhonetic: '[ˋhɑrd͵wɛr ˋsɛt͵ʌp]',
+    kkPhonetic: '[ˈhɑrdˌwɛr ˈsɛtˌʌp]',
     ipa: '/ˈhɑːrd.wɛr ˈsɛt.ʌp/',
     syllables: 'Hard·ware · Set·up',
     zhuyinPhonetic: 'ㄏㄚˇ-ㄉㄜ-ㄨㄟˋ-ㄦ ㄙㄞˋ-ㄊㄜ-ㄚˋ-ㄆㄨ',
     taiwanPhonetic: '【 哈德威爾 · 賽特阿普 】',
     singleSounds: [
-      { sound: 'Hardware', kk: '[ˋhɑrd͵wɛr]', zhuyin: 'ㄏㄚˇ-ㄉㄜ-ㄨㄟˋ-ㄦ', homophone: '哈德威爾 (硬體)' },
-      { sound: 'Setup', kk: '[ˋsɛt͵ʌp]', zhuyin: 'ㄙㄞˋ-ㄊㄜ-ㄚˋ-ㄆㄨ', homophone: '賽特阿普 (設定)' }
+      { sound: 'Hardware', kk: '[ˈhɑrdˌwɛr]', zhuyin: 'ㄏㄚˇ-ㄉㄜ-ㄨㄟˋ-ㄦ', homophone: '哈德威爾 (硬體)' },
+      { sound: 'Setup', kk: '[ˈsɛtˌʌp]', zhuyin: 'ㄙㄞˋ-ㄊㄜ-ㄚˋ-ㄆㄨ', homophone: '賽特阿普 (設定)' }
     ],
     partOfSpeech: 'n.',
     translation: '硬體設定',
@@ -1377,14 +1377,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-04',
     word: 'Software Setup',
-    kkPhonetic: '[ˋsɔft͵wɛr ˋsɛt͵ʌp]',
+    kkPhonetic: '[ˈsɔftˌwɛr ˈsɛtˌʌp]',
     ipa: '/ˈsɔːft.wɛr ˈsɛt.ʌp/',
     syllables: 'Soft·ware · Set·up',
     zhuyinPhonetic: 'ㄙㄛ-ㄈㄨ-ㄊㄜ-ㄨㄟˋ-ㄦ ㄙㄞˋ-ㄊㄜ-ㄚˋ-ㄆㄨ',
     taiwanPhonetic: '【 索夫特威爾 · 賽特阿普 】',
     singleSounds: [
-      { sound: 'Software', kk: '[ˋsɔft͵wɛr]', zhuyin: 'ㄙㄛ-ㄈㄨ-ㄊㄜ-ㄨㄟˋ-ㄦ', homophone: '索夫特威爾 (軟體)' },
-      { sound: 'Setup', kk: '[ˋsɛt͵ʌp]', zhuyin: 'ㄙㄞˋ-ㄊㄜ-ㄚˋ-ㄆㄨ', homophone: '賽特阿普 (設定)' }
+      { sound: 'Software', kk: '[ˈsɔftˌwɛr]', zhuyin: 'ㄙㄛ-ㄈㄨ-ㄊㄜ-ㄨㄟˋ-ㄦ', homophone: '索夫特威爾 (軟體)' },
+      { sound: 'Setup', kk: '[ˈsɛtˌʌp]', zhuyin: 'ㄙㄞˋ-ㄊㄜ-ㄚˋ-ㄆㄨ', homophone: '賽特阿普 (設定)' }
     ],
     partOfSpeech: 'n.',
     translation: '軟體設定',
@@ -1400,14 +1400,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-05',
     word: 'Alarm Report',
-    kkPhonetic: '[əˋlɑrm rɪˋport]',
+    kkPhonetic: '[əˈlɑrm rɪˈport]',
     ipa: '/əˈlɑːrm rɪˈpɔːrt/',
     syllables: 'A·larm · Re·port',
     zhuyinPhonetic: 'ㄜ-ㄌㄚˇ-ㄇㄨ ㄖㄨㄟ-ㄆㄛˋ-ㄊㄜ',
     taiwanPhonetic: '【 額拉姆 · 瑞波特 】',
     singleSounds: [
-      { sound: 'Alarm', kk: '[əˋlɑrm]', zhuyin: 'ㄜ-ㄌㄚˇ-ㄇㄨ', homophone: '額拉姆 (警報)' },
-      { sound: 'Report', kk: '[rɪˋport]', zhuyin: 'ㄖㄨㄟ-ㄆㄛˋ-ㄊㄜ', homophone: '瑞波特 (報告)' }
+      { sound: 'Alarm', kk: '[əˈlɑrm]', zhuyin: 'ㄜ-ㄌㄚˇ-ㄇㄨ', homophone: '額拉姆 (警報)' },
+      { sound: 'Report', kk: '[rɪˈport]', zhuyin: 'ㄖㄨㄟ-ㄆㄛˋ-ㄊㄜ', homophone: '瑞波特 (報告)' }
     ],
     partOfSpeech: 'n.',
     translation: '警報報告',
@@ -1423,14 +1423,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-06',
     word: 'Data Viewer',
-    kkPhonetic: '[ˋdetə ˋvjuɚ]',
+    kkPhonetic: '[ˈdetə ˈvjuɚ]',
     ipa: '/ˈdeɪ.tə ˈvjuː.ər/',
     syllables: 'Da·ta · View·er',
     zhuyinPhonetic: 'ㄉㄟˋ-ㄊㄚ ㄈㄧㄨˋ-ㄦ',
     taiwanPhonetic: '【 戴塔 · 菲優爾 】',
     singleSounds: [
-      { sound: 'Data', kk: '[ˋdetə]', zhuyin: 'ㄉㄟˋ-ㄊㄚ', homophone: '戴塔 (數據)' },
-      { sound: 'Viewer', kk: '[ˋvjuɚ]', zhuyin: 'ㄈㄧㄨˋ-ㄦ', homophone: '菲優爾 (檢視器)' }
+      { sound: 'Data', kk: '[ˈdetə]', zhuyin: 'ㄉㄟˋ-ㄊㄚ', homophone: '戴塔 (數據)' },
+      { sound: 'Viewer', kk: '[ˈvjuɚ]', zhuyin: 'ㄈㄧㄨˋ-ㄦ', homophone: '菲優爾 (檢視器)' }
     ],
     partOfSpeech: 'n.',
     translation: '資料檢視器／操作手冊',
@@ -1446,13 +1446,13 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-07',
     word: 'Initial',
-    kkPhonetic: '[ɪˋnɪʃəl]',
+    kkPhonetic: '[ɪˈnɪʃəl]',
     ipa: '/ɪˈnɪʃ.əl/',
     syllables: 'I·ni·tial',
     zhuyinPhonetic: 'ㄧ-ㄋㄧ-ㄒㄧㄡ',
     taiwanPhonetic: '【 伊尼修 】',
     singleSounds: [
-      { sound: 'I·ni', kk: '[ɪˋnɪ]', zhuyin: 'ㄧ-ㄋㄧ', homophone: '伊尼 (起始)' },
+      { sound: 'I·ni', kk: '[ɪˈnɪ]', zhuyin: 'ㄧ-ㄋㄧ', homophone: '伊尼 (起始)' },
       { sound: 'tial', kk: '[ʃəl]', zhuyin: 'ㄒㄧㄡ', homophone: '修 (復歸)' }
     ],
     partOfSpeech: 'v./n.',
@@ -1515,14 +1515,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-10',
     word: 'Die Jump Recipe',
-    kkPhonetic: '[daɪ dʒʌmp ˋrɛsəpi]',
+    kkPhonetic: '[daɪ dʒʌmp ˈrɛsəpi]',
     ipa: '/daɪ dʒʌmp ˈrɛs.ə.pi/',
     syllables: 'Die · Jump · Rec·i·pe',
     zhuyinPhonetic: 'ㄉㄞ ㄐㄧㄤˋ-ㄆㄨˇ ㄖㄨㄟˋ-ㄙㄜ-ㄆㄧ',
     taiwanPhonetic: '【 戴 · 醬普 · 瑞瑟批 】',
     singleSounds: [
       { sound: 'Die Jump', kk: '[daɪ dʒʌmp]', zhuyin: 'ㄉㄞ ㄐㄧㄤˋ-ㄆㄨˇ', homophone: '戴醬普 (跳晶粒)' },
-      { sound: 'Recipe', kk: '[ˋrɛsəpi]', zhuyin: 'ㄖㄨㄟˋ-ㄙㄜ-ㄆㄧ', homophone: '瑞瑟批 (配方檔)' }
+      { sound: 'Recipe', kk: '[ˈrɛsəpi]', zhuyin: 'ㄖㄨㄟˋ-ㄙㄜ-ㄆㄧ', homophone: '瑞瑟批 (配方檔)' }
     ],
     partOfSpeech: 'n.',
     translation: '跳晶粒配方',
@@ -1538,14 +1538,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s3-20',
     word: 'AOI Export',
-    kkPhonetic: '[e o aɪ ˋɛksport]',
+    kkPhonetic: '[e o aɪ ˈɛksport]',
     ipa: '/eɪ oʊ aɪ ˈɛk.spɔːrt/',
     syllables: 'A·O·I · Ex·port',
     zhuyinPhonetic: 'ㄟ ㄡ ㄞ ㄞˋ-ㄎㄜ-ㄙ-ㄅㄛˋ-ㄊㄜ',
     taiwanPhonetic: '【 A O I · 艾克斯波特 】',
     singleSounds: [
       { sound: 'AOI', kk: '[e o aɪ]', zhuyin: 'ㄟ ㄡ ㄞ', homophone: 'A-O-I (自動光學檢測)' },
-      { sound: 'Export', kk: '[ˋɛksport]', zhuyin: 'ㄞˋ-ㄎㄜ-ㄙ-ㄅㄛˋ-ㄊㄜ', homophone: '艾克斯波特 (匯出報告)' }
+      { sound: 'Export', kk: '[ˈɛksport]', zhuyin: 'ㄞˋ-ㄎㄜ-ㄙ-ㄅㄛˋ-ㄊㄜ', homophone: '艾克斯波特 (匯出報告)' }
     ],
     partOfSpeech: 'n.',
     translation: '檢測匯出報告',
@@ -1583,14 +1583,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s4-12',
     word: 'Main Process',
-    kkPhonetic: '[men ˋprɑsɛs]',
+    kkPhonetic: '[men ˈprɑsɛs]',
     ipa: '/meɪn ˈprɑː.sɛs/',
     syllables: 'Main · Pro·cess',
     zhuyinPhonetic: 'ㄇㄟㄣ ㄆㄨˇ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ',
     taiwanPhonetic: '【 梅恩 · 普羅賽斯 】',
     singleSounds: [
       { sound: 'Main', kk: '[men]', zhuyin: 'ㄇㄟㄣ', homophone: '梅恩 (主要)' },
-      { sound: 'Process', kk: '[ˋprɑsɛs]', zhuyin: 'ㄆㄨˇ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程流程)' }
+      { sound: 'Process', kk: '[ˈprɑsɛs]', zhuyin: 'ㄆㄨˇ-ㄌㄨㄛˊ-ㄙㄞˋ-ㄙ', homophone: '普羅賽斯 (製程流程)' }
     ],
     partOfSpeech: 'n.',
     translation: '主製程',
@@ -1606,14 +1606,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-15',
     word: 'Super User',
-    kkPhonetic: '[ˋsupɚ ˋjuzɚ]',
+    kkPhonetic: '[ˈsupɚ ˈjuzɚ]',
     ipa: '/ˈsuː.pər ˈjuː.zər/',
     syllables: 'Su·per · Us·er',
     zhuyinPhonetic: 'ㄙㄨ-ㄆㄛˋ ㄧㄡ-ㄙㄜˋ',
     taiwanPhonetic: '【 蘇珀 · 優瑟 】',
     singleSounds: [
-      { sound: 'Super', kk: '[ˋsupɚ]', zhuyin: 'ㄙㄨ-ㄆㄛˋ', homophone: '蘇珀 (超級最高)' },
-      { sound: 'User', kk: '[ˋjuzɚ]', zhuyin: 'ㄧㄡ-ㄙㄜˋ', homophone: '優瑟 (使用者帳號)' }
+      { sound: 'Super', kk: '[ˈsupɚ]', zhuyin: 'ㄙㄨ-ㄆㄛˋ', homophone: '蘇珀 (超級最高)' },
+      { sound: 'User', kk: '[ˈjuzɚ]', zhuyin: 'ㄧㄡ-ㄙㄜˋ', homophone: '優瑟 (使用者帳號)' }
     ],
     partOfSpeech: 'n.',
     translation: '最高權限帳號',
@@ -1629,14 +1629,14 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
   {
     id: 'aoi-s2-16',
     word: 'Section and Cycle',
-    kkPhonetic: '[ˋsɛkʃən ænd ˋsaɪkəl]',
+    kkPhonetic: '[ˈsɛkʃən ænd ˈsaɪkəl]',
     ipa: '/ˈsɛk.ʃən ænd ˈsaɪ.kəl/',
     syllables: 'Sec·tion · Cy·cle',
     zhuyinPhonetic: 'ㄙㄞˋ-ㄎㄜ-ㄒㄩㄢ ㄙㄞˋ-ㄎㄡˇ',
     taiwanPhonetic: '【 賽克宣 · 賽扣 】',
     singleSounds: [
-      { sound: 'Section', kk: '[ˋsɛkʃən]', zhuyin: 'ㄙㄞˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '賽克宣 (站別區域)' },
-      { sound: 'Cycle', kk: '[ˋsaɪkəl]', zhuyin: 'ㄙㄞˋ-ㄎㄡˇ', homophone: '賽扣 (循環週期)' }
+      { sound: 'Section', kk: '[ˈsɛkʃən]', zhuyin: 'ㄙㄞˋ-ㄎㄜ-ㄒㄩㄢ', homophone: '賽克宣 (站別區域)' },
+      { sound: 'Cycle', kk: '[ˈsaɪkəl]', zhuyin: 'ㄙㄞˋ-ㄎㄡˇ', homophone: '賽扣 (循環週期)' }
     ],
     partOfSpeech: 'n.',
     translation: '站別區域與循環週期',

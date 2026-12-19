@@ -1035,15 +1035,15 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                     className="bg-slate-950/90 rounded-xl border border-slate-800/90 p-2.5 space-y-2 shadow-inner"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                      <div className="flex items-center gap-1.5 min-w-0 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800/80">
-                        <span className="text-[10px] font-mono font-bold text-indigo-300 shrink-0">注音</span>
-                        <span className="font-mono font-black text-amber-300 tracking-wide truncate">
+                      <div className="flex items-start gap-1.5 min-w-0 bg-slate-900/80 px-2 py-1.5 rounded-lg border border-slate-800/80">
+                        <span className="text-[10px] font-mono font-bold text-indigo-300 shrink-0 mt-0.5">注音</span>
+                        <span className="font-mono font-black text-amber-300 tracking-wide whitespace-normal break-words leading-snug">
                           {zhuyinClean || '—'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 min-w-0 bg-slate-900/80 px-2 py-1 rounded-lg border border-slate-800/80">
-                        <span className="text-[10px] font-mono font-bold text-emerald-400 shrink-0">諧音</span>
-                        <span className="font-sans font-black text-emerald-300 tracking-wide truncate">
+                      <div className="flex items-start gap-1.5 min-w-0 bg-slate-900/80 px-2 py-1.5 rounded-lg border border-slate-800/80">
+                        <span className="text-[10px] font-mono font-bold text-emerald-400 shrink-0 mt-0.5">諧音</span>
+                        <span className="font-sans font-black text-emerald-300 tracking-wide whitespace-normal break-words leading-snug">
                           {mandarinClean || '—'}
                         </span>
                       </div>
@@ -1153,7 +1153,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                                       {sylKK && <span className="text-[10px] font-mono text-cyan-400/80">{sylKK}</span>}
                                     </div>
                                     <div className="flex items-center justify-between gap-1 text-[10px] w-full">
-                                      <span className="font-mono text-amber-300 truncate">{syl.zhuyin}</span>
+                                      <span className="font-mono text-amber-300 whitespace-normal break-words leading-tight">{syl.zhuyin}</span>
                                       <span className="font-sans text-emerald-300 font-bold shrink-0">{syl.homophone}</span>
                                     </div>
                                   </button>

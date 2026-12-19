@@ -11,12 +11,13 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-1",
     word: "Sensor",
-    kkPhonetic: "[ˋsɛnsɚ]",
+    kkPhonetic: "[ˈsɛnsɚ]",
     partOfSpeech: "n.",
     translation: "感應器 / 光電開關",
-    taiwanPhonetic: "【 山 - 瑟 】",
+    taiwanPhonetic: "【 森 - 瑟 】",
     mandarinPhonetic: "【 森瑟 】",
-    memoryTrick: "爬「山」時訊號不好，感應器在抖得像「瑟」瑟發抖！",
+    zhuyinPhonetic: "ㄙㄣ ㄙㄜˋ",
+    memoryTrick: "在「森」林裡訊號微弱，感測器靈敏到「瑟」瑟作響！",
     cleanroomContext: "無塵室安全互鎖常透過光學感應器偵測機門是否確實關閉。",
     exampleSentence: "Test the sensor.",
     exampleTranslation: "測試感測器。",
@@ -26,7 +27,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-2",
     word: "Calibrate",
-    kkPhonetic: "[ˋkælə͵bret]",
+    kkPhonetic: "[ˈkæləˌbret]",
     partOfSpeech: "v.",
     translation: "校正 / 校準",
     taiwanPhonetic: "【 凱 - 利 - 布 - 瑞 - 特 】",
@@ -41,7 +42,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-3",
     word: "Chamber",
-    kkPhonetic: "[ˋtʃembɚ]",
+    kkPhonetic: "[ˈtʃembɚ]",
     partOfSpeech: "n.",
     translation: "反應腔體 / 密閉真空室",
     taiwanPhonetic: "【 切 - 姆 - 伯 】",
@@ -56,7 +57,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-4",
     word: "Vacuum",
-    kkPhonetic: "[ˋvækjuəm]",
+    kkPhonetic: "[ˈvækjuəm]",
     partOfSpeech: "n./adj.",
     translation: "真空",
     taiwanPhonetic: "【 威 - 扣 - 姆 】",
@@ -71,7 +72,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-5",
     word: "LOTO",
-    kkPhonetic: "[ˋlo͵to]",
+    kkPhonetic: "[ˈloˌto]",
     partOfSpeech: "n.",
     translation: "工安斷電斷氣上鎖掛牌",
     taiwanPhonetic: "【 樂 - 扣 - 特 / 泰 - 扣 - 特 】",
@@ -86,7 +87,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-6",
     word: "Interlock",
-    kkPhonetic: "[ˋɪntɚ͵lɑk]",
+    kkPhonetic: "[ˈɪntɚˌlɑk]",
     partOfSpeech: "n.",
     translation: "互鎖安全保護機制",
     taiwanPhonetic: "【 因 - 特 - 樂 - 克 】",
@@ -101,7 +102,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-7",
     word: "Handover",
-    kkPhonetic: "[ˋhænd͵ovɚ]",
+    kkPhonetic: "[ˈhændˌovɚ]",
     partOfSpeech: "n.",
     translation: "交接班 / 任務轉交",
     taiwanPhonetic: "【 漢 - 德 - 歐 - 弗 】",
@@ -116,7 +117,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-8",
     word: "Wafer",
-    kkPhonetic: "[ˋwefɚ]",
+    kkPhonetic: "[ˈwefɚ]",
     partOfSpeech: "n.",
     translation: "晶圓 / 矽晶圓片",
     taiwanPhonetic: "【 威 - 弗 】",
@@ -131,7 +132,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-9",
     word: "MFC",
-    kkPhonetic: "[͵ɛm ɛf ˋsi]",
+    kkPhonetic: "[ˌɛm ɛf ˈsi]",
     partOfSpeech: "n.",
     translation: "質量流量控制器 / 氣體管制閥",
     taiwanPhonetic: "【 恩 - 弗 - 西 】",
@@ -146,7 +147,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-10",
     word: "Exhaust",
-    kkPhonetic: "[ɪgˋzɔst]",
+    kkPhonetic: "[ɪgˈzɔst]",
     partOfSpeech: "n.",
     translation: "廢氣排氣 / 負壓抽風",
     taiwanPhonetic: "【 伊格 - 佐 - 斯 - 特 】",
@@ -161,7 +162,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-11",
     word: "Loadport",
-    kkPhonetic: "[ˋlod͵port]",
+    kkPhonetic: "[ˈlodˌport]",
     partOfSpeech: "n.",
     translation: "晶圓盒載入對位介面",
     taiwanPhonetic: "【 洛 - 德 - 珀 - 特 】",
@@ -176,7 +177,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-12",
     word: "Particle",
-    kkPhonetic: "[ˋpɑrtɪk!]",
+    kkPhonetic: "[ˈpɑrtɪk!]",
     partOfSpeech: "n.",
     translation: "微塵粒子 / 落塵點",
     taiwanPhonetic: "【 趴 - 提 - 扣 】",
@@ -191,7 +192,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-13",
     word: "E-Stop",
-    kkPhonetic: "[ˋi stɑp]",
+    kkPhonetic: "[ˈi stɑp]",
     partOfSpeech: "n.",
     translation: "緊急停止開關按鈕",
     taiwanPhonetic: "【 伊 - 斯 - 搭 - 普 】",
@@ -206,7 +207,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-14",
     word: "RF Generator",
-    kkPhonetic: "[͵ɑr ɛf ˋdʒɛnə͵retɚ]",
+    kkPhonetic: "[ˌɑr ɛf ˈdʒɛnəˌretɚ]",
     partOfSpeech: "n.",
     translation: "射頻電源產生器",
     taiwanPhonetic: "【 阿 - 弗 / 哲 - 內 - 瑞 - 特 】",
@@ -236,7 +237,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-16",
     word: "OHT",
-    kkPhonetic: "[͵o etʃ ˋti]",
+    kkPhonetic: "[ˌo etʃ ˈti]",
     partOfSpeech: "n.",
     translation: "天車晶圓自動空中搬運車",
     taiwanPhonetic: "【 歐 - 愛 - 區 - 踢 】",
@@ -266,7 +267,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-18",
     word: "ESC",
-    kkPhonetic: "[͵i ɛs ˋsi]",
+    kkPhonetic: "[ˌi ɛs ˈsi]",
     partOfSpeech: "n.",
     translation: "靜電吸盤",
     taiwanPhonetic: "【 依 - 斯 - 西 】",
@@ -281,7 +282,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-19",
     word: "Slurry",
-    kkPhonetic: "[ˋslɝɪ]",
+    kkPhonetic: "[ˈslɝɪ]",
     partOfSpeech: "n.",
     translation: "化學研磨液 / 研磨漿料",
     taiwanPhonetic: "【 斯 - 勒 - 瑞 】",
@@ -296,7 +297,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-20",
     word: "Recipe",
-    kkPhonetic: "[ˋrɛsəpɪ]",
+    kkPhonetic: "[ˈrɛsəpɪ]",
     partOfSpeech: "n.",
     translation: "機台製程配方 / 參數設定檔",
     taiwanPhonetic: "【 瑞 - 斯 - 闢 】",
@@ -311,7 +312,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-21",
     word: "Scrubber",
-    kkPhonetic: "[ˋskrʌbɚ]",
+    kkPhonetic: "[ˈskrʌbɚ]",
     partOfSpeech: "n.",
     translation: "尾氣處理洗滌塔 / 水洗淨化器",
     taiwanPhonetic: "【 斯 - 克 - 拉 - 伯 】",
@@ -326,7 +327,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-22",
     word: "Chiller",
-    kkPhonetic: "[ˋtʃɪlɚ]",
+    kkPhonetic: "[ˈtʃɪlɚ]",
     partOfSpeech: "n.",
     translation: "冷卻水循環機 / 恆溫冰水機",
     taiwanPhonetic: "【 七 - 勒 】",
@@ -341,7 +342,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-23",
     word: "Throttle Valve",
-    kkPhonetic: "[ˋθrɑt! vælv]",
+    kkPhonetic: "[ˈθrɑt! vælv]",
     partOfSpeech: "n.",
     translation: "真空蝶閥 / 壓力節流閥",
     taiwanPhonetic: "【 斯 - 羅 - 透 / 閥 】",
@@ -371,7 +372,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-25",
     word: "Interlock Bypass",
-    kkPhonetic: "[ˋɪntɚ͵lɑk ˋbaɪ͵pæs]",
+    kkPhonetic: "[ˈɪntɚˌlɑk ˈbaɪˌpæs]",
     partOfSpeech: "n.",
     translation: "安全互鎖旁路",
     taiwanPhonetic: "【 因 - 特 - 樂 - 克 / 拜 - 帕 - 斯 】",
@@ -386,7 +387,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-26",
     word: "Conditioner",
-    kkPhonetic: "[kənˋdɪʃənɚ]",
+    kkPhonetic: "[kənˈdɪʃənɚ]",
     partOfSpeech: "n.",
     translation: "研磨墊修整器 / 金剛石修整盤",
     taiwanPhonetic: "【 肯 - 低 - 宣 - 呢 】",
@@ -416,7 +417,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-28",
     word: "Viscosity",
-    kkPhonetic: "[vɪsˋkɑsətɪ]",
+    kkPhonetic: "[vɪsˈkɑsətɪ]",
     partOfSpeech: "n.",
     translation: "黏度 / 液體稠度",
     taiwanPhonetic: "【 微 - 斯 - 卡 - 斯 - 踢 】",
@@ -431,7 +432,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-29",
     word: "Thermocouple",
-    kkPhonetic: "[ˋθɝmo͵kʌp!]",
+    kkPhonetic: "[ˈθɝmoˌkʌp!]",
     partOfSpeech: "n.",
     translation: "熱電偶溫度感測器",
     taiwanPhonetic: "【 色 - 摸 - 考 - 頗 】",
@@ -446,7 +447,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-30",
     word: "Manometer",
-    kkPhonetic: "[məˋnɑmətɚ]",
+    kkPhonetic: "[məˈnɑmətɚ]",
     partOfSpeech: "n.",
     translation: "真空電容薄膜壓力計",
     taiwanPhonetic: "【 麥 - 諾 - 咪 - 特 】",
@@ -461,7 +462,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-31",
     word: "Bellows",
-    kkPhonetic: "[ˋbɛloz]",
+    kkPhonetic: "[ˈbɛloz]",
     partOfSpeech: "n.",
     translation: "真空金屬伸縮波紋管",
     taiwanPhonetic: "【 白 - 漏 - 斯 】",
@@ -476,7 +477,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-32",
     word: "O-Ring",
-    kkPhonetic: "[ˋo rɪŋ]",
+    kkPhonetic: "[ˈo rɪŋ]",
     partOfSpeech: "n.",
     translation: "氟橡膠真空密封圈",
     taiwanPhonetic: "【 歐 - 令 】",
@@ -491,7 +492,7 @@ const RAW_FAB_VOCAB: VocabItem[] = [
   {
     id: "v-33",
     word: "Turbo Pump",
-    kkPhonetic: "[ˋtɝbo pʌmp]",
+    kkPhonetic: "[ˈtɝbo pʌmp]",
     partOfSpeech: "n.",
     translation: "渦輪分子超高真空幫浦",
     taiwanPhonetic: "【 特 - 伯 / 胖 - 普 】",

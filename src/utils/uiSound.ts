@@ -43,10 +43,10 @@ export function setUiSoundEnabled(enabled: boolean): void {
 }
 
 export function isReducedMotionActive(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   return (
-    document.documentElement.classList.contains('reduced-motion') ||
-    document.documentElement.getAttribute('data-reduced-motion') === 'true' ||
+    Boolean(document.documentElement?.classList?.contains('reduced-motion')) ||
+    document.documentElement?.getAttribute?.('data-reduced-motion') === 'true' ||
     Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   );
 }

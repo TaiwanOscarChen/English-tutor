@@ -1,6 +1,11 @@
 import React from 'react';
 
 export type DualCodingConceptId =
+  | 'fishing'
+  | 'vehicle'
+  | 'pc'
+  | 'food'
+  | 'daily'
   | 'purge'
   | 'inspect'
   | 'vacuum'
@@ -26,6 +31,41 @@ interface ConceptMatcher {
 }
 
 const CONCEPT_MATCHERS: ConceptMatcher[] = [
+  {
+    concept: { id: 'fishing', labelZh: '釣魚裝備', accentClass: 'text-sky-300' },
+    patterns: [
+      /\b(fishing|fish|rod|reel|drag|lure|bait|bite|tackle|hook)\b/i,
+      /(釣魚|釣線|釣竿|釣具|捲線器|路亞|咬餌)/,
+    ],
+  },
+  {
+    concept: { id: 'vehicle', labelZh: '汽機車養護', accentClass: 'text-amber-300' },
+    patterns: [
+      /\b(motorcycle|scooter|helmet|tire|brake|parking|bus\s+stop|traffic)\b/i,
+      /(重機|機車|汽車|輪胎|胎壓|煞車|安全帽|公車站)/,
+    ],
+  },
+  {
+    concept: { id: 'pc', labelZh: '電腦數位', accentClass: 'text-cyan-300' },
+    patterns: [
+      /\b(laptop|computer|wifi|wi-fi|password|keyboard|mouse)\b/i,
+      /(電腦|筆電|密碼|滑鼠|鍵盤|網路)/,
+    ],
+  },
+  {
+    concept: { id: 'food', labelZh: '美食生活', accentClass: 'text-emerald-300' },
+    patterns: [
+      /\b(food|coffee|tea|steak|noodles|crispy|spicy|lunch|dinner|menu|restaurant|market)\b/i,
+      /(美食|夜市|點餐|牛排|咖啡|飲料|雞排|餐廳)/,
+    ],
+  },
+  {
+    concept: { id: 'daily', labelZh: '生活實用', accentClass: 'text-teal-300' },
+    patterns: [
+      /\b(weekend|home|rest|friend|shopping|receipt|weather|raining)\b/i,
+      /(生活|日常|週末|朋友|逛街|收據|天氣)/,
+    ],
+  },
   {
     concept: { id: 'purge', labelZh: '氣流吹掃', accentClass: 'text-sky-300' },
     patterns: [
@@ -133,6 +173,46 @@ interface DualCodingIconProps {
 
 const renderConceptGlyph = (id: DualCodingConceptId) => {
   switch (id) {
+    case 'fishing':
+      return (
+        <>
+          <path d="M4 17c2-4 6-6 11-5 2 .4 3.5 1.5 5 3-1.5 1.5-3 2.6-5 3-5 1-9-1-11-5Z" />
+          <path d="M4 12l2.5 2.5L4 17" />
+          <circle cx="15.5" cy="14" r="0.9" fill="currentColor" stroke="none" />
+          <path d="M12 3v6a2 2 0 0 0 4 0" />
+        </>
+      );
+    case 'vehicle':
+      return (
+        <>
+          <circle cx="7" cy="17" r="2.5" />
+          <circle cx="17" cy="17" r="2.5" />
+          <path d="M4.5 17H3v-4l2.5-4h9l3 4H21v4h-1.5" />
+          <path d="M9.5 17h5" />
+        </>
+      );
+    case 'pc':
+      return (
+        <>
+          <rect x="4" y="5" width="16" height="11" rx="2" />
+          <path d="M2.5 19h19" />
+        </>
+      );
+    case 'food':
+      return (
+        <>
+          <path d="M4 11h16a7 7 0 0 1-14 0Z" />
+          <path d="M8 7c0-1.2 1-2 1-3M12 7c0-1.2 1-2 1-3M16 7c0-1.2 1-2 1-3" />
+          <path d="M6 19h12" />
+        </>
+      );
+    case 'daily':
+      return (
+        <>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" />
+        </>
+      );
     case 'purge':
       return (
         <>

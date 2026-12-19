@@ -81,7 +81,7 @@ export const DailyGoalNotification: React.FC<DailyGoalNotificationProps> = ({
                   ? 'bg-emerald-900/80 text-emerald-300 border border-emerald-700'
                   : 'bg-yellow-400 text-indigo-950'
               }`}>
-                {completedToday ? '🎯 已完成今日目標' : '🔥 今日未打卡'}
+                {completedToday ? '已完成今日目標' : '今日尚未打卡'}
               </span>
               <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
                 連勝打卡：{streakCount} 天

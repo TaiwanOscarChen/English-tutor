@@ -26,7 +26,7 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   she: "許",
   they: "賊",
   it: "伊特",
-  this: "迪斯",
+  this: "得絲",
   that: "達特",
   the: "得",
   a: "額",
@@ -54,6 +54,18 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   checking: "柴晴",
   sensor: "森瑟",
   sensors: "森瑟斯",
+  fishing: "菲許英",
+  fish: "菲許",
+  rod: "拉德",
+  reel: "瑞歐",
+  drag: "拽格",
+  lure: "路爾",
+  bite: "拜特",
+  crispy: "克瑞斯皮",
+  helmet: "黑歐密特",
+  brake: "布瑞克",
+  tire: "泰爾",
+  laptop: "萊普塔普",
   value: "伐琉",
   signal: "席格諾",
   back: "貝克",
@@ -1170,32 +1182,68 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
     .trim() || 'the tool';
 
   const pureNoun = cleanObjectWithArticle.replace(/^(the|a|an|this|that)\s+/i, '').trim() || 'tool';
+  const pureNounLower = pureNoun.toLowerCase();
   const objectWithThe = `the ${pureNoun}`;
   const capitalizedObjectWithThe = `The ${pureNoun}`;
+  const contextStr = `${lesson.english_sentence || ''} ${lesson.scenario || ''} ${lesson.chinese_translation || ''}`;
+  const isFishingLine = pureNounLower === 'fishing line' || /\bfishing\s+line\b/i.test(contextStr);
 
-  // Extract pure Chinese meaning for the object noun
+  // Extract pure Chinese meaning for the object noun (topic-aware!)
   let objectChinese = '';
-  const parenMatch = rawObjectStr.match(/[\(（]([^\)）]+)[\)）]/);
-  if (parenMatch && parenMatch[1]) {
-    objectChinese = parenMatch[1]
-      .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/gu, '')
-      .replace(/[a-zA-Z]+\.?/g, '')
-      .replace(/^那個|^這個/g, '')
-      .split('/')[0]
-      .trim();
+  if (isFishingLine) {
+    objectChinese = '釣線';
+  } else {
+    const parenMatch = rawObjectStr.match(/[\(（]([^\)）]+)[\)）]/);
+    if (parenMatch && parenMatch[1]) {
+      objectChinese = parenMatch[1]
+        .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/gu, '')
+        .replace(/[a-zA-Z]+\.?/g, '')
+        .replace(/^那個|^這個|^這條|^這支|^這台|^這顆/g, '')
+        .split('/')[0]
+        .trim();
+    }
+    if (!objectChinese) {
+      const nounWords = pureNoun.split(/\s+/).filter(Boolean);
+      const looked = nounWords
+        .map((w) => {
+          const def = lookupWordDefinition(w);
+          if (!def || def.translation === '實用詞彙') return '';
+          return def.translation
+            .replace(/\s*[\(（][^\)）]*[\)）]/g, '')
+            .split('/')[0]
+            ?.trim();
+        })
+        .filter(Boolean);
+      objectChinese = looked.join('') || '項目';
+    }
   }
-  if (!objectChinese) {
-    const nounWords = pureNoun.split(/\s+/).filter(Boolean);
-    const looked = nounWords
-      .map((w) =>
-        lookupWordDefinition(w)
-          ?.translation?.replace(/\s*[\(（][^\)）]*[\)）]/g, '')
-          .split('/')[0]
-          ?.trim()
-      )
-      .filter(Boolean);
-    objectChinese = looked.join('') || '設備零件';
-  }
+
+  // Context-aware Chinese classifier (NEVER "這顆" for fishing line / cables / pipes / rods / cars!)
+  const getChineseClassifier = (nounLower: string, zhNoun: string): string => {
+    if (/(line|cable|cord|hose|pipe|rope|chain|belt|road|street|wire)/.test(nounLower) || /(線|管|繩|鏈|帶|路)/.test(zhNoun)) {
+      return '這條';
+    }
+    if (/(rod|pen|wrench|screwdriver|phone|stick|umbrella)/.test(nounLower) || /(竿|桿|筆|扳手|手機)/.test(zhNoun)) {
+      return '這支';
+    }
+    if (/(tool|machine|pump|motor|car|bike|scooter|motorcycle|laptop|computer|fan|camera)/.test(nounLower) || /(機|台|車|電腦|幫浦|馬達)/.test(zhNoun)) {
+      return '這台';
+    }
+    if (/(wafer|substrate|lens|glass|chip|pad|ticket|card)/.test(nounLower) || /(晶圓|基板|鏡片|卡片)/.test(zhNoun)) {
+      return '這片';
+    }
+    if (/(sensor|screw|bolt|nut|valve|bearing|tire|wheel|button)/.test(nounLower) || /(感測器|感應器|螺絲|閥|輪胎)/.test(zhNoun)) {
+      return '這顆';
+    }
+    return '這個';
+  };
+
+  const classifier = isFishingLine ? '這條' : getChineseClassifier(pureNounLower, objectChinese);
+  const isLifeOrFishingContext =
+    isFishingLine ||
+    /(fishing|rod|reel|lure|food|night market|coffee|tea|motorcycle|helmet|car|tire|brake|laptop|wifi|釣魚|釣線|釣具|重機|汽車|夜市|美食|電腦|生活)/.test(
+      contextStr.toLowerCase()
+    );
 
   const s1English = lesson.english_sentence;
   const s1Mandarin = getMandarinPhoneticFromSentence(s1English, lesson.phonetic_taiwan);
@@ -1204,12 +1252,24 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
   const s3English = `${capitalizedObjectWithThe} is ready.`;
   const s3Mandarin = getMandarinPhoneticFromSentence(s3English);
 
+  const s1Chinese = isFishingLine
+    ? '記得檢查一下釣線。'
+    : lesson.chinese_translation || `處理${classifier}${objectChinese}。`;
+  const s2Chinese = isFishingLine
+    ? '我檢查這條釣線。'
+    : `我檢查${classifier}${objectChinese}。`;
+  const s3Chinese = isFishingLine
+    ? '這條釣線準備好了。'
+    : isLifeOrFishingContext
+    ? `${classifier}${objectChinese}準備好了。`
+    : `${classifier}${objectChinese}已經就緒。`;
+
   return [
     {
       id: `${lesson.id}-s1`,
       tag: "句型 1 (極簡金句)",
       english: s1English,
-      chinese: lesson.chinese_translation || `我處理這個${objectChinese}。`,
+      chinese: s1Chinese,
       phonetic: s1Mandarin,
       mandarinPhonetic: s1Mandarin,
       memoryTrick: lesson.memory_trick
@@ -1218,14 +1278,14 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
       id: `${lesson.id}-s2`,
       tag: "句型 2 (進階實戰)",
       english: s2English,
-      chinese: `我檢查這個${objectChinese}。`,
+      chinese: s2Chinese,
       phonetic: s2Mandarin,
       mandarinPhonetic: s2Mandarin,
-      memoryTrick: `5字實戰句：I(我/愛) → check(檢查) → the(這顆) → ${pureNoun}(${objectChinese})！`,
+      memoryTrick: `實戰句：I(我) → check(檢查) → the(${classifier}) → ${pureNoun}(${objectChinese})！`,
       components: {
         subject: 'I (我)',
         action: 'check (檢查)',
-        bridge: 'the (這顆)',
+        bridge: `the (${classifier})`,
         object: `${pureNoun} (${objectChinese})`
       }
     },
@@ -1233,15 +1293,15 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
       id: `${lesson.id}-s3`,
       tag: "句型 3 (交接口報)",
       english: s3English,
-      chinese: `這顆${objectChinese}已經就緒。`,
+      chinese: s3Chinese,
       phonetic: s3Mandarin,
       mandarinPhonetic: s3Mandarin,
-      memoryTrick: `交接口報句：${capitalizedObjectWithThe}(這顆${objectChinese}) → is(已經) → ready(就緒)！`,
+      memoryTrick: `狀態口報句：${capitalizedObjectWithThe}(${classifier}${objectChinese}) → is(是／處於) → ready(準備好了)！`,
       components: {
-        subject: `${capitalizedObjectWithThe} (這顆${objectChinese})`,
-        action: 'is (已經)',
+        subject: `${capitalizedObjectWithThe} (${classifier}${objectChinese})`,
+        action: 'is (是／處於)',
         bridge: '',
-        object: 'ready (就緒)'
+        object: isLifeOrFishingContext ? 'ready (準備好了)' : 'ready (準備好了／就緒)'
       }
     }
   ];

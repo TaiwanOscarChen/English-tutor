@@ -157,7 +157,7 @@ export const SHADOWING_SCENARIOS: ShadowingScenario[] = [
     chinese: '確認化學研磨液流量。',
     phoneticNotes: 'Verify [維瑞發愛] · slurry [斯勒瑞] · flow rate [佛樓 瑞特]',
     fabKeywords: ['slurry', 'flow rate'],
-    tips: 'slurry 發音為 [ˋslɝɪ]，是 CMP 平坦化製程核心耗材。',
+    tips: 'slurry 發音為 [ˈslɝɪ]，是 CMP 平坦化製程核心耗材。',
     difficulty: 'Easy'
   },
   {
@@ -357,6 +357,13 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   }, [dailyPackSig]);
 
   const [celebrationTick, setCelebrationTick] = useState<number>(0);
+  const [shadowSpeed, setShadowSpeed] = useState<number>(() => {
+    try {
+      const saved = parseFloat(localStorage.getItem('fse_shadowing_speed_v1') || '');
+      if (Number.isFinite(saved) && saved >= 0.6 && saved <= 1.4) return saved;
+    } catch {}
+    return 0.85;
+  });
 
   const safeSelectedIdx = Math.min(Math.max(0, selectedIdx), Math.max(0, allScenarios.length - 1));
   const currentScenario = allScenarios[safeSelectedIdx] || SHADOWING_SCENARIOS[0];
@@ -419,7 +426,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         return;
       }
     }
-    setSpeechNotice('🎉 此分類所有劇本皆已達成 80 分以上標準！');
+    setSpeechNotice('此分類所有劇本皆已達成 80 分以上標準！');
   };
 
   // Initialize Speech Recognition & clean up all timers/audio on unmount
@@ -438,9 +445,17 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         return merged;
       });
     };
+    const handleGlobalSpeedApplied = (e: Event) => {
+      const next = (e as CustomEvent)?.detail?.speed;
+      if (typeof next === 'number' && Number.isFinite(next) && next >= 0.6 && next <= 1.4) {
+        setShadowSpeed(next);
+      }
+    };
     window.addEventListener('fse-server-synced', handleServerSynced);
+    window.addEventListener('fse-global-speed-applied', handleGlobalSpeedApplied);
     return () => {
       window.removeEventListener('fse-server-synced', handleServerSynced);
+      window.removeEventListener('fse-global-speed-applied', handleGlobalSpeedApplied);
       shadowSessionRef.current++;
       cancelSpeech();
       if (simTimeoutRef.current) {
@@ -1233,7 +1248,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
         {[
           { id: 'all', label: '全部' },
           { id: 'daily', label: '每日教材' },
-          { id: 'self_talk', label: '🗣️ 自言自語' },
+          { id: 'self_talk', label: '自言自語' },
           { id: 'aoi', label: 'AOI 光學' },
           { id: 'machine', label: '機台實務' },
         ].map(cat => {
@@ -1286,7 +1301,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
               <div className="flex items-center gap-2 flex-wrap">
                 {currentScenario.isToday && (
                   <span className="px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/50 text-amber-300 font-mono text-[11px] font-black">
-                    ✨ 今日
+                    今日精選
                   </span>
                 )}
                 <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 font-mono text-[11px] font-bold">
@@ -1455,7 +1470,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                     <div className="flex items-center gap-1.5">
                       <RippleButton
                         type="button"
-                        onClick={() => handlePlayReference(0.85)}
+                        onClick={() => handlePlayReference(shadowSpeed)}
                         disabled={isPlayingReference}
                         rippleColor="rgba(56, 189, 248, 0.35)"
                         className={`min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold font-mono flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
@@ -1465,16 +1480,43 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                         }`}
                       >
                         <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isPlayingReference ? '朗讀中' : '示範音'}</span>
+                        <span>{isPlayingReference ? '朗讀中' : `示範音 (${shadowSpeed}x)`}</span>
                       </RippleButton>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSnap();
+                          const presets = [0.75, 0.85, 1.0];
+                          const idx = presets.findIndex((p) => Math.abs(p - shadowSpeed) < 0.03);
+                          const next = presets[(idx + 1) % presets.length];
+                          setShadowSpeed(next);
+                          try {
+                            localStorage.setItem('fse_shadowing_speed_v1', String(next));
+                            localStorage.setItem('fse_speech_speed_v1', String(next));
+                            const rawDrive = localStorage.getItem('fse_drive_prefs_v1');
+                            const driveObj = rawDrive ? JSON.parse(rawDrive) : {};
+                            localStorage.setItem(
+                              'fse_drive_prefs_v1',
+                              JSON.stringify({ ...driveObj, speedMultiplier: next })
+                            );
+                            window.dispatchEvent(
+                              new CustomEvent('fse-global-speed-applied', { detail: { speed: next } })
+                            );
+                          } catch {}
+                        }}
+                        className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-amber-300 cursor-pointer whitespace-nowrap"
+                        title="點按切換全站統一朗讀語速（0.75x / 0.85x / 1.0x）"
+                      >
+                        語速 {shadowSpeed}x
+                      </button>
 
                       <RippleButton
                         type="button"
-                        onClick={() => handlePlayReference(0.7)}
+                        onClick={() => handlePlayReference(0.75)}
                         className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold font-mono bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
-                        title="0.7x 慢速精聽"
+                        title="0.75x 慢速精聽"
                       >
-                        0.7x
+                        0.75x
                       </RippleButton>
 
                       <button
@@ -1541,13 +1583,21 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                 <InteractiveSentenceViewer
                   sentence={currentScenario.targetEnglish}
                   chinese={currentScenario.chinese}
-                  speechSpeed={0.85}
+                  speechSpeed={shadowSpeed}
                 />
               </div>
 
               {/* Chinese Translation */}
               <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-800/80">
-                <span className="text-[10px] font-mono focus-meta block mb-0.5">中文廠內口譯</span>
+                <span className="text-[10px] font-mono focus-meta block mb-0.5">
+                  {currentScenario.category === 'daily' ||
+                  currentScenario.category === 'self_talk' ||
+                  /fishing|釣|咖啡|餐廳|機車|重機|輪胎|電腦|開會|夜市|美食|週末/i.test(
+                    `${currentScenario.targetEnglish} ${currentScenario.chinese} ${currentScenario.title}`
+                  )
+                    ? '自然中文口譯'
+                    : '中文廠內口譯'}
+                </span>
                 <p className="text-xs sm:text-sm focus-zh study-zh font-medium">
                   {currentScenario.chinese}
                 </p>
@@ -1754,17 +1804,17 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                 </div>
 
                 <div className="text-xs font-bold text-slate-200">
-                  {score >= 90 ? '🏆 晶圓廠主管級流利度！發音極為精確！' :
-                   score >= 80 ? '🌟 良好！能清晰完成交接與異常通報。' :
-                   score >= 65 ? '⚡ 尚可，建議點擊下方紅色單字重聽慢讀。' :
-                   '💪 需加強！請點擊下方紅色未命中單字逐字跟讀。'}
+                  {score >= 90 ? '晶圓廠主管級流利度！發音極為精確！' :
+                   score >= 80 ? '良好！能清晰完成交接與異常通報。' :
+                   score >= 65 ? '尚可，建議點擊下方紅色單字重聽慢讀。' :
+                   '需加強！請點擊下方紅色未命中單字逐字跟讀。'}
                 </div>
 
                 {/* Word-by-Word Interactive Diff Matrix */}
                 {wordAnalysis.length > 0 && (
                   <div className="text-left bg-slate-950/90 p-2.5 rounded-xl border border-slate-800 space-y-1.5">
                     <span className="text-[10px] font-mono text-slate-400 block font-bold">
-                      逐字準確度分析（點擊任一單字可 0.7x 慢讀）：
+                      逐字準確度分析（點擊任一單字可 0.75x 慢讀）：
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {wordAnalysis.map((wa, wi) => (

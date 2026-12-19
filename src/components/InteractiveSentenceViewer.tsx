@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useImperativeHandle } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Sparkles, Info, Volume2, Copy, Check, ExternalLink, Eye, RotateCw } from 'lucide-react';
-import { lookupWordDefinition, WordDefinition, getWordKKPhonetic } from '../utils/wordDictionary';
+import { lookupWordDefinitionWithContext, WordDefinition, getWordKKPhonetic } from '../utils/wordDictionary';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getStressedSyllableParts } from '../utils/syllableStress';
@@ -214,7 +214,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
     return rawList.map((rawToken, idx) => {
       const clean = rawToken.replace(/^[^a-zA-Z0-9-]+|[^a-zA-Z0-9-]+$/g, '');
       const lowerClean = clean.toLowerCase();
-      const def = clean ? lookupWordDefinition(clean) : null;
+      const def = clean ? lookupWordDefinitionWithContext(clean, sentence) : null;
       const rawKk = clean ? (def?.kkPhonetic || getWordKKPhonetic(clean, def?.ipa)) : '';
       const kk = rawKk ? rawKk.replace(/ˋ/g, 'ˈ').replace(/͵/g, 'ˌ') : '';
       const segPhonetic = phoneticSegments[idx] || '';
