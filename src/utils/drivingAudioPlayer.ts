@@ -11,7 +11,8 @@ import { getSentenceKKPhonetic, getWordKKPhonetic, lookupWordDefinition } from '
 import { getMandarinPhoneticFromSentence } from './lessonSentenceHelper';
 
 export type AudioPlaybackMode =
-  | 'radio_mix'       // 📻 電台綜合模式：迷你故事 ➔ 2 句快問快答抽考 ➔ 雙速衝擊 ➔ 下一篇故事（打破單調）
+  | 'radio_mix'       // 電台綜合模式：迷你故事 ➔ 2 句快問快答抽考 ➔ 雙速衝擊 ➔ 下一篇故事（打破單調）
+  | 'toeic_qa'        // 多益問答闖關：超短 Part 1/2 英文提問 ➔ 2.5 秒開口搶答 ➔ 精簡正解＋中文解析 ➔ 累積職場英語力 XP
   | 'story_mode'      // 情境拆解故事聽（預設）：自然情境導入 ➔ 慢速完整句 ➔ 逐塊字義與發音拆解 ➔ 禮貌實用句延伸 ➔ 開口跟讀 + 原速定型
   | 'pimsleur_recall' // Pimsleur 車用主動回想：中文情境提示 ➔ 「叮」停頓自主回想 ➔ 標準英文正解 ➔ 「叮」停頓跟唸定型
   | 'backchain_drive' // 隨車倒推連讀：從句尾一步步往前疊加帶讀（例：chamber ➔ the chamber ➔ Purge the chamber）➔ 原速整句
@@ -33,10 +34,17 @@ export interface PlaybackModeMeta {
 export const DRIVE_PLAYBACK_MODES: PlaybackModeMeta[] = [
   {
     id: 'radio_mix',
-    label: '📻 電台綜合模式',
-    shortLabel: '📻 電台綜合',
+    label: '電台綜合模式',
+    shortLabel: '電台綜合',
     desc: '打破單調！迷你故事（雙聲線＋Lo-Fi 底音）→ 2 句快問快答抽考 → 雙速衝擊 → 下一篇全新故事自動串播',
     steps: ['迷你故事', '快問快答', '雙速衝擊', '下篇故事'],
+  },
+  {
+    id: 'toeic_qa',
+    label: '多益問答闖關',
+    shortLabel: '多益問答',
+    desc: '專攻多益 Part 1/2！播超短英文提問 → 2.5 秒開口搶答 → 播精簡自然正解與中文重點 → 累積職場英語力 XP 邁向多益 550 加薪門檻',
+    steps: ['多益提問', '2.5s 搶答', '標準正解', 'XP 升級'],
   },
   {
     id: 'story_mode',

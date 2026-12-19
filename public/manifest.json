@@ -1,21 +1,37 @@
 {
-  "name": "FSE Studio - FSE 每日晶圓級英文導師",
+  "name": "FSE Studio",
   "short_name": "FSE Studio",
-  "description": "專為科技業與半導體工程師（FSE）打造的英文學習平台。結合國小拆解法、擬真台味諧音與晶圓廠維修實情境。",
+  "description": "專為零基礎與工程師打造的隨車聽＋故事對話英語教練",
   "start_url": "/",
-  "id": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#020617",
-  "theme_color": "#020617",
+  "background_color": "#0B1120",
+  "theme_color": "#0B1120",
+  "orientation": "portrait-primary",
   "icons": [
     {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
       "src": "/icon.svg",
-      "sizes": "192x192 512x512",
+      "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     }
-  ],
-  "categories": ["education", "productivity", "utilities"]
+  ]
 }

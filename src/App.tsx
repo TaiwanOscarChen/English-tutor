@@ -30,6 +30,13 @@ import { BookmarksTab } from './components/BookmarksTab';
 import { AiTutorChat } from './components/AiTutorChat';
 import { ExternalResourcesTab } from './components/ExternalResourcesTab';
 import { FloatingFeedbackLayer, PROGRESS_CHARGE_EVENT } from './components/FloatingFeedback';
+import { DIALOGUE_COMPLETED_EVENT } from './components/DialogueRolePlayStage';
+import {
+  loadCareerXp,
+  getCareerMilestoneStatus,
+  CAREER_XP_UPDATED_EVENT,
+  type CareerXpState,
+} from './config/learnerProfile';
 
 // Resilient dynamic import helper: retries once and triggers single safe reload on stale chunk mismatch
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -129,11 +136,23 @@ import { pushLocalProgressToServer, queueAutoServerSync } from './utils/serverSy
 import { useScrollToTop } from './hooks/useScrollToTop';
 import { loadSrsMap, rateLessonMemory, isLessonDueForReview, getDueLessonsCount, getHighPriorityLessonIds, isHighPriorityLesson, SrsCardState, MemoryRating } from './utils/srsScheduler';
 import {
+  recordWeakMark,
+  recordInstantKnow,
+  recordCorrectAnswer as recordWeakCorrectAnswer,
+} from './utils/weakSentenceTracker';
+import {
+  getYesterdayQuickReviewLessonIds,
+  markYesterdayQuickReviewHandled,
+  recordPracticedLessonForDate,
+} from './utils/yesterdayReview';
+import { YesterdayQuickReviewCard } from './components/YesterdayQuickReviewCard';
+import {
   loadStoredAiDailyUnits,
   saveStoredAiDailyUnits,
   buildOrLoadDailyMission,
   markMissionLessonDone,
   hasAutoAiRunToday,
+  lockAutoAiForToday,
   saveDailyEngineState,
   requestDailyAiUnit,
   getTaiwanDateString,
@@ -147,9 +166,7 @@ import {
   BUILTIN_MINI_STORIES,
   loadStoredAiMiniStories,
   saveStoredAiMiniStories,
-  hasAutoStoryRunToday,
   markAutoStoryRunToday,
-  requestDailyAiMiniStory,
 } from './data/driveMiniStories';
 import { DriveMiniStoryTheme } from './types';
 import {
@@ -166,7 +183,14 @@ import {
   DriveLaunchRequest,
   savePendingDriveLaunch,
 } from './utils/driveKnowledgeRadioEngine';
-import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2, Calendar, Loader2, X } from 'lucide-react';
+import {
+  evaluateStreakOnVisit,
+  getWeeklyGrowthSummary,
+  recordWeeklyLessonPracticed,
+  WEEKLY_GROWTH_UPDATED_EVENT,
+  type WeeklyGrowthSummary,
+} from './utils/weeklyGrowthAndFreeze';
+import { Sparkles, ArrowRight, Cpu, Layers, BookOpen, FileText, Bookmark, Award, Activity, Play, Pause, Repeat, Filter, CheckCircle2, Shield, ShieldAlert, Zap, Clock, Flame, Waves, Timer, ChevronLeft, ChevronRight, Wand2, Gamepad2, Upload, FolderOpen, Bot, GraduationCap, Globe2, Type, Maximize2, Minimize2, Calendar, Loader2, Trophy, X } from 'lucide-react';
 
 function loadInitialImportedVocab(): VocabItem[] {
   try {
@@ -481,6 +505,10 @@ export default function App() {
   const [isPreferencesOpen, setIsPreferencesOpen] = useState<boolean>(false);
   const [showActivityPopover, setShowActivityPopover] = useState<boolean>(false);
   const [last7DaysActivity, setLast7DaysActivity] = useState<DayActivityDot[]>(() => getLast7DaysActivity());
+  const [weeklyGrowthSummary, setWeeklyGrowthSummary] = useState<WeeklyGrowthSummary>(() =>
+    getWeeklyGrowthSummary(getTaiwanDateString())
+  );
+  const [streakFreezeBanner, setStreakFreezeBanner] = useState<string | null>(null);
   const activityPopoverRef = useRef<HTMLDivElement | null>(null);
   const [customSpeechTarget, setCustomSpeechTarget] = useState<{ sentence: string; phonetic: string } | null>(null);
   const [importedVocab, setImportedVocab] = useState<VocabItem[]>(() => loadInitialImportedVocab());
@@ -500,6 +528,9 @@ export default function App() {
     tag: string;
   } | null>(null);
   const [srsMap, setSrsMap] = useState<Record<string, SrsCardState>>(() => loadSrsMap());
+  const [yesterdayReviewIds, setYesterdayReviewIds] = useState<string[]>(() =>
+    getYesterdayQuickReviewLessonIds(getTaiwanDateString())
+  );
   const [decomposerInitialSentence, setDecomposerInitialSentence] = useState<string>('');
 
   // Cleanroom Scenario Atmosphere, Contrast, Reduced Motion, Study Text Scale & Viewport-Fit State
@@ -900,6 +931,21 @@ export default function App() {
         localStorage.setItem('fse_streak', '3');
       }
 
+      // 每週 1 張免費連勝保護盾：若中斷 1 天自動保護連勝並顯示溫暖提示
+      const storedStreak = parseInt(localStorage.getItem('fse_streak') || '3', 10);
+      const safeStreak = Number.isFinite(storedStreak) && storedStreak >= 1 ? storedStreak : 3;
+      const freezeEval = evaluateStreakOnVisit(safeStreak, getTaiwanDateString());
+      if (freezeEval.nextStreak !== safeStreak) {
+        setStreakCount(freezeEval.nextStreak);
+        try {
+          localStorage.setItem('fse_streak', String(freezeEval.nextStreak));
+        } catch {}
+      }
+      if (freezeEval.freezeUsed && freezeEval.freezeMessage) {
+        setStreakFreezeBanner(freezeEval.freezeMessage);
+      }
+      setWeeklyGrowthSummary(getWeeklyGrowthSummary(getTaiwanDateString()));
+
       const savedShift = localStorage.getItem('fse_shift_settings');
       if (savedShift) {
         try {
@@ -909,6 +955,19 @@ export default function App() {
     } catch (e) {
       console.warn("LocalStorage access failed:", e);
     }
+  }, []);
+
+  // 訂閱本週成長戰報與連勝保護盾狀態更新
+  useEffect(() => {
+    const syncWeekly = () => {
+      setWeeklyGrowthSummary(getWeeklyGrowthSummary(getTaiwanDateString()));
+    };
+    window.addEventListener(WEEKLY_GROWTH_UPDATED_EVENT, syncWeekly);
+    window.addEventListener('storage', syncWeekly);
+    return () => {
+      window.removeEventListener(WEEKLY_GROWTH_UPDATED_EVENT, syncWeekly);
+      window.removeEventListener('storage', syncWeekly);
+    };
   }, []);
 
   // 後台靜默自動化全系統自我修復、資料庫健全巡檢與伺服器雙向同步機制
@@ -1169,6 +1228,50 @@ export default function App() {
   const aiDailyLessonsRef = useRef<Lesson[]>(aiDailyLessons);
   aiDailyLessonsRef.current = aiDailyLessons;
 
+  const [careerXp, setCareerXp] = useState<CareerXpState>(() => loadCareerXp());
+
+  useEffect(() => {
+    const syncCareerXp = () => setCareerXp(loadCareerXp());
+    window.addEventListener(CAREER_XP_UPDATED_EVENT, syncCareerXp);
+    window.addEventListener('storage', syncCareerXp);
+    return () => {
+      window.removeEventListener(CAREER_XP_UPDATED_EVENT, syncCareerXp);
+      window.removeEventListener('storage', syncCareerXp);
+    };
+  }, []);
+
+  // Completing any 1 full 2-person dialogue immediately satisfies today's anti-frustration micro-goal (0/2)
+  useEffect(() => {
+    const handleDialogueCompleted = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ storyId?: string; title?: string }>).detail;
+      const today = getTaiwanDateString();
+      setDailyEngineState((prev) => {
+        const baseCompleted = prev.lastDailyDate === today ? [...prev.completedMissionIds] : [];
+        const dialogueMarkerA = `dialogue-goal-1:${detail?.storyId || 'story'}`;
+        const dialogueMarkerB = `dialogue-goal-2:${detail?.storyId || 'story'}`;
+        if (!baseCompleted.includes(dialogueMarkerA)) baseCompleted.push(dialogueMarkerA);
+        if (baseCompleted.length < DAILY_MICRO_GOAL_COUNT && !baseCompleted.includes(dialogueMarkerB)) {
+          baseCompleted.push(dialogueMarkerB);
+        }
+        const nextState: DailyEngineState = {
+          ...prev,
+          lastDailyDate: today,
+          completedMissionIds: baseCompleted,
+        };
+        saveDailyEngineState(nextState);
+        return nextState;
+      });
+      recordTodayActivity();
+      playSuccessChime();
+      setCareerXp(loadCareerXp());
+      if (detail?.title) {
+        setDailyGenerateMessage(`今天 2 句已達標！不用貪多，明天再來就好（已完成「${detail.title}」實戰對話）`);
+      }
+    };
+    window.addEventListener(DIALOGUE_COMPLETED_EVENT, handleDialogueCompleted);
+    return () => window.removeEventListener(DIALOGUE_COMPLETED_EVENT, handleDialogueCompleted);
+  }, []);
+
   const registerGeneratedDailyUnit = useCallback(
     (unit: Lesson, options?: { jumpToUnit?: boolean; showBanner?: boolean }) => {
       setAiDailyLessons((prev) => {
@@ -1321,6 +1424,9 @@ export default function App() {
       if (autoAiAttemptedDateRef.current === today || hasAutoAiRunToday(today)) return;
 
       autoAiAttemptedDateRef.current = today;
+      // 嚴格 $0 費用免費額度護欄：跨日自動更新每天最多呼叫 Gemini API 1 次，寫入 localStorage 鎖定，重整與切換分頁絕不重複觸發
+      lockAutoAiForToday(today, 'unit');
+      markAutoStoryRunToday(today);
 
       // Stamp aiAutoRunDate immediately so page reloads today never re-trigger background API call
       setDailyEngineState((prev) => {
@@ -1340,53 +1446,8 @@ export default function App() {
           }
         })
         .catch(() => {
-          // Silent degradation on network/API failure
+          // Silent degradation on network/API failure; built-in static bank works 100% offline at $0
         });
-
-      // Also auto-generate 1 today-only 4-scene bilingual Mini Story for Drive Mode once per Taiwan day
-      if (!hasAutoStoryRunToday(today)) {
-        markAutoStoryRunToday(today);
-        const existingStories = [...loadStoredAiMiniStories(), ...BUILTIN_MINI_STORIES];
-        const seedIds = dailyPackRef.current.newLessonIds || [];
-        const byId = new Map(baseLessonsRef.current.map((l) => [l.id, l]));
-        const seedSentences = seedIds
-          .map((id) => byId.get(id)?.english_sentence)
-          .filter((s): s is string => Boolean(s));
-        const weekday = dailyPackRef.current.weekdayTheme?.weekday ?? new Date().getDay();
-        const themeForDay: DriveMiniStoryTheme =
-          weekday === 0
-            ? 'moto'
-            : weekday === 6
-            ? 'daily'
-            : weekday === 4 || weekday === 5
-            ? 'workplace'
-            : 'cleanroom';
-
-        requestDailyAiMiniStory({
-          theme: themeForDay,
-          seedSentences,
-          existingTitles: existingStories.map((s) => s.title),
-          dateStr: today,
-        })
-          .then((storyRes) => {
-            if (cancelled || !storyRes.ok) return;
-            const prevStories = loadStoredAiMiniStories();
-            const merged = [
-              storyRes.story,
-              ...prevStories.filter((s) => s.id !== storyRes.story.id && s.title !== storyRes.story.title),
-            ];
-            saveStoredAiMiniStories(merged);
-            const nextPackWithStory = {
-              ...dailyPackRef.current,
-              todayAiStoryId: storyRes.story.id,
-            };
-            dailyPackRef.current = nextPackWithStory;
-            setDailyPack(nextPackWithStory);
-          })
-          .catch(() => {
-            // Silent degradation; 12 built-in mini stories remain ready offline
-          });
-      }
     };
 
     checkRolloverAndRunEngineA();
@@ -1908,7 +1969,20 @@ export default function App() {
   };
 
   const handleMarkVisited = useCallback((lessonId: string) => {
+    const todayStr = getTaiwanDateString();
     recordTodayActivity(1);
+    recordPracticedLessonForDate(lessonId, todayStr);
+    const matchedLesson =
+      displayedLessonsRef.current.find((l) => l.id === lessonId) ||
+      PRESET_LESSONS.find((l) => l.id === lessonId);
+    if (matchedLesson) {
+      recordWeeklyLessonPracticed(
+        matchedLesson.id,
+        matchedLesson.english_sentence,
+        matchedLesson.chinese_translation || matchedLesson.scenario,
+        todayStr
+      );
+    }
     setDailyEngineState((prev) => markMissionLessonDone(prev, lessonId));
     setVisitedLessonIds((prev) => {
       if (prev.includes(lessonId)) return prev;
@@ -1926,6 +2000,13 @@ export default function App() {
   const handleRateMemory = useCallback((lessonId: string, rating: MemoryRating) => {
     const { map: updatedMap } = rateLessonMemory(lessonId, rating);
     setSrsMap(updatedMap);
+    if (rating === 'hard') {
+      recordWeakMark(lessonId);
+    } else if (rating === 'easy') {
+      recordInstantKnow(lessonId);
+    } else {
+      recordWeakCorrectAnswer(lessonId);
+    }
     handleMarkVisited(lessonId);
     setDiagnostics((prev) => {
       const nextDiag: UserDiagnostics = {
@@ -2260,7 +2341,7 @@ export default function App() {
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, y: -4 }}
                                 transition={{ duration: 0.14 }}
-                                className="absolute left-0 top-8 z-40 w-64 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-3 space-y-2.5"
+                                className="absolute left-0 top-8 z-40 w-72 sm:w-80 bg-slate-950 border border-slate-700 rounded-xl shadow-2xl p-3 space-y-2.5"
                               >
                                 <div className="flex items-center justify-between text-[11px]">
                                   <span className="font-black text-amber-300">近 7 天學習打點</span>
@@ -2294,12 +2375,129 @@ export default function App() {
                                   <span>已累積 {visitedLessonIds.length} 句熟練</span>
                                   <span className="text-amber-300 font-bold">連續 {streakCount} 天</span>
                                 </div>
+
+                                {/* 每週 1 張免費連勝保護盾 */}
+                                <div
+                                  data-testid="weekly-streak-freeze-status"
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-cyan-500/30 flex items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <span className="inline-flex items-center gap-1.5 font-bold text-cyan-200">
+                                    <Shield className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                    <span>連勝保護盾</span>
+                                  </span>
+                                  <span className="font-mono font-bold text-slate-200 tabular-nums">
+                                    {weeklyGrowthSummary.shieldsRemaining}/{weeklyGrowthSummary.weeklyShieldLimit} 張
+                                  </span>
+                                </div>
+
+                                {/* 本週 30 秒成長戰報（零後端本機統計） */}
+                                <div
+                                  data-testid="weekly-growth-report"
+                                  className="pt-2 border-t border-slate-800 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="inline-flex items-center gap-1.5 font-black text-emerald-300">
+                                      <Trophy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                      <span>本週成長戰報</span>
+                                    </span>
+                                    <span className="text-[10px] font-mono text-slate-500">
+                                      {weeklyGrowthSummary.weekKey}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
+                                    <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-1">
+                                      <div className="text-sm font-black text-cyan-300 font-mono">
+                                        {weeklyGrowthSummary.learnedCount}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 font-semibold">學會句數</div>
+                                    </div>
+                                    <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-1">
+                                      <div className="text-sm font-black text-amber-300 font-mono">
+                                        {weeklyGrowthSummary.storiesFinishedCount}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 font-semibold">聽完故事</div>
+                                    </div>
+                                    <div className="rounded-lg bg-slate-900 border border-slate-800 py-1.5 px-1">
+                                      <div className="text-sm font-black text-emerald-300 font-mono">
+                                        {weeklyGrowthSummary.toeicCompletedCount}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 font-semibold">多益闖關</div>
+                                    </div>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <div className="text-[10px] font-bold text-slate-400">
+                                      本週最熟的 3 句金句
+                                    </div>
+                                    {(() => {
+                                      const topItems =
+                                        weeklyGrowthSummary.top3Sentences.length > 0
+                                          ? weeklyGrowthSummary.top3Sentences
+                                          : visitedLessonIds
+                                              .slice(-3)
+                                              .reverse()
+                                              .map((id) => PRESET_LESSONS.find((l) => l.id === id))
+                                              .filter((l): l is Lesson => Boolean(l))
+                                              .map((l) => ({
+                                                id: l.id,
+                                                english: l.english_sentence,
+                                                chinese: l.chinese_translation || l.scenario,
+                                                count: 1,
+                                                lastPracticedAt: 0,
+                                              }));
+                                      if (topItems.length === 0) {
+                                        return (
+                                          <div className="text-[11px] text-slate-500 py-1">
+                                            完成今日 2 句練習，這裡會自動收錄你的本週金句。
+                                          </div>
+                                        );
+                                      }
+                                      return (
+                                        <div className="space-y-1">
+                                          {topItems.map((item, idx) => (
+                                            <div
+                                              key={item.id}
+                                              className="px-2 py-1 rounded-lg bg-slate-900/80 border border-slate-800/90 text-[11px]"
+                                            >
+                                              <div className="font-en font-bold text-slate-100 truncate">
+                                                {idx + 1}. {item.english}
+                                              </div>
+                                              {item.chinese && (
+                                                <div className="text-[10px] text-slate-400 truncate">
+                                                  {item.chinese}
+                                                </div>
+                                              )}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      );
+                                    })()}
+                                  </div>
+                                </div>
                               </motion.div>
                             )}
                           </AnimatePresence>
                         </div>
 
-                        {/* Micro-Dose Anti-Anxiety Goal Capsule: 🎯 今日 0/3 */}
+                        {streakFreezeBanner && (
+                          <div
+                            data-testid="streak-freeze-toast"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/50 text-[11px] font-bold text-cyan-200 max-w-full"
+                          >
+                            <Shield className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                            <span className="truncate">{streakFreezeBanner}</span>
+                            <button
+                              type="button"
+                              aria-label="關閉連勝保護盾提示"
+                              onClick={() => setStreakFreezeBanner(null)}
+                              className="p-0.5 text-cyan-300 hover:text-white cursor-pointer shrink-0"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Micro-Dose Anti-Anxiety Goal Capsule: 今日微目標 0/2（2 句或 1 段對話即達標） */}
                         <button
                           type="button"
                           onClick={() => {
@@ -2314,15 +2512,18 @@ export default function App() {
                               ? 'bg-cyan-400 text-slate-950 border-cyan-300'
                               : 'bg-cyan-400/12 hover:bg-cyan-400/20 text-cyan-200 border-cyan-400/40'
                           }`}
-                          title="今日輕鬆微目標 3 句（完成任意 1 句朗讀或測驗即累積）· 點擊檢視今日任務與完整待複習清單"
+                          title={
+                            todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT
+                              ? '今天 2 句已達標！不用貪多，明天再來就好'
+                              : '今日只要拿下 2 句或 1 段對話就達標（零壓力無倒數失敗）· 點擊展開今日學習任務'
+                          }
                         >
-                          <span aria-hidden="true">🎯</span>
+                          <CheckCircle2 className={`w-3 h-3 shrink-0 ${todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT ? 'text-emerald-300' : 'text-cyan-300'}`} />
                           <span>
-                            今日 {todayMicroDoneCount}/{DAILY_MICRO_GOAL_COUNT}
+                            {todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT
+                              ? `今日已達標 ${todayMicroDoneCount}/${DAILY_MICRO_GOAL_COUNT}`
+                              : `今日 ${todayMicroDoneCount}/${DAILY_MICRO_GOAL_COUNT}`}
                           </span>
-                          {todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT && (
-                            <CheckCircle2 className="w-3 h-3 text-emerald-300 shrink-0" />
-                          )}
                         </button>
 
                         <button
@@ -2440,6 +2641,26 @@ export default function App() {
                     )}
                   </AnimatePresence>
 
+                  {/* 隔日 10 秒昨日快篩輕量卡片（跨台灣日期且昨日有練習紀錄時自動浮現，不阻斷主流程） */}
+                  {!isMinimal && yesterdayReviewIds.length > 0 && (() => {
+                    const yesterdayLessons = yesterdayReviewIds
+                      .map((id) => baseLessons.find((l) => l.id === id))
+                      .filter((l): l is Lesson => Boolean(l));
+                    if (yesterdayLessons.length === 0) return null;
+                    return (
+                      <YesterdayQuickReviewCard
+                        lessons={yesterdayLessons}
+                        speechSpeed={speechSpeed}
+                        onRateKnown={(lessonId) => handleRateMemory(lessonId, 'easy')}
+                        onRatePracticeAgain={(lessonId) => handleRateMemory(lessonId, 'hard')}
+                        onCompleteOrDismiss={() => {
+                          markYesterdayQuickReviewHandled(getTaiwanDateString());
+                          setYesterdayReviewIds([]);
+                        }}
+                      />
+                    );
+                  })()}
+
                   {/* Engine B Collapsible Today's 5-Sentence Mission Panel */}
                   <AnimatePresence>
                     {showDailyMissionPanel && !isMinimal && (() => {
@@ -2464,8 +2685,10 @@ export default function App() {
                               <span className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[10px] font-bold text-amber-300">
                                 {todayTheme.weekdayLabel}主題 · {todayTheme.themeTitle}
                               </span>
-                                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                                  微目標 {todayMicroDoneCount}/{DAILY_MICRO_GOAL_COUNT} · 任務 {dailyMissionDoneCount}/{dailyMissionLessons.length}
+                                <span className="text-xs font-mono text-slate-300 tabular-nums">
+                                  {todayMicroDoneCount >= DAILY_MICRO_GOAL_COUNT
+                                    ? `今天 ${DAILY_MICRO_GOAL_COUNT} 句已達標！不用貪多，明天再來就好 (${todayMicroDoneCount}/${DAILY_MICRO_GOAL_COUNT})`
+                                    : `今日只要拿下 ${DAILY_MICRO_GOAL_COUNT} 句或 1 段對話就達標 (${todayMicroDoneCount}/${DAILY_MICRO_GOAL_COUNT}) · 進階任務 ${dailyMissionDoneCount}/${dailyMissionLessons.length}`}
                                 </span>
                             </div>
 
@@ -2498,7 +2721,7 @@ export default function App() {
                                     ? 'AI 生成中...'
                                     : dailyGenerateCooldownSec > 0
                                     ? `冷卻中 (${dailyGenerateCooldownSec}s)`
-                                    : '✨ 立即生成今日新單元'}
+                                    : '立即生成今日新單元'}
                                 </span>
                               </button>
 
@@ -2550,8 +2773,41 @@ export default function App() {
                             </div>
                           </div>
 
+                          {/* 職場英語力 XP 累積里程碑（新手破冰 → 聽懂日常 → 多益 350 → 多益 550 加薪門檻） */}
+                          {(() => {
+                            const ms = getCareerMilestoneStatus(careerXp.xp);
+                            return (
+                              <div className="bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 text-xs">
+                                  <span className="font-black text-amber-300">
+                                    職場英語力 · {ms.current.title}
+                                  </span>
+                                  <span className="font-mono font-bold text-cyan-300 tabular-nums">
+                                    {careerXp.xp} XP
+                                  </span>
+                                  {ms.next && (
+                                    <span className="text-slate-400 hidden sm:inline">
+                                      距離「{ms.next.title}」還差 {ms.xpToNext} XP
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 min-w-[140px] sm:w-52">
+                                  <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                    <div
+                                      className="h-full bg-gradient-to-r from-cyan-400 to-amber-400 transition-all duration-300"
+                                      style={{ width: `${ms.progressPercent}%` }}
+                                    />
+                                  </div>
+                                  <span className="text-xs font-mono text-slate-300 tabular-nums">
+                                    {ms.progressPercent}%
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
                           {dailyGenerateMessage && (
-                            <div className="text-[11px] font-bold text-amber-200 bg-amber-400/10 border border-amber-400/35 rounded-lg px-2.5 py-1.5">
+                            <div className="text-xs font-bold text-amber-200 bg-amber-400/10 border border-amber-400/35 rounded-lg px-2.5 py-1.5">
                               {dailyGenerateMessage}
                             </div>
                           )}
@@ -3232,6 +3488,7 @@ export default function App() {
             isOpen={isDecomposerModalOpen}
             onClose={() => setIsDecomposerModalOpen(false)}
             onBookmarkLesson={handleToggleBookmark}
+            onSaveToVocabHall={(vocabItem) => handleSaveImportedData([vocabItem], [])}
             initialSentence={decomposerInitialSentence}
           />
         )}

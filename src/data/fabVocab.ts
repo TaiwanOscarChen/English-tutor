@@ -4,6 +4,7 @@ import { getWordKKPhonetic, lookupWordDefinition } from "../utils/wordDictionary
 import { sanitizeVocabItemToPublicSafe } from "../utils/pipSanitizer";
 import { CORE_WORD_VARIATIONS } from "./wordVariations";
 import { CORE_WORD_FAMILIES } from "./wordFamilies";
+import { FISHING_SPEC_VOCAB } from "./interestDialoguesAndToeic";
 import { getMandarinPhoneticFromSentence } from "../utils/lessonSentenceHelper";
 
 const RAW_FAB_VOCAB: VocabItem[] = [
@@ -611,14 +612,32 @@ const WORD_FAMILY_CORE_VOCAB: VocabItem[] = CORE_WORD_FAMILIES.filter(
   };
 });
 
+const existingFabWordKeys = new Set(
+  [...RAW_FAB_VOCAB, ...POLYSEMOUS_CORE_VOCAB, ...WORD_FAMILY_CORE_VOCAB].map((v) =>
+    v.word.trim().toLowerCase()
+  )
+);
+
+const UNIQUE_FISHING_SPEC_VOCAB: VocabItem[] = FISHING_SPEC_VOCAB.filter(
+  (item) => !existingFabWordKeys.has(item.word.trim().toLowerCase())
+);
+
 export const FAB_VOCAB: VocabItem[] = [
+  ...FISHING_SPEC_VOCAB.filter((item) => existingFabWordKeys.has(item.word.trim().toLowerCase()) ? false : true),
   ...RAW_FAB_VOCAB,
   ...POLYSEMOUS_CORE_VOCAB,
   ...WORD_FAMILY_CORE_VOCAB,
-].map((item) => {
+].filter((item, idx, arr) => {
+  const key = item.word.trim().toLowerCase();
+  return arr.findIndex((x) => x.word.trim().toLowerCase() === key) === idx;
+}).map((item) => {
   const sanitized = sanitizeVocabItemToPublicSafe(item).item;
   return {
     ...sanitized,
     kkPhonetic: sanitized.kkPhonetic || getWordKKPhonetic(sanitized.word, sanitized.ipa),
   };
 });
+
+// Keep UNIQUE_FISHING_SPEC_VOCAB referenced for clarity/export
+export const FISHING_TACKLE_VOCAB_LIST: VocabItem[] = FISHING_SPEC_VOCAB;
+void UNIQUE_FISHING_SPEC_VOCAB;

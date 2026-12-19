@@ -20,13 +20,16 @@ import {
   Activity,
   Upload,
   Brain,
-  MessageSquare
+  MessageSquare,
+  BookOpen,
+  Trophy
 } from 'lucide-react';
 import { FAB_VOCAB } from '../data/fabVocab';
 import { getWordVariations } from '../data/wordVariations';
 import { getWordFamily } from '../data/wordFamilies';
 import { PRESET_ARTICLES } from '../data/presetArticles';
 import { PRESET_LESSONS } from '../data/presetLessons';
+import { INTEREST_STORY_DIALOGUES, TOEIC_STARTER_QA_BANK } from '../data/interestDialoguesAndToeic';
 import { Article, Lesson, VocabItem } from '../types';
 import { speakEnglish } from '../utils/speech';
 import { playClickSound, playLaserScanSound } from '../utils/audioEffects';
@@ -450,6 +453,40 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
         ))
   ).slice(0, query ? 8 : 5);
 
+  // 5. 12 篇生活興趣與職場雙人對話故事 (null-safe matching)
+  const matchedStories = INTEREST_STORY_DIALOGUES.filter((st) => {
+    if (!query) return false;
+    return (
+      safeLower(st?.title).includes(query) ||
+      safeLower(st?.themeLabel).includes(query) ||
+      safeLower(st?.summaryZh).includes(query) ||
+      safeLower(st?.storyOpeningZh).includes(query) ||
+      safeLower(st?.funFactZh).includes(query) ||
+      (Array.isArray(st?.scenes) &&
+        st.scenes.some(
+          (sc) =>
+            safeLower(sc?.english).includes(query) ||
+            safeLower(sc?.chinese).includes(query) ||
+            safeLower(sc?.keywordZh).includes(query) ||
+            safeLower(sc?.polysemyTip).includes(query)
+        ))
+    );
+  }).slice(0, 5);
+
+  // 6. 30 組零基礎多益 Part 1/2 超短問答 (null-safe matching)
+  const matchedToeicQa = TOEIC_STARTER_QA_BANK.filter((qa) => {
+    if (!query) return false;
+    return (
+      safeLower(qa?.category).includes(query) ||
+      safeLower(qa?.sceneTag).includes(query) ||
+      safeLower(qa?.questionEn).includes(query) ||
+      safeLower(qa?.questionZh).includes(query) ||
+      safeLower(qa?.answerEn).includes(query) ||
+      safeLower(qa?.answerZh).includes(query) ||
+      safeLower(qa?.tipZh).includes(query)
+    );
+  }).slice(0, 6);
+
   const flatHandlers: Array<() => void> = [
     ...quickActions.map((act) => () => {
       playLaserScanSound();
@@ -471,6 +508,18 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
       }
       speakEnglish(lesson.english_sentence, speechSpeed);
       onClose();
+    }),
+    ...matchedStories.map((st) => () => {
+      playClickSound();
+      if (st.scenes?.[0]?.english) {
+        speakEnglish(st.scenes[0].english, speechSpeed);
+      }
+      onClose();
+      onNavigateTab('drive');
+    }),
+    ...matchedToeicQa.map((qa) => () => {
+      playClickSound();
+      speakEnglish(`${qa.questionEn} ${qa.answerEn}`, speechSpeed);
     }),
   ];
 
@@ -517,6 +566,8 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
   const vocabStartOffset = quickActions.length;
   const articleStartOffset = vocabStartOffset + matchedVocab.length;
   const lessonStartOffset = articleStartOffset + matchedArticles.length;
+  const storyStartOffset = lessonStartOffset + matchedLessons.length;
+  const toeicStartOffset = storyStartOffset + matchedStories.length;
 
   return createPortal(
     <div
@@ -911,6 +962,109 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
                             </button>
                             <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-300" />
                           </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {/* 12 篇生活興趣與職場雙人對話故事 */}
+              {matchedStories.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-mono font-bold text-amber-400 px-2 uppercase tracking-wider flex items-center justify-between tabular-nums">
+                    <span>生活故事與雙人對話 ({matchedStories.length})</span>
+                    <span className="text-xs text-slate-500">點擊前往故事館對練</span>
+                  </div>
+                  <div className="space-y-2">
+                    {matchedStories.map((st, idx) => {
+                      const flatIdx = storyStartOffset + idx;
+                      const isHighlighted = activeFlatIndex === flatIdx;
+                      return (
+                        <div
+                          key={st.id}
+                          role="option"
+                          aria-selected={isHighlighted}
+                          tabIndex={0}
+                          onMouseEnter={() => setActiveFlatIndex(flatIdx)}
+                          onClick={() => {
+                            playClickSound();
+                            if (st.scenes?.[0]?.english) speakEnglish(st.scenes[0].english, speechSpeed);
+                            onClose();
+                            onNavigateTab('drive');
+                          }}
+                          className={`p-3 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                            isHighlighted
+                              ? 'bg-slate-800/95 border-amber-400 ring-1 ring-amber-400/50'
+                              : 'bg-slate-950/80 hover:bg-slate-800/90 border-slate-800 hover:border-amber-400/50'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <BookOpen className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-amber-200 break-words">
+                                {st.title}
+                              </p>
+                              <p className="text-xs text-slate-300 break-words mt-0.5">
+                                {st.summaryZh}
+                              </p>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-500 shrink-0" />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 30 組零基礎多益 Part 1/2 超短問答 */}
+              {matchedToeicQa.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-mono font-bold text-cyan-400 px-2 uppercase tracking-wider flex items-center justify-between tabular-nums">
+                    <span>多益 Part 1/2 超短問答 ({matchedToeicQa.length})</span>
+                    <span className="text-xs text-slate-500">點擊立即試聽問答</span>
+                  </div>
+                  <div className="space-y-2">
+                    {matchedToeicQa.map((qa, idx) => {
+                      const flatIdx = toeicStartOffset + idx;
+                      const isHighlighted = activeFlatIndex === flatIdx;
+                      return (
+                        <div
+                          key={qa.id}
+                          role="option"
+                          aria-selected={isHighlighted}
+                          tabIndex={0}
+                          onMouseEnter={() => setActiveFlatIndex(flatIdx)}
+                          onClick={() => {
+                            playClickSound();
+                            speakEnglish(`${qa.questionEn} ${qa.answerEn}`, speechSpeed);
+                          }}
+                          className={`p-3 rounded-2xl border flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                            isHighlighted
+                              ? 'bg-slate-800/95 border-cyan-400 ring-1 ring-cyan-400/50'
+                              : 'bg-slate-950/80 hover:bg-slate-800/90 border-slate-800 hover:border-cyan-400/50'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <Trophy className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 font-bold">
+                                  {qa.category}
+                                </span>
+                                <span className="font-mono text-xs font-bold text-white">
+                                  {qa.questionEn}
+                                </span>
+                                <span className="font-mono text-xs font-bold text-emerald-300">
+                                  → {qa.answerEn}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-300 mt-0.5">
+                                {qa.questionZh} → {qa.answerZh}
+                              </p>
+                            </div>
+                          </div>
+                          <Volume2 className="w-4 h-4 text-cyan-400 shrink-0" />
                         </div>
                       );
                     })}

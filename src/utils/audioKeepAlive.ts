@@ -9,9 +9,51 @@ let keepAliveOsc: OscillatorNode | null = null;
 let keepAliveGain: GainNode | null = null;
 let keepAliveBoundCtx: AudioContext | null = null;
 let silentAudioEl: HTMLAudioElement | null = null;
+let keepAliveHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let keepAliveVisibilityHandler: (() => void) | null = null;
+let keepAliveActive = false;
 
 // 1-second silent WAV base64 encoded audio track
 const SILENT_WAV_BASE64 = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function pulseSilentAudioHeartbeat(): void {
+  if (!keepAliveActive || typeof window === 'undefined') return;
+
+  try {
+    if (silentAudioEl && silentAudioEl.paused) {
+      silentAudioEl.play().catch(() => {});
+    }
+  } catch {}
+
+  try {
+    const sharedCtx = getSharedAudioContext();
+    if (!sharedCtx || sharedCtx.state === 'closed') return;
+
+    if (sharedCtx.state === 'suspended' || (sharedCtx.state as string) === 'interrupted') {
+      ensureSharedAudioContextRunning(600).catch(() => {});
+    }
+
+    // 每次心跳送出極低靜音電平的微脈衝緩衝（20ms 靜音），維持藍牙音訊通道不休眠
+    const sampleRate = sharedCtx.sampleRate || 22050;
+    const frameCount = Math.max(256, Math.floor(sampleRate * 0.02));
+    const buffer = sharedCtx.createBuffer(1, frameCount, sampleRate);
+    const channelData = buffer.getChannelData(0);
+    channelData[0] = 0.00001;
+    const src = sharedCtx.createBufferSource();
+    const gain = sharedCtx.createGain();
+    gain.gain.setValueAtTime(0.00002, sharedCtx.currentTime);
+    src.buffer = buffer;
+    src.connect(gain);
+    gain.connect(sharedCtx.destination);
+    src.start();
+    src.onended = () => {
+      try {
+        src.disconnect();
+        gain.disconnect();
+      } catch {}
+    };
+  } catch {}
+}
 
 /**
  * Starts a silent Web Audio & AudioElement keep-alive channel to keep mobile OS audio pipeline active
@@ -19,6 +61,7 @@ const SILENT_WAV_BASE64 = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAE
  */
 export function startAudioKeepAlive(): void {
   if (typeof window === 'undefined') return;
+  keepAliveActive = true;
 
   // 1. HTML5 Audio Element Loop (Primary for iOS Safari / Android Chrome lock-screen media state)
   try {
@@ -40,43 +83,60 @@ export function startAudioKeepAlive(): void {
   // 2. Web Audio API Oscillator on Shared Context (Secondary for browser audio hardware lock)
   try {
     const sharedCtx = getSharedAudioContext();
-    if (!sharedCtx) return;
+    if (sharedCtx && sharedCtx.state !== 'closed') {
+      if (sharedCtx.state === 'suspended' || (sharedCtx.state as string) === 'interrupted') {
+        ensureSharedAudioContextRunning(600).catch(() => {});
+      }
 
-    if (sharedCtx.state === 'suspended' || (sharedCtx.state as string) === 'interrupted') {
-      ensureSharedAudioContextRunning(600).catch(() => {});
-    }
+      // 若共享 AudioContext 已因系統重置而重建，先清理舊的 oscillator 參照
+      if (keepAliveOsc && keepAliveBoundCtx !== sharedCtx) {
+        try {
+          keepAliveOsc.stop();
+          keepAliveOsc.disconnect();
+        } catch {}
+        try {
+          keepAliveGain?.disconnect();
+        } catch {}
+        keepAliveOsc = null;
+        keepAliveGain = null;
+        keepAliveBoundCtx = null;
+      }
 
-    // 若共享 AudioContext 已因系統重置而重建，先清理舊的 oscillator 參照
-    if (keepAliveOsc && keepAliveBoundCtx !== sharedCtx) {
-      try {
-        keepAliveOsc.stop();
-        keepAliveOsc.disconnect();
-      } catch {}
-      try {
-        keepAliveGain?.disconnect();
-      } catch {}
-      keepAliveOsc = null;
-      keepAliveGain = null;
-      keepAliveBoundCtx = null;
-    }
+      if (!keepAliveOsc) {
+        keepAliveOsc = sharedCtx.createOscillator();
+        keepAliveGain = sharedCtx.createGain();
+        keepAliveBoundCtx = sharedCtx;
 
-    if (!keepAliveOsc) {
-      keepAliveOsc = sharedCtx.createOscillator();
-      keepAliveGain = sharedCtx.createGain();
-      keepAliveBoundCtx = sharedCtx;
+        // Ultra-low frequency 30Hz sine wave at near-zero gain (0.00005)
+        keepAliveOsc.type = 'sine';
+        keepAliveOsc.frequency.setValueAtTime(30, sharedCtx.currentTime);
+        keepAliveGain.gain.setValueAtTime(0.00005, sharedCtx.currentTime);
 
-      // Ultra-low frequency 30Hz sine wave at near-zero gain (0.0001)
-      keepAliveOsc.type = 'sine';
-      keepAliveOsc.frequency.setValueAtTime(30, sharedCtx.currentTime);
-      keepAliveGain.gain.setValueAtTime(0.0001, sharedCtx.currentTime);
+        keepAliveOsc.connect(keepAliveGain);
+        keepAliveGain.connect(sharedCtx.destination);
 
-      keepAliveOsc.connect(keepAliveGain);
-      keepAliveGain.connect(sharedCtx.destination);
-
-      keepAliveOsc.start();
+        keepAliveOsc.start();
+      }
     }
   } catch (err) {
     console.warn("Audio Keep-Alive oscillator initialization notice:", err);
+  }
+
+  // 3. 定期極低電平本機 AudioContext 心跳（每 8 秒維持藍牙通道喚醒，切導航 App 或待機時降低中斷機率）
+  if (!keepAliveHeartbeatTimer) {
+    keepAliveHeartbeatTimer = setInterval(() => {
+      pulseSilentAudioHeartbeat();
+    }, 8000);
+  }
+
+  // 4. 頁面切換／回到前景時即時恢復靜音保活通道
+  if (!keepAliveVisibilityHandler && typeof document !== 'undefined') {
+    keepAliveVisibilityHandler = () => {
+      if (!keepAliveActive) return;
+      pulseSilentAudioHeartbeat();
+    };
+    document.addEventListener('visibilitychange', keepAliveVisibilityHandler, { passive: true });
+    window.addEventListener('focus', keepAliveVisibilityHandler, { passive: true });
   }
 }
 
@@ -84,6 +144,19 @@ export function startAudioKeepAlive(): void {
  * Stops the silent keep-alive channel without suspending the shared AudioContext used by TTS/SFX
  */
 export function stopAudioKeepAlive(): void {
+  keepAliveActive = false;
+
+  if (keepAliveHeartbeatTimer) {
+    clearInterval(keepAliveHeartbeatTimer);
+    keepAliveHeartbeatTimer = null;
+  }
+
+  if (keepAliveVisibilityHandler && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', keepAliveVisibilityHandler);
+    window.removeEventListener('focus', keepAliveVisibilityHandler);
+    keepAliveVisibilityHandler = null;
+  }
+
   try {
     if (silentAudioEl && !silentAudioEl.paused) {
       silentAudioEl.pause();

@@ -10,6 +10,7 @@ import { getTaiwanDateString, formatTaiwanMonthDay } from '../utils/dailyEngine'
 import { getSentenceKKPhonetic, getWordKKPhonetic } from '../utils/wordDictionary';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
+import { INTEREST_STORY_DIALOGUES } from './interestDialoguesAndToeic';
 
 export const AI_MINI_STORIES_STORAGE_KEY = 'fse_ai_mini_stories_v1';
 export const LAST_DAILY_STORY_DATE_KEY = 'fse_last_daily_story_date';
@@ -1279,11 +1280,39 @@ const RAW_30_MINI_STORIES: RawStorySeed[] = [
   },
 ];
 
+const HYDRATED_INTEREST_DIALOGUES: DriveMiniStory[] = INTEREST_STORY_DIALOGUES.map((story) => ({
+  ...story,
+  scenes: story.scenes.map((sc, idx) => {
+    const base = hydrateStoryScene(
+      {
+        keywordZh: sc.keywordZh,
+        narrationZh: sc.narrationZh,
+        english: sc.english,
+        chinese: sc.chinese,
+        speakerRole: sc.speakerRole,
+      },
+      idx
+    );
+    const finalPhonetic = sc.phonetic || base.phonetic;
+    return {
+      ...base,
+      ...sc,
+      phonetic: finalPhonetic,
+      kk: sc.kk || base.kk,
+      zhuyin: sc.zhuyin || convertPhoneticToZhuyin(finalPhonetic) || base.zhuyin,
+      stressText: sc.stressText || base.stressText,
+    };
+  }),
+}));
+
 /**
- * 30 篇內建 4 幕雙語有聲迷你情境故事（共 120 句短英文）
- * 完整涵蓋無塵室、原廠溝通、生活通勤、財經出國、重機週末與長途騎乘，自動補齊 KK、重音、注音與諧音。
+ * 42 篇內建雙語有聲迷你故事與雙人實戰對話（12 篇興趣與加薪雙人對話 + 30 篇經典 4 幕故事）
+ * 完整涵蓋釣魚釣具、汽機車保養、電腦3C、找廁所點餐、夜市社交、職場加薪 Fun Facts、無塵室與重機週末，100% 離線 $0 運作。
  */
-export const BUILTIN_MINI_STORIES: DriveMiniStory[] = RAW_30_MINI_STORIES.map(hydrateMiniStory);
+export const BUILTIN_MINI_STORIES: DriveMiniStory[] = [
+  ...HYDRATED_INTEREST_DIALOGUES,
+  ...RAW_30_MINI_STORIES.map(hydrateMiniStory),
+];
 
 // =========================================================================
 // 🔄 換主角改編引擎（原句 / I 我 / We 我們）

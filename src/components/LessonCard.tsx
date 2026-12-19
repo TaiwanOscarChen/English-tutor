@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lesson } from '../types';
-import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen } from 'lucide-react';
+import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen, Gauge } from 'lucide-react';
 import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, stopAllSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
 import { playLaserScanSound, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
 import { playSnap, playSuccess, playError, getStoredAnnotationLevel, ANNOTATION_LEVEL_CHANGED_EVENT, recordTodayActivity } from '../utils/uiSound';
@@ -23,6 +23,12 @@ import { triggerFloatingFeedback } from './FloatingFeedback';
 import { useToast } from '../context/ToastContext';
 import { motion, AnimatePresence } from 'motion/react';
 import { SrsCardState, MemoryRating, formatNextReviewLabel, recordLessonMistake, recordLessonCorrectAnswer } from '../utils/srsScheduler';
+import {
+  isWeakSlowReinforced,
+  recordCorrectAnswer as recordWeakCorrectAnswer,
+  WEAK_SENTENCE_UPDATED_EVENT,
+  WEAK_SLOW_RATE,
+} from '../utils/weakSentenceTracker';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { buildDrivePlaylist, buildDriveStoryScript, sleepWithCancel, speakAsync } from '../utils/drivingAudioPlayer';
 import { buildThreeToneVariants, matchChinglishAlert } from '../utils/bilingualBridgeEngine';
@@ -30,6 +36,8 @@ import {
   buildSentencePolarityForms,
   SentencePolarityMode,
 } from '../utils/sentencePolarityEngine';
+import { DialogueRolePlayStage } from './DialogueRolePlayStage';
+import { INTEREST_STORY_DIALOGUES } from '../data/interestDialoguesAndToeic';
 
 interface LessonCardProps {
   lesson: Lesson;
@@ -111,6 +119,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isEnhancedPlaying, setIsEnhancedPlaying] = useState(false);
   const [isReadingMicroStory, setIsReadingMicroStory] = useState(false);
+  const [showInlineDialogue, setShowInlineDialogue] = useState(false);
   const [isThreeSpeedPlaying, setIsThreeSpeedPlaying] = useState(false);
   const [threeSpeedStage, setThreeSpeedStage] = useState<number>(0);
   const [threeSpeedCountdown, setThreeSpeedCountdown] = useState<number | null>(null);
@@ -152,6 +161,21 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       window.removeEventListener('storage', syncAnnotation);
     };
   }, []);
+
+  // Track automatic 0.75x slow reinforcement state for weak sentences (>= 2 weak marks)
+  const [weakSlowReinforced, setWeakSlowReinforced] = useState<boolean>(() =>
+    isWeakSlowReinforced(lesson.id)
+  );
+  useEffect(() => {
+    const syncWeakState = () => setWeakSlowReinforced(isWeakSlowReinforced(lesson.id));
+    syncWeakState();
+    window.addEventListener(WEAK_SENTENCE_UPDATED_EVENT, syncWeakState);
+    window.addEventListener('storage', syncWeakState);
+    return () => {
+      window.removeEventListener(WEAK_SENTENCE_UPDATED_EVENT, syncWeakState);
+      window.removeEventListener('storage', syncWeakState);
+    };
+  }, [lesson.id]);
 
   const cardContainerRef = useRef<HTMLDivElement | null>(null);
   const drillSessionRef = useRef<number>(0);
@@ -453,9 +477,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       const mySession = ++drillSessionRef.current;
       setIsPlaying(true);
       setIsEnhancedPlaying(false);
-      const effectiveSpeed = customSpeed || (!targetText && srsState?.needsGentleSlow ? 0.75 : currentSpeed);
+      const shouldWeakSlowRepeat = !targetText && !customSpeed && isWeakSlowReinforced(lesson.id);
+      const effectiveSpeed = customSpeed || (shouldWeakSlowRepeat ? WEAK_SLOW_RATE : !targetText && srsState?.needsGentleSlow ? 0.75 : currentSpeed);
 
-      // 若使用者於語音中心開啟「🇹🇼 台英雙語對照教學」，點擊主發音鈕自動執行中英雙語導讀
+      // 若使用者於語音中心開啟「台英雙語對照教學」，點擊主發音鈕自動執行中英雙語導讀
       if (!targetText && getPreferredAccentMode() === 'tw_mandarin_bilingual') {
         speakBilingualLesson(
           currentSentence.english,
@@ -474,24 +499,46 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         return;
       }
 
+      const finishMainSpeech = () => {
+        if (drillSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
+          setIsPlaying(false);
+          setIsEnhancedPlaying(false);
+          setReadingWordIndex(null);
+          triggerHapticPhraseComplete();
+          markLessonCompleted();
+          if (!targetText) {
+            triggerFloatingFeedback({
+              text: shouldWeakSlowRepeat ? '0.75x 慢速雙遍完成' : '+1 朗讀完成',
+              targetEl: audioActionBarRef.current,
+              variant: 'cyan',
+            });
+          }
+        }
+      };
+
       speakEnglish(
         targetText || currentSentence.english,
         effectiveSpeed,
         () => {
-          if (drillSessionRef.current === mySession && isSpeechSessionActive(audioSessionId)) {
-            setIsPlaying(false);
-            setIsEnhancedPlaying(false);
-            setReadingWordIndex(null);
-            triggerHapticPhraseComplete();
-            markLessonCompleted();
-            if (!targetText) {
-              triggerFloatingFeedback({
-                text: '+1 朗讀完成',
-                targetEl: audioActionBarRef.current,
-                variant: 'cyan',
-              });
-            }
+          if (drillSessionRef.current !== mySession || !isSpeechSessionActive(audioSessionId)) return;
+          if (shouldWeakSlowRepeat) {
+            // 弱句自動慢速強化：以 0.75x 自動多播 1 次加深聽覺記憶
+            drillTimerRef.current = setTimeout(() => {
+              drillTimerRef.current = null;
+              if (drillSessionRef.current !== mySession || !isSpeechSessionActive(audioSessionId)) return;
+              speakEnglish(
+                currentSentence.english,
+                WEAK_SLOW_RATE,
+                finishMainSpeech,
+                undefined,
+                100,
+                false,
+                (payload) => handleSentenceProgress(payload, mySession, audioSessionId)
+              );
+            }, 380);
+            return;
           }
+          finishMainSpeech();
         },
         undefined,
         100,
@@ -1025,6 +1072,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       playSuccess();
       triggerHapticPhraseComplete();
       recordLessonCorrectAnswer(lesson.id);
+      recordWeakCorrectAnswer(lesson.id);
       markLessonCompleted();
       const allAnswered = Object.keys(nextAnswers).length === practiceQuestions.length;
       const allCorrect =
@@ -1299,6 +1347,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         triggerHapticPhraseComplete();
         setBuilderBurstKey((k) => k + 1);
         recordLessonCorrectAnswer(lesson.id);
+        recordWeakCorrectAnswer(lesson.id);
         markLessonCompleted();
       }
     } else {
@@ -1659,7 +1708,19 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
             </div>
 
             {/* Scrollable Middle Learning Content (Left Column — always overflow-y-auto so enlarged study font never clips) */}
-            <div className="px-3 py-2 flex flex-col gap-2 flex-1 min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin">
+            <div className="px-3 py-2 flex flex-col gap-2 flex-1 min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden scrollbar-thin relative">
+            {weakSlowReinforced && (
+              <div className="flex justify-end -mb-1">
+                <span
+                  data-testid="lesson-weak-slow-badge"
+                  title="此句累計標記再練 2 次以上：自動以 0.75x 慢速播放並多播 1 次；點「秒懂」或答對 2 次即自動恢復原速"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/45 text-amber-300 text-xs font-bold"
+                >
+                  <Gauge className="w-3 h-3 shrink-0" />
+                  <span>慢速強化中</span>
+                </span>
+              </div>
+            )}
             {/* Active English Sentence Display (3D Flip Self-Test built directly into Hero Card) */}
             <motion.div
               key={`${lesson.id}-${activeSentenceIndex}`}
@@ -2553,45 +2614,82 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         </div>
                       )}
 
-                      {/* 📖 一句一微故事（畫面聯想記憶：2 句精簡情境＋語音連播中文微故事與英文句） */}
-                      {activeMicroStory && (
-                        <div
-                          id="lesson-micro-story-card"
-                          className="w-full bg-slate-900/80 border border-cyan-500/35 rounded-xl px-3 py-2.5 shadow-sm"
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-1.5 text-cyan-300 font-black text-xs min-w-0">
-                              <BookOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                              <span className="truncate">現場小故事</span>
+                      {/* 一句一微故事（畫面聯想記憶：2 句精簡情境＋語音連播中文微故事與英文句＋內嵌雙人實戰對話對練） */}
+                      {activeMicroStory && (() => {
+                        const matchedDialogue =
+                          (lesson.dialogueStoryId
+                            ? INTEREST_STORY_DIALOGUES.find((s) => s.id === lesson.dialogueStoryId)
+                            : null) ||
+                          INTEREST_STORY_DIALOGUES[
+                            Math.abs((currentIndex || 0)) % INTEREST_STORY_DIALOGUES.length
+                          ];
+                        return (
+                          <div
+                            id="lesson-micro-story-card"
+                            className="w-full bg-slate-900/80 border border-cyan-500/35 rounded-xl px-3 py-2.5 shadow-sm space-y-2"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-cyan-300 font-black text-xs min-w-0">
+                                <BookOpen className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                <span className="truncate">現場小故事</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playSnap();
+                                    setShowInlineDialogue((prev) => !prev);
+                                  }}
+                                  className={`px-2 py-0.5 rounded border text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                                    showInlineDialogue
+                                      ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                                      : 'bg-amber-400/15 hover:bg-amber-400/25 border-amber-400/45 text-amber-200'
+                                  }`}
+                                  title="直接進入 3 步驟沉浸式雙人對話對練（不需跳頁）"
+                                >
+                                  <Mic className="w-3 h-3 shrink-0" />
+                                  <span>{showInlineDialogue ? '收合實戰對話' : '2人實戰對練'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleListenMicroStory}
+                                  className={`px-2 py-0.5 rounded border text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors ${
+                                    isReadingMicroStory
+                                      ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
+                                      : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200'
+                                  }`}
+                                  title="先唸這段現場小故事，再自然帶出英文句"
+                                >
+                                  {isReadingMicroStory ? (
+                                    <>
+                                      <Square className="w-2.5 h-2.5 fill-current" />
+                                      <span>停止朗讀</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Volume2 className="w-3 h-3" />
+                                      <span>聽故事+英文</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={handleListenMicroStory}
-                              className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors ${
-                                isReadingMicroStory
-                                  ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
-                                  : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-400/40 text-cyan-200'
-                              }`}
-                              title="先唸這段現場小故事，再自然帶出英文句"
-                            >
-                              {isReadingMicroStory ? (
-                                <>
-                                  <Square className="w-2.5 h-2.5 fill-current" />
-                                  <span>停止朗讀</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Volume2 className="w-3 h-3" />
-                                  <span>聽故事+英文</span>
-                                </>
-                              )}
-                            </button>
+                            <p className="text-xs text-slate-200 font-sans leading-relaxed break-words">
+                              {activeMicroStory}
+                            </p>
+                            {lesson.funFactZh && (
+                              <p className="text-xs text-amber-200/95 bg-amber-950/35 border border-amber-400/30 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                                {lesson.funFactZh}
+                              </p>
+                            )}
+                            {showInlineDialogue && matchedDialogue && (
+                              <div className="pt-1">
+                                <DialogueRolePlayStage story={matchedDialogue} compact />
+                              </div>
+                            )}
                           </div>
-                          <p className="text-[11px] sm:text-xs text-slate-200 font-sans leading-relaxed break-words">
-                            {activeMicroStory}
-                          </p>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* ⚠️ 台式直譯防踩雷（Chinglish Alert：1 行精簡防雷） */}
                       {(() => {
@@ -2931,6 +3029,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           speechSpeed={currentSpeed}
                           onAllMatched={() => {
                             recordLessonCorrectAnswer(lesson.id);
+                            recordWeakCorrectAnswer(lesson.id);
                             markLessonCompleted();
                           }}
                           onWrongMatch={(word) => recordLessonMistake(lesson.id, word)}
@@ -3372,6 +3471,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                             }}
                             onPracticeSuccess={(label, targetEl) => {
                               recordLessonCorrectAnswer(lesson.id);
+                              recordWeakCorrectAnswer(lesson.id);
                               triggerFloatingFeedback({
                                 text: label,
                                 targetEl: targetEl ?? null,

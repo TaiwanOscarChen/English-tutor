@@ -1,4 +1,9 @@
 import { Lesson, LessonQuizQuestion, LessonSentencePattern, LessonWordDetail } from '../types';
+import {
+  LEARNER_PROFILE,
+  canRunDailyAutoAiToday,
+  markDailyAutoAiRunToday,
+} from '../config/learnerProfile';
 import { SrsCardState, isLessonDueForReview, getHighPriorityLessonIds } from './srsScheduler';
 import {
   getSentenceComponents,
@@ -14,7 +19,7 @@ export const DAILY_LAST_DATE_STORAGE_KEY = 'lastDailyDate';
 export const DAILY_MISSION_CHANGED_EVENT = 'fse-daily-mission-changed';
 export const MAX_AI_DAILY_UNITS = 60;
 export const DAILY_MISSION_TARGET_COUNT = 5;
-export const DAILY_MICRO_GOAL_COUNT = 3;
+export const DAILY_MICRO_GOAL_COUNT = LEARNER_PROFILE.teachingPhilosophy.antiFrustrationMicroGoalTarget; // 預設 2 句或 1 段對話即達標 (0/2)
 export const DAILY_AI_TIMEOUT_MS = 20_000;
 
 export interface WeekdayThemeConfig {
@@ -271,8 +276,16 @@ export function isNewTaiwanDay(todayDate: string = getTaiwanDateString()): boole
 }
 
 export function hasAutoAiRunToday(todayDate: string = getTaiwanDateString()): boolean {
+  if (!canRunDailyAutoAiToday(todayDate)) return true;
   const state = loadDailyEngineState();
   return Boolean(state && state.aiAutoRunDate === todayDate);
+}
+
+export function lockAutoAiForToday(
+  todayDate: string = getTaiwanDateString(),
+  kind: 'unit' | 'story' | 'other' = 'unit'
+): void {
+  markDailyAutoAiRunToday(todayDate, kind);
 }
 
 /**

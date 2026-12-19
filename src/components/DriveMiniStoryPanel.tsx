@@ -37,6 +37,7 @@ import {
   playDriveSpeakStartCue,
   playSuccessChime,
 } from '../utils/audioEffects';
+import { DialogueRolePlayStage } from './DialogueRolePlayStage';
 
 const FLUENCY_ROUNDS = [
   {
@@ -137,8 +138,9 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
   const [catalogFilter, setCatalogFilter] = useState<MiniStoryCatalogFilter>('all');
   const [isKeywordRetellMode, setIsKeywordRetellMode] = useState<boolean>(false);
   const [revealedSceneMap, setRevealedSceneMap] = useState<Record<number, boolean>>({});
+  const [isDialogueRolePlayMode, setIsDialogueRolePlayMode] = useState<boolean>(false);
 
-  // Feature 4: 🏃 20→15→10 秒流利度三輪挑戰（Paul Nation 4-3-2 迷你版）
+  // Feature 4: 20→15→10 秒流利度三輪挑戰（Paul Nation 4-3-2 迷你版）
   const [isFluencyMode, setIsFluencyMode] = useState<boolean>(false);
   const [fluencyRoundIdx, setFluencyRoundIdx] = useState<number>(0); // 0 -> 20s, 1 -> 15s, 2 -> 10s
   const [fluencyPhase, setFluencyPhase] = useState<'ready' | 'running' | 'paused' | 'celebrate'>('ready');
@@ -193,6 +195,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
           onTogglePlayPause();
         }
         setIsKeywordRetellMode(false);
+        setIsDialogueRolePlayMode(false);
         setFluencyRoundIdx(0);
         setFluencyMsLeft(FLUENCY_ROUNDS[0].seconds * 1000);
         setFluencyPhase('running');
@@ -282,19 +285,19 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               <Headphones className="w-4 h-4 text-amber-400 shrink-0" />
               <span>有聲迷你故事館</span>
             </span>
-            <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">
-              ({stories.length} 篇 · 雙輪過電影)
+            <span className="text-xs font-mono text-slate-400 whitespace-nowrap">
+              ({stories.length} 篇 · 雙輪過電影＋雙人實戰對話)
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {/* 📻 電台綜合模式：故事 → 2 題快問快答 → 雙速衝擊 → 下一篇故事 */}
+            {/* 電台綜合模式 */}
             <button
               id="drive-story-btn-radio-mix"
               type="button"
               aria-pressed={isRadioMixMode}
               onClick={onToggleRadioMixMode}
-              className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 isRadioMixMode
                   ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md shadow-amber-500/25'
                   : 'bg-slate-950 hover:bg-slate-800 border-amber-500/45 text-amber-200'
@@ -305,7 +308,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               <span>{isRadioMixMode ? '電台綜合中' : '電台綜合'}</span>
             </button>
 
-            {/* ♾️ 無限連續故事模式（第 3 幕靜默預載全新下一篇） */}
+            {/* 無限連續故事模式 */}
             <button
               id="drive-story-btn-infinite"
               type="button"
@@ -314,7 +317,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                 playClickSound();
                 onToggleInfiniteStoryMode();
               }}
-              className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 infiniteStoryMode
                   ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/60'
                   : 'bg-slate-950 text-slate-400 border-slate-700 hover:text-slate-200'
@@ -325,13 +328,13 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               <span>無限續寫：{infiniteStoryMode ? '開' : '關'}</span>
             </button>
 
-            {/* Feature 4: 🌙 睡前 3 分鐘助眠模式 */}
+            {/* 睡前 3 分鐘助眠模式 */}
             <button
               id="drive-btn-bedtime-3min"
               type="button"
               aria-pressed={isBedtimeMode}
               onClick={onToggleBedtimeMode}
-              className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              className={`min-h-[32px] px-2.5 py-1 rounded-xl border text-xs font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
                 isBedtimeMode
                   ? 'bg-indigo-400 text-slate-950 border-indigo-300 shadow-md shadow-indigo-500/30'
                   : 'bg-indigo-950/70 hover:bg-indigo-900/70 border-indigo-500/45 text-indigo-200'
@@ -345,7 +348,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             <button
               type="button"
               onClick={onOpenHud}
-              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="min-h-[32px] px-2.5 py-1 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title="以純黑防眩光行車安全 HUD 播放本篇迷你故事"
             >
               <Maximize2 className="w-3.5 h-3.5 shrink-0" />
@@ -355,10 +358,10 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
         </div>
 
         {(isPreloadingNextStory || preloadedNextTitle || (isRadioMixMode && radioSegmentLabel)) && (
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
             {isRadioMixMode && radioSegmentLabel && (
               <span className="px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/45 text-amber-200">
-                📻 節目進度：{radioSegmentLabel}
+                節目進度：{radioSegmentLabel}
               </span>
             )}
             {isPreloadingNextStory && (
@@ -369,17 +372,17 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             )}
             {!isPreloadingNextStory && preloadedNextTitle && (
               <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/45 text-emerald-200">
-                ♾️ 下一篇已預載就緒：《{preloadedNextTitle}》
+                下一篇已預載就緒：《{preloadedNextTitle}》
               </span>
             )}
           </div>
         )}
 
-        {/* 🎲 選題材一次連生 3 篇故事（6 大快速題材） */}
+        {/* 選題材一次連生 3 篇故事（6 大快速題材） */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
           <div className="flex flex-wrap items-center gap-1 min-w-0">
-            <span className="text-[11px] font-black text-amber-300 whitespace-nowrap mr-0.5">
-              🎲 選題材連生 3 篇：
+            <span className="text-xs font-black text-amber-300 whitespace-nowrap mr-0.5">
+              選題材連生 3 篇：
             </span>
             {STORY_BATCH_TOPICS.map((topic) => (
               <button
@@ -405,7 +408,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             type="button"
             disabled={isGeneratingBatch || isTrueOffline}
             onClick={onGenerateBatch3Stories}
-            className={`min-h-[30px] px-3 py-1 rounded-xl text-[11px] font-black border flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            className={`min-h-[30px] px-3 py-1 rounded-xl text-xs font-black border flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               isGeneratingBatch || isTrueOffline
                 ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
                 : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 border-cyan-300 cursor-pointer shadow-sm shadow-cyan-500/20'
@@ -452,7 +455,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             type="button"
             disabled={isGeneratingStory || isTrueOffline}
             onClick={onGenerateNewStory}
-            className={`min-h-[30px] px-2.5 py-1 rounded-xl text-[11px] font-black border flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[30px] px-2.5 py-1 rounded-xl text-xs font-black border flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               isGeneratingStory || isTrueOffline
                 ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
                 : 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-300 cursor-pointer shadow-sm shadow-amber-500/20'
@@ -619,8 +622,33 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             </div>
           </div>
 
-          {/* Keyword Retell Toggle + Paul Nation 4-3-2 Mini Fluency Challenge */}
+          {/* Role-Play 3-Step Immersion + Keyword Retell Toggle + Paul Nation 4-3-2 Mini Fluency Challenge */}
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              id="drive-btn-dialogue-roleplay"
+              type="button"
+              aria-pressed={isDialogueRolePlayMode}
+              onClick={() => {
+                playClickSound();
+                if (isPlaying) {
+                  onTogglePlayPause();
+                }
+                setIsFluencyMode(false);
+                setFluencyPhase('ready');
+                setIsKeywordRetellMode(false);
+                setIsDialogueRolePlayMode((prev) => !prev);
+              }}
+              className={`min-h-[34px] px-3 py-1 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                isDialogueRolePlayMode
+                  ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-sm shadow-cyan-500/25'
+                  : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/50'
+              }`}
+              title="3 步驟沉浸式實戰對話：15秒故事開場 → A/B 雙人示範 → 換我演主角開口對練（支援 0.85x 慢速與重練）"
+            >
+              <Mic className="w-3.5 h-3.5 shrink-0" />
+              <span>{isDialogueRolePlayMode ? '收合實戰對話' : '換我演主角對練'}</span>
+            </button>
+
             <button
               id="drive-btn-keyword-retell"
               type="button"
@@ -628,6 +656,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               onClick={() => {
                 playClickSound();
                 setIsFluencyMode(false);
+                setIsDialogueRolePlayMode(false);
                 setFluencyPhase('ready');
                 setIsKeywordRetellMode((prev) => {
                   const next = !prev;
@@ -640,7 +669,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-sm shadow-emerald-500/20'
                   : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-emerald-500/40'
               }`}
-              title="隱藏全部 4 句英文，只看 4 個中文關鍵詞開口複述並單幕自檢"
+              title="隱藏全部英文，只看中文關鍵詞開口複述並單幕自檢"
             >
               {isKeywordRetellMode ? (
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
@@ -660,7 +689,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
                   : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-400/45'
               }`}
-              title="Paul Nation 4-3-2 迷你版：只看 4 個中文關鍵詞，用 20 秒 → 15 秒 → 10 秒連講三輪練出脫口流利度"
+              title="Paul Nation 4-3-2 迷你版：只看中文關鍵詞，用 20 秒 → 15 秒 → 10 秒連講三輪練出脫口流利度"
             >
               <span>三輪流利練</span>
             </button>
@@ -672,7 +701,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   playClickSound();
                   setRevealedSceneMap({});
                 }}
-                className="min-h-[30px] px-2 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="min-h-[30px] px-2 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-3 h-3 shrink-0" />
                 <span>重藏答案</span>
@@ -681,7 +710,19 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
           </div>
         </div>
 
-        {/* 4-Keyword Retell Arrow Strip (Always visible in Retell Mode, compact cue otherwise) */}
+        {/* 3-Step Story Immersion x 2-Person Dialogue Role-Play Engine */}
+        {isDialogueRolePlayMode && (
+          <DialogueRolePlayStage story={activeStory} />
+        )}
+
+        {/* Fun Fact Callout (when available & not in role-play mode) */}
+        {!isDialogueRolePlayMode && activeStory.funFactZh && (
+          <div className="rounded-xl bg-amber-950/30 border border-amber-400/35 px-3 py-2 text-xs sm:text-sm text-amber-100 leading-relaxed">
+            {activeStory.funFactZh}
+          </div>
+        )}
+
+        {/* Keyword Retell Arrow Strip */}
         <div
           className={`rounded-xl px-3 py-2 border flex flex-wrap items-center gap-1.5 ${
             isKeywordRetellMode
@@ -689,8 +730,8 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
               : 'bg-slate-950/70 border-slate-800/80'
           }`}
         >
-          <span className="text-[11px] font-black text-emerald-300 whitespace-nowrap mr-1">
-            🧩 4 關鍵詞脈絡：
+          <span className="text-xs font-black text-emerald-300 whitespace-nowrap mr-1">
+            關鍵詞脈絡：
           </span>
           {storyKeywords.map((kw, kIdx) => {
             const isCurrentKw = kIdx === activeSceneIndex;
@@ -785,7 +826,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                           setFluencyMsLeft(r.seconds * 1000);
                           setFluencyPhase('running');
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap ${
                           isCurr
                             ? 'bg-amber-400 text-slate-950 border-amber-300'
                             : isDone
@@ -806,7 +847,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                     setIsFluencyMode(false);
                     setFluencyPhase('ready');
                   }}
-                  className="text-[11px] font-bold text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer whitespace-nowrap"
+                  className="text-xs font-bold text-slate-400 hover:text-white px-2 py-1 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer whitespace-nowrap"
                 >
                   回到故事腳本
                 </button>
@@ -905,7 +946,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                       >
                         🏃 {currentRoundMeta.title}
                       </span>
-                      <span className="text-[11px] text-slate-300 font-bold">
+                      <span className="text-xs text-slate-300 font-bold">
                         {currentRoundMeta.guidance}
                       </span>
                     </div>
@@ -1144,7 +1185,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   playClickSound();
                   setCatalogFilter(f.id);
                 }}
-                className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
                   catalogFilter === f.id
                     ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                     : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
@@ -1211,7 +1252,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                     <div className="text-[10px] font-bold text-emerald-300/90 line-clamp-1">
                       {kws.filter(Boolean).join(' → ')}
                     </div>
-                    <div className="text-[11px] text-slate-400 line-clamp-2 leading-snug">
+                    <div className="text-xs text-slate-400 line-clamp-2 leading-snug">
                       {story.summaryZh}
                     </div>
                   </div>

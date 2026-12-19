@@ -57,8 +57,18 @@ import {
   Globe,
   Route,
   Music,
+  Trophy,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { TOEIC_STARTER_QA_BANK } from '../data/interestDialoguesAndToeic';
+import {
+  addCareerXp,
+  CAREER_MILESTONES,
+  CAREER_XP_UPDATED_EVENT,
+  CareerXpState,
+  getCareerMilestoneStatus,
+  loadCareerXp,
+} from '../config/learnerProfile';
 import { VoiceToneSelector } from './VoiceToneSelector';
 import { VoiceOrb } from './VoiceOrb';
 import { RippleButton } from './RippleButton';
@@ -89,8 +99,14 @@ import {
   setPreferredVoiceEngine,
   VoiceEngineMode,
   beginSpeechSession,
-  isSpeechSessionActive
+  isSpeechSessionActive,
+  useBilingualVolumeBalance,
+  DEFAULT_BILINGUAL_VOLUME_BALANCE,
 } from '../utils/speech';
+import {
+  recordWeeklyStoryFinished,
+  recordWeeklyToeicCompleted,
+} from '../utils/weeklyGrowthAndFreeze';
 import {
   getAudioCacheStats,
   clearAllAudioCache
@@ -174,6 +190,17 @@ import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { buildBackchainingSteps } from '../utils/sentenceTrainingEngine';
 import { globalOfflineSpeechPlaylist } from '../utils/offlineSpeechPlaylist';
 import { loadSrsMap, isLessonDueForReview, getDueLessonsCount, getHighPriorityLessonIds, isHighPriorityLesson, rateLessonMemory, formatNextReviewLabel, SrsCardState, MemoryRating } from '../utils/srsScheduler';
+import {
+  loadWeakSentenceMap,
+  isWeakSlowReinforced,
+  getWeakExtraRepeatCount,
+  recordWeakMark,
+  recordInstantKnow,
+  recordCorrectAnswer as recordWeakCorrectAnswer,
+  WEAK_SENTENCE_UPDATED_EVENT,
+  WEAK_SLOW_RATE,
+  WeakSentenceMap,
+} from '../utils/weakSentenceTracker';
 import { queueAutoServerSync } from '../utils/serverSyncService';
 import { DAILY_MISSION_CHANGED_EVENT, getTodayDailyMissionLessonIds } from '../utils/dailyEngine';
 import {
@@ -517,6 +544,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const [playbackMode, setPlaybackMode] = useState<AudioPlaybackMode>(() => {
     const visibleModes: AudioPlaybackMode[] = [
       'story_mode',
+      'toeic_qa',
       'radio_mix',
       'pimsleur_recall',
       'backchain_drive',
@@ -529,6 +557,13 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       ? initialPrefs.playbackMode
       : 'story_mode';
   });
+  const [careerXp, setCareerXp] = useState<CareerXpState>(() => loadCareerXp());
+  const [volumeBalance, setVolumeBalance] = useBilingualVolumeBalance();
+  useEffect(() => {
+    const syncXp = () => setCareerXp(loadCareerXp());
+    window.addEventListener(CAREER_XP_UPDATED_EVENT, syncXp);
+    return () => window.removeEventListener(CAREER_XP_UPDATED_EVENT, syncXp);
+  }, []);
   const [repeatMode, setRepeatMode] = useState<DriveRepeatMode>(
     initialPrefs.repeatMode === 'one' || initialPrefs.repeatMode === 'shuffle' ? initialPrefs.repeatMode : 'all'
   );
@@ -767,6 +802,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       miniStorySessionRef.current += 1;
     };
   }, [dailyPack?.dateStr]);
+
+  // 弱句自動 0.75x 慢速強化狀態同步
+  const [weakSentenceMap, setWeakSentenceMap] = useState<WeakSentenceMap>(() => loadWeakSentenceMap());
+  useEffect(() => {
+    const syncWeakMap = () => setWeakSentenceMap(loadWeakSentenceMap());
+    window.addEventListener(WEAK_SENTENCE_UPDATED_EVENT, syncWeakMap);
+    window.addEventListener('storage', syncWeakMap);
+    return () => {
+      window.removeEventListener(WEAK_SENTENCE_UPDATED_EVENT, syncWeakMap);
+      window.removeEventListener('storage', syncWeakMap);
+    };
+  }, []);
 
   // IndexedDB Cache State
   const [cachedSnippetsCount, setCachedSnippetsCount] = useState<number>(0);
@@ -1175,13 +1222,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     playClickSound();
     const matchIdx = allPlaylistItems.findIndex((item) => item.lessonId === currentDailyLessonId);
     if (matchIdx < 0) return;
-    const wasPlaying = isPlayingRef.current || isPlaying;
+    const wasPlaying = isPlayingRef.current || isMiniStoryPlayingRef.current || isKbPlayingRef.current;
+    stopKnowledgeChannelPlaybackRef.current();
     miniStorySessionRef.current += 1;
     isMiniStoryPlayingRef.current = false;
     setIsMiniStoryPlaying(false);
     setMiniStoryCountdown(null);
     setIsMiniStoryMode(false);
+    isRadioMixModeRef.current = false;
+    setIsRadioMixMode(false);
     stopPlaybackRef.current();
+    activeChannelRef.current = 'daily';
+    setActiveChannel('daily');
     activeCommuteRef.current = null;
     setActiveCommute(null);
     setSelectedCategory('all');
@@ -1453,12 +1505,16 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     }
   }, [remainingSleepSeconds, anyDriveAudioPlaying]);
 
-  // Cleanup on unmount
+  // Cleanup on unmount (strictly stop ALL 6 channels + Lo-Fi + car audio boost)
   useEffect(() => {
     return () => {
       sessionCounterRef.current++;
       driveThreeSpeedSessionRef.current++;
+      miniStorySessionRef.current++;
+      kbSessionRef.current++;
       isPlayingRef.current = false;
+      isMiniStoryPlayingRef.current = false;
+      isKbPlayingRef.current = false;
       isEchoWaitingRef.current = false;
       if (transitionTimerRef.current) {
         clearTimeout(transitionTimerRef.current);
@@ -1473,7 +1529,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         testVoiceTimerRef.current = null;
       }
       clearSpeechQueue();
+      stopLoFiRadioBed();
       stopAudioKeepAlive();
+      setDriveModeAudioActive(false);
       pauseCarMediaSession();
       clearCarMediaSessionHandlers();
     };
@@ -1492,9 +1550,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     if (!item || isCancelled()) return false;
 
     const activeSpeed = speedMultiplierRef.current;
-    const isGentleFocusItem = isHighPriorityLesson(item.lessonId, loadSrsMap());
-    const slowSpeed = isGentleFocusItem ? 0.75 : Math.max(0.7, Number((activeSpeed * 0.84).toFixed(2)));
-    const normalSpeed = isGentleFocusItem ? Math.min(activeSpeed, 0.85) : activeSpeed;
+    const isWeakReinforced = isWeakSlowReinforced(item.lessonId);
+    const isGentleFocusItem = isWeakReinforced || isHighPriorityLesson(item.lessonId, loadSrsMap());
+    const slowSpeed = isWeakReinforced
+      ? WEAK_SLOW_RATE
+      : isGentleFocusItem
+      ? 0.75
+      : Math.max(0.7, Number((activeSpeed * 0.84).toFixed(2)));
+    const normalSpeed = isWeakReinforced
+      ? WEAK_SLOW_RATE
+      : isGentleFocusItem
+      ? Math.min(activeSpeed, 0.85)
+      : activeSpeed;
     const p = pauseDurationRef.current;
     const mode = playbackModeRef.current;
     const modeMeta = DRIVE_PLAYBACK_MODES.find((m) => m.id === mode) || DRIVE_PLAYBACK_MODES[0];
@@ -1886,6 +1953,67 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         syncDailyNowPlaying('en', rawCleanEnglish, { hideEnglish: false });
         setCurrentStepPrompt(`原速強化定型：${rawCleanEnglish}`);
         await speakAsync(rawCleanEnglish, activeEnLang, normalSpeed, isCancelled, Math.max(480, p * 0.85));
+        setActiveHighlightZone(null);
+        if (isCancelled()) return false;
+      }
+
+      // 模式 1B: 多益問答闖關（超短英文提問 -> 2.5 秒開口搶答 -> 精簡自然正解＋中文解析 -> +15 職場英語力 XP）
+      else if (mode === 'toeic_qa') {
+        const qa =
+          TOEIC_STARTER_QA_BANK[
+            Math.abs(currentIndexRef.current) % TOEIC_STARTER_QA_BANK.length
+          ];
+
+        setCurrentStepIndex(1);
+        setActiveHighlightZone('main');
+        syncDailyNowPlaying('quiz', qa.questionEn, {
+          badge: `多益 Part 2 · ${qa.category} · ${qa.sceneTag}`,
+          displayEn: qa.questionEn,
+          displayZh: `${qa.questionZh}（聽完請開口回！）`,
+          narrationZh: `關鍵問詞：${qa.category} · ${qa.sceneTag}`,
+          hideEnglish: false,
+        });
+        setCurrentStepPrompt(`多益提問 (${qa.category})：${qa.questionEn}`);
+        await speakAsync(qa.questionEn, activeEnLang, Math.max(0.85, normalSpeed * 0.95), isCancelled, 380);
+        if (isCancelled()) return false;
+
+        setCurrentStepIndex(2);
+        const answerPauseOk = await runGuidedPause(
+          3,
+          (sec) => formatCuePrompt(`請在 2.5 秒內大聲說出你的回答（${sec}s）`),
+          true
+        );
+        if (!answerPauseOk) return false;
+
+        setCurrentStepIndex(3);
+        syncDailyNowPlaying('answer', qa.answerEn, {
+          badge: `多益正解 · ${qa.category} · +15 XP`,
+          displayEn: qa.answerEn,
+          displayZh: qa.answerZh,
+          narrationZh: qa.tipZh,
+          hideEnglish: false,
+        });
+        setCurrentStepPrompt(`自然正解：${qa.answerEn}（${qa.answerZh}）`);
+        await speakAsync(qa.answerEn, activeEnLang, normalSpeed, isCancelled, 400);
+        if (isCancelled()) return false;
+
+        if (withChinese) {
+          await speakAsync(`${qa.answerZh}。${qa.tipZh}`, 'zh-TW', 1.0, isCancelled, 420);
+          if (isCancelled()) return false;
+        }
+
+        setCurrentStepIndex(4);
+        const updatedXp = addCareerXp(15, `駕車多益問答：${qa.questionEn}`, { isToeic: true });
+        setCareerXp(updatedXp);
+        recordWeeklyToeicCompleted(dailyPack?.dateStr);
+        syncDailyNowPlaying('en', qa.answerEn, {
+          badge: `多益闖關完成 · 累積 ${updatedXp.xp} XP`,
+          displayEn: qa.answerEn,
+          displayZh: `${qa.answerZh} · ${qa.tipZh}`,
+          narrationZh: `已累積 ${updatedXp.xp} 職場英語力 XP！`,
+          hideEnglish: false,
+        });
+        await speakAsync(qa.answerEn, activeEnLang, normalSpeed, isCancelled, Math.max(480, p * 0.8));
         setActiveHighlightZone(null);
         if (isCancelled()) return false;
       }
@@ -2304,7 +2432,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     const activeList = playlistRef.current;
     if (activeList.length === 0) return;
 
-    // 確保離線迷你播放器完全靜音讓出音訊通道，並終止任何殘留的課表道別語音
+    // 確保其他頻道（知識庫 4 頻道、故事館、離線迷你播放器與殘留課表道別語音）完全停止，杜絕雙音軌重疊
+    stopKnowledgeChannelPlaybackRef.current();
+    miniStorySessionRef.current += 1;
+    isMiniStoryPlayingRef.current = false;
+    setIsMiniStoryPlaying(false);
+    setMiniStoryCountdown(null);
     commuteFarewellSessionRef.current++;
     globalOfflineSpeechPlaylist.setSuppressed(true);
 
@@ -2366,7 +2499,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           let itemCompleted = false;
 
           if (item) {
-            const loopsForThisItem = singleRepeatCountRef.current;
+            const loopsForThisItem = singleRepeatCountRef.current + getWeakExtraRepeatCount(item.lessonId);
             for (let loop = 0; loop < loopsForThisItem; loop++) {
               if (!isPlayingRef.current || sessionCounterRef.current !== newSessionId) return;
               setCurrentLoopNum(loop + 1);
@@ -2503,6 +2636,16 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     if (lockedItems.length === 0) return;
 
     commuteFarewellSessionRef.current++;
+    stopKnowledgeChannelPlaybackRef.current();
+    miniStorySessionRef.current += 1;
+    isMiniStoryPlayingRef.current = false;
+    setIsMiniStoryPlaying(false);
+    setMiniStoryCountdown(null);
+    setIsMiniStoryMode(false);
+    isRadioMixModeRef.current = false;
+    setIsRadioMixMode(false);
+    activeChannelRef.current = 'daily';
+    setActiveChannel('daily');
     stopPlayback();
     recentQuizBatchRef.current = [];
     pendingStageAnnouncementRef.current = `啟動${plan.label}通勤課表，鎖定 ${lockedItems.length} 句，${plan.stages[0].announceZh}`;
@@ -2625,6 +2768,16 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       currentStoryScript?.elementary.simpleEnglish || currentItem?.english || '';
     if (!targetEnglish) return;
 
+    stopKnowledgeChannelPlaybackRef.current();
+    miniStorySessionRef.current += 1;
+    isMiniStoryPlayingRef.current = false;
+    setIsMiniStoryPlaying(false);
+    setMiniStoryCountdown(null);
+    setIsMiniStoryMode(false);
+    isRadioMixModeRef.current = false;
+    setIsRadioMixMode(false);
+    activeChannelRef.current = 'daily';
+    setActiveChannel('daily');
     stopPlayback();
     unlockAudioContext();
     primeMobileSpeechEngine();
@@ -2769,11 +2922,22 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     playClickSound();
     const { updatedCard, map: updatedMap } = rateLessonMemory(currentItem.lessonId, rating);
     setSrsMap(updatedMap);
+    if (rating === 'hard') {
+      recordWeakMark(currentItem.lessonId);
+    } else if (rating === 'easy') {
+      recordInstantKnow(currentItem.lessonId);
+    } else {
+      recordWeakCorrectAnswer(currentItem.lessonId);
+    }
+    setWeakSentenceMap(loadWeakSentenceMap());
     queueAutoServerSync(2500);
+    const nowSlowReinforced = isWeakSlowReinforced(currentItem.lessonId);
     setBookmarkToast(
       rating === 'hard'
-        ? '已標記「生疏」· 今日清單將優先重複加強'
-        : `已標記「記熟」· ${formatNextReviewLabel(updatedCard)}`
+        ? nowSlowReinforced
+          ? '已啟動「慢速強化中」· 自動 0.75x 並多播 1 次'
+          : '已標記「再練」· 再標記 1 次將自動 0.75x 慢速強化'
+        : `已標記「秒懂」· ${formatNextReviewLabel(updatedCard)}`
     );
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
@@ -2945,9 +3109,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     setLiveNowPlaying(null);
   }, []);
 
-  // ♾️ 無限故事背景預載器（播放到第 3 幕時靜默生成下一篇全新故事存入本機）
+  // 零費用靜態輪播預載器（嚴格取消背景自動呼叫 Gemini API；AI 新故事僅在使用者主動點擊生成按鈕時才觸發）
   const triggerInfiniteNextStoryPreload = useCallback(
-    async (currentTheme: DriveMiniStoryTheme) => {
+    async (_currentTheme: DriveMiniStoryTheme) => {
       if (
         !infiniteStoryModeRef.current ||
         isStoryBedtimeModeRef.current ||
@@ -2956,55 +3120,16 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       ) {
         return;
       }
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-
-      preloadStoryInFlightRef.current = true;
-      setIsPreloadingNextStory(true);
-      try {
-        const themeRotation: DriveMiniStoryTheme[] = ['cleanroom', 'workplace', 'daily', 'moto'];
-        const nextThemeIdx = (themeRotation.indexOf(currentTheme) + 1) % themeRotation.length;
-        const nextTheme = themeRotation[nextThemeIdx];
-        const existingTitles = miniStoriesRef.current.map((s) => s.title);
-        const existingSentences = miniStoriesRef.current
-          .slice(0, 12)
-          .flatMap((s) => s.scenes.map((sc) => sc.english))
-          .filter(Boolean);
-        const seedSentences = playlistRef.current
-          .slice(0, 5)
-          .map((it) => it.english)
-          .filter(Boolean);
-
-        const res = await requestDailyAiMiniStory({
-          theme: nextTheme,
-          seedSentences,
-          existingTitles,
-          existingSentences,
-        });
-
-        if (res.ok && res.story) {
-          const existingAi = loadStoredAiMiniStories();
-          const updatedAi = saveStoredAiMiniStories([res.story, ...existingAi]);
-          const merged = getMergedMiniStories(updatedAi, dailyPack?.dateStr);
-          // 保持目前正在播放的故事索引不跳動（因新故事插在 index 0）
-          const playingStory = miniStoriesRef.current[activeStoryIndexRef.current];
-          setMiniStories(merged);
-          miniStoriesRef.current = merged;
-          if (playingStory) {
-            const shiftedIdx = merged.findIndex((s) => s.id === playingStory.id);
-            if (shiftedIdx >= 0) {
-              activeStoryIndexRef.current = shiftedIdx;
-              setActiveStoryIndex(shiftedIdx);
-            }
-          }
-          preloadedNextStoryIdRef.current = res.story.id;
-          setPreloadedNextTitle(res.story.title);
-        }
-      } finally {
-        preloadStoryInFlightRef.current = false;
-        setIsPreloadingNextStory(false);
+      const list = miniStoriesRef.current;
+      if (list.length <= 1) return;
+      const nextIdx = (activeStoryIndexRef.current + 1) % list.length;
+      const nextOfflineStory = list[nextIdx];
+      if (nextOfflineStory) {
+        preloadedNextStoryIdRef.current = nextOfflineStory.id;
+        setPreloadedNextTitle(nextOfflineStory.title);
       }
     },
-    [dailyPack?.dateStr]
+    []
   );
 
   const startMiniStoryPlayback = useCallback(
@@ -3021,7 +3146,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         setPreloadedNextTitle(null);
       }
 
-      // 確保一般隨車句庫先安全停止，避免雙音軌重疊
+      // 確保一般隨車句庫與知識庫 4 頻道先安全停止，避免雙音軌重疊
+      stopKnowledgeChannelPlaybackRef.current();
       stopPlaybackRef.current();
       unlockAudioContext();
       primeMobileSpeechEngine();
@@ -3056,7 +3182,34 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           if (isCancelled()) return;
         }
 
-        // 第 1 輪：雙聲線情境旁白 → 0.85x 角色英文 → 靜默 2.5 秒主角開口跟說 → 1.0x 原速
+        // Step 1（雙人實戰對話故事限定）：15 秒輕鬆中文故事開場（同步更新 nowPlaying 與純黑 HUD）
+        if (startSceneIdx === 0 && story.isRolePlayDialogue && story.storyOpeningZh) {
+          const firstAdapted = getAdaptedSceneDetails(story.scenes[0], storyProtagonistRef.current);
+          syncNowPlaying({
+            channel: 'stories',
+            badge: `Step 1 故事開場 · ${story.title}`,
+            spokenText: story.storyOpeningZh,
+            displayEn: firstAdapted.english,
+            displayZh: story.title,
+            displayKk: firstAdapted.kk,
+            displayPhonetic: firstAdapted.phonetic,
+            narrationZh: story.storyOpeningZh,
+            storySceneLabel: `${story.roleALabel || '對方 A'} × ${story.roleBLabel || '你 B'}`,
+            phase: 'host',
+          });
+          setMiniStoryStepPrompt(`Step 1 · 15 秒故事開場：《${story.title}》`);
+          await speakAsync(
+            story.storyOpeningZh,
+            'zh-TW',
+            startBedtime ? 0.9 : 1.0,
+            isCancelled,
+            420,
+            RADIO_VOICE_PITCH.host
+          );
+          if (isCancelled()) return;
+        }
+
+        // 第 1 輪（Step 2）：雙聲線情境旁白與 A/B 對話示範 → 0.85x 角色英文 → 靜默 2.5 秒主角開口跟說 → 1.0x 原速
         for (let sIdx = Math.max(0, startSceneIdx); sIdx < story.scenes.length; sIdx++) {
           if (isCancelled()) return;
           const scene = story.scenes[sIdx];
@@ -3069,12 +3222,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             scene.speakerRole === 'partner'
               ? RADIO_VOICE_PITCH.partner
               : RADIO_VOICE_PITCH.protagonist;
-          const sceneLabel = `第 ${sIdx + 1}/${story.scenes.length} 幕`;
+          const roleTag = scene.speakerLabel || (scene.speakerRole === 'partner' ? story.roleALabel || '搭檔 A' : story.roleBLabel || '你 B');
+          const sceneLabel = `第 ${sIdx + 1}/${story.scenes.length} 幕 · ${roleTag}`;
           const storyBadge = bedtime
             ? `睡前柔聲 · ${story.title}`
+            : story.isRolePlayDialogue
+            ? `Step 2 雙人對話 · ${story.title}`
             : `迷你故事館 · ${story.title}`;
+          const narrationWithPolysemy = scene.polysemyTip
+            ? `${scene.narrationZh}｜一字多義：${scene.polysemyTip}`
+            : scene.narrationZh;
 
-          // 播到第 3 幕（index 2）自動於背景靜默預載下一篇全新故事
+          // 播到第 3 幕（index 2）指向下一篇內建離線故事（嚴格零背景 AI 呼叫）
           if (sIdx === 2 && infiniteStoryModeRef.current && !bedtime) {
             void triggerInfiniteNextStoryPreload(story.theme);
           }
@@ -3097,14 +3256,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             displayZh: adapted.chinese,
             displayKk: adapted.kk,
             displayPhonetic: adapted.phonetic,
-            narrationZh: scene.narrationZh,
+            narrationZh: narrationWithPolysemy,
             storySceneLabel: sceneLabel,
             phase: 'narration',
           });
           setMiniStoryStepPrompt(
             bedtime
-              ? `睡前柔聲 · ${sceneLabel}說書旁白`
-              : `${sceneLabel}：主持人旁白`
+              ? `睡前柔聲 · ${sceneLabel}`
+              : `${sceneLabel}：說書旁白`
           );
 
           if (scene.narrationZh) {
@@ -3209,71 +3368,216 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           if (isCancelled()) return;
         }
 
-        const round2IntroZh = bedtimeRound2
-          ? '閉眼過電影，你一定全聽得懂。現在輕鬆把這四句英文連起來聽一次。'
-          : '太棒了！閉眼過電影，你一定全聽得懂！現在把剛剛四句英文連起來聽一次。';
-        const firstSceneAdapted = getAdaptedSceneDetails(story.scenes[0], storyProtagonistRef.current);
-        setMiniStoryRound(2);
-        setMiniStorySceneIndex(0);
-        syncNowPlaying({
-          channel: 'stories',
-          badge: `第 2 輪純英串聯 · ${story.title}`,
-          spokenText: round2IntroZh,
-          displayEn: firstSceneAdapted.english,
-          displayZh: firstSceneAdapted.chinese,
-          displayKk: firstSceneAdapted.kk,
-          displayPhonetic: firstSceneAdapted.phonetic,
-          narrationZh: '閉眼過電影，你一定全聽得懂 — 4 句純英串聯播放',
-          storySceneLabel: `第 1/${story.scenes.length} 幕`,
-          phase: 'host',
-        });
-        setMiniStoryStepPrompt('閉眼過電影，你一定全聽得懂 — 4 句純英串聯播放');
-        await speakAsync(
-          round2IntroZh,
-          'zh-TW',
-          bedtimeRound2 ? 0.9 : 1.0,
-          isCancelled,
-          400,
-          RADIO_VOICE_PITCH.host
-        );
-        if (isCancelled()) return;
-
-        for (let sIdx = 0; sIdx < story.scenes.length; sIdx++) {
-          if (isCancelled()) return;
-          const scene = story.scenes[sIdx];
-          const bedtimeNow = isStoryBedtimeModeRef.current;
-          const adapted = getAdaptedSceneDetails(scene, storyProtagonistRef.current);
-          const spokenEnglish = adapted.english;
-          const rolePitch =
-            scene.speakerRole === 'partner'
-              ? RADIO_VOICE_PITCH.partner
-              : RADIO_VOICE_PITCH.protagonist;
-          const sceneLabel = `第 ${sIdx + 1}/${story.scenes.length} 幕`;
+        // Step 3（免看螢幕「換我演主角」雙人對話對練，同步更新純黑 HUD）或 第 2 輪純英串聯
+        if (story.isRolePlayDialogue && !bedtimeRound2) {
+          const rolePlayIntroZh =
+            '進入 Step 3 換我演主角！聽完對方或中文提示，停頓 3 秒輪到你開口回答，接著播放標準示範幫你對答案。';
+          const firstSceneAdapted = getAdaptedSceneDetails(story.scenes[0], storyProtagonistRef.current);
           setMiniStoryRound(2);
-          setMiniStorySceneIndex(sIdx);
+          setMiniStorySceneIndex(0);
+          syncNowPlaying({
+            channel: 'stories',
+            badge: `Step 3 換我演主角 · ${story.title}`,
+            spokenText: rolePlayIntroZh,
+            displayEn: firstSceneAdapted.english,
+            displayZh: `換我演主角：${story.roleBLabel || '你 B'}`,
+            displayKk: firstSceneAdapted.kk,
+            displayPhonetic: firstSceneAdapted.phonetic,
+            narrationZh: rolePlayIntroZh,
+            storySceneLabel: `雙人實戰對練 (${story.scenes.length} 回合)`,
+            phase: 'host',
+          });
+          setMiniStoryStepPrompt('Step 3 · 換我演主角雙人實戰對練');
+          await speakAsync(rolePlayIntroZh, 'zh-TW', 1.0, isCancelled, 400, RADIO_VOICE_PITCH.host);
+          if (isCancelled()) return;
+
+          for (let sIdx = 0; sIdx < story.scenes.length; sIdx++) {
+            if (isCancelled()) return;
+            const scene = story.scenes[sIdx];
+            const adapted = getAdaptedSceneDetails(scene, storyProtagonistRef.current);
+            const roleTag =
+              scene.speakerLabel ||
+              (scene.speakerRole === 'partner' ? story.roleALabel || '對方 A' : story.roleBLabel || '你 B');
+            const sceneLabel = `回合 ${sIdx + 1}/${story.scenes.length} · ${roleTag}`;
+            const polyHint = scene.polysemyTip ? `一字多義：${scene.polysemyTip}` : scene.narrationZh;
+
+            setMiniStoryRound(2);
+            setMiniStorySceneIndex(sIdx);
+
+            if (scene.speakerRole === 'partner') {
+              syncNowPlaying({
+                channel: 'stories',
+                badge: `Step 3 對方發言 · ${roleTag}`,
+                spokenText: adapted.english,
+                displayEn: adapted.english,
+                displayZh: adapted.chinese,
+                displayKk: adapted.kk,
+                displayPhonetic: adapted.phonetic,
+                narrationZh: polyHint,
+                storySceneLabel: sceneLabel,
+                phase: 'en',
+              });
+              setMiniStoryStepPrompt(`${roleTag} 發言：「${adapted.chinese}」`);
+              await speakAsync(adapted.english, 'en-US', 0.92, isCancelled, 320, RADIO_VOICE_PITCH.partner);
+              if (isCancelled()) return;
+              await sleepWithCancel(450, isCancelled);
+            } else {
+              // 輪到使用者開口回應 B 角色：先顯示中文提示（隱藏英文）→ 2.7 秒開口停頓 → 播標準答句對答案
+              const zhPrompt = `換你回答：${adapted.chinese}`;
+              syncNowPlaying({
+                channel: 'stories',
+                badge: `Step 3 換你回答 · ${roleTag}`,
+                spokenText: zhPrompt,
+                displayEn: adapted.english,
+                displayZh: zhPrompt,
+                displayKk: adapted.kk,
+                displayPhonetic: adapted.phonetic,
+                narrationZh: '放輕鬆開口說，等等幫你播標準示範對答案',
+                storySceneLabel: sceneLabel,
+                phase: 'echo',
+                hideEnglish: true,
+              });
+              setMiniStoryStepPrompt(formatCuePrompt(zhPrompt));
+              await speakAsync(zhPrompt, 'zh-TW', 1.0, isCancelled, 260, RADIO_VOICE_PITCH.host);
+              if (isCancelled()) return;
+
+              if (audioCueBeepsEnabledRef.current) {
+                playDriveSpeakStartCue();
+              }
+
+              isEchoWaitingRef.current = true;
+              setEchoTotalSeconds(2.7);
+              try {
+                setMiniStoryCountdown(3);
+                await sleepWithCancel(700, isCancelled);
+                if (isCancelled()) return;
+                setMiniStoryCountdown(2);
+                await sleepWithCancel(1000, isCancelled);
+                if (isCancelled()) return;
+                setMiniStoryCountdown(1);
+                await sleepWithCancel(1000, isCancelled);
+                if (isCancelled()) return;
+              } finally {
+                isEchoWaitingRef.current = false;
+                setMiniStoryCountdown(null);
+              }
+
+              syncNowPlaying({
+                channel: 'stories',
+                badge: `標準示範對答案 · ${roleTag}`,
+                spokenText: adapted.english,
+                displayEn: adapted.english,
+                displayZh: adapted.chinese,
+                displayKk: adapted.kk,
+                displayPhonetic: adapted.phonetic,
+                narrationZh: polyHint,
+                storySceneLabel: sceneLabel,
+                phase: 'en',
+                hideEnglish: false,
+              });
+              setMiniStoryStepPrompt(`標準示範對答案：${adapted.english}`);
+              await speakAsync(adapted.english, 'en-US', 0.95, isCancelled, 300, RADIO_VOICE_PITCH.protagonist);
+              if (isCancelled()) return;
+              await sleepWithCancel(550, isCancelled);
+            }
+          }
+
+          if (isCancelled()) return;
+          // 溫暖正向回饋＋頒發 25 職場英語力 XP＋觸發今日 0/2 微目標達標
+          addCareerXp(25, `駕車完成雙人對話：《${story.title}》`, {
+            isDialogue: true,
+            taiwanDateStr: dailyPack?.dateStr,
+          });
+          setCareerXp(loadCareerXp());
+          recordWeeklyStoryFinished(dailyPack?.dateStr);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('fse-dialogue-roleplay-completed', {
+                detail: { storyId: story.id, title: story.title },
+              })
+            );
+          }
+          const praiseZh = '太棒了！你剛剛完成了一整段真實對話，今天表現超讚！';
+          syncNowPlaying({
+            channel: 'stories',
+            badge: `對練完成 +25 XP · ${story.title}`,
+            spokenText: praiseZh,
+            displayEn: 'Great job! +25 XP',
+            displayZh: story.funFactZh || praiseZh,
+            narrationZh: praiseZh,
+            storySceneLabel: '今日微目標已達標',
+            phase: 'host',
+          });
+          setMiniStoryStepPrompt('對練完成 +25 XP！今天表現超讚！');
+          await speakAsync(praiseZh, 'zh-TW', 1.0, isCancelled, 350, RADIO_VOICE_PITCH.host);
+          if (isCancelled()) return;
+        } else {
+          const round2IntroZh = bedtimeRound2
+            ? '閉眼過電影，你一定全聽得懂。現在輕鬆把這四句英文連起來聽一次。'
+            : '太棒了！閉眼過電影，你一定全聽得懂！現在把剛剛四句英文連起來聽一次。';
+          const firstSceneAdapted = getAdaptedSceneDetails(story.scenes[0], storyProtagonistRef.current);
+          setMiniStoryRound(2);
+          setMiniStorySceneIndex(0);
           syncNowPlaying({
             channel: 'stories',
             badge: `第 2 輪純英串聯 · ${story.title}`,
-            spokenText: spokenEnglish,
-            displayEn: spokenEnglish,
-            displayZh: adapted.chinese,
-            displayKk: adapted.kk,
-            displayPhonetic: adapted.phonetic,
-            narrationZh: '閉眼過電影，你一定全聽得懂',
-            storySceneLabel: sceneLabel,
-            phase: 'en',
+            spokenText: round2IntroZh,
+            displayEn: firstSceneAdapted.english,
+            displayZh: firstSceneAdapted.chinese,
+            displayKk: firstSceneAdapted.kk,
+            displayPhonetic: firstSceneAdapted.phonetic,
+            narrationZh: '閉眼過電影，你一定全聽得懂 — 4 句純英串聯播放',
+            storySceneLabel: `第 1/${story.scenes.length} 幕`,
+            phase: 'host',
           });
-          setMiniStoryStepPrompt(`閉眼過電影 · 純英串聯 (${sIdx + 1}/${story.scenes.length})`);
+          setMiniStoryStepPrompt('閉眼過電影，你一定全聽得懂 — 4 句純英串聯播放');
           await speakAsync(
-            spokenEnglish,
-            'en-US',
-            bedtimeNow ? 0.85 : 1.0,
+            round2IntroZh,
+            'zh-TW',
+            bedtimeRound2 ? 0.9 : 1.0,
             isCancelled,
-            220,
-            rolePitch
+            400,
+            RADIO_VOICE_PITCH.host
           );
           if (isCancelled()) return;
-          await sleepWithCancel(bedtimeNow ? 850 : 620, isCancelled);
+
+          for (let sIdx = 0; sIdx < story.scenes.length; sIdx++) {
+            if (isCancelled()) return;
+            const scene = story.scenes[sIdx];
+            const bedtimeNow = isStoryBedtimeModeRef.current;
+            const adapted = getAdaptedSceneDetails(scene, storyProtagonistRef.current);
+            const spokenEnglish = adapted.english;
+            const rolePitch =
+              scene.speakerRole === 'partner'
+                ? RADIO_VOICE_PITCH.partner
+                : RADIO_VOICE_PITCH.protagonist;
+            const sceneLabel = `第 ${sIdx + 1}/${story.scenes.length} 幕`;
+            setMiniStoryRound(2);
+            setMiniStorySceneIndex(sIdx);
+            syncNowPlaying({
+              channel: 'stories',
+              badge: `第 2 輪純英串聯 · ${story.title}`,
+              spokenText: spokenEnglish,
+              displayEn: spokenEnglish,
+              displayZh: adapted.chinese,
+              displayKk: adapted.kk,
+              displayPhonetic: adapted.phonetic,
+              narrationZh: '閉眼過電影，你一定全聽得懂',
+              storySceneLabel: sceneLabel,
+              phase: 'en',
+            });
+            setMiniStoryStepPrompt(`閉眼過電影 · 純英串聯 (${sIdx + 1}/${story.scenes.length})`);
+            await speakAsync(
+              spokenEnglish,
+              'en-US',
+              bedtimeNow ? 0.85 : 1.0,
+              isCancelled,
+              220,
+              rolePitch
+            );
+            if (isCancelled()) return;
+            await sleepWithCancel(bedtimeNow ? 850 : 620, isCancelled);
+          }
         }
 
         if (isCancelled()) return;
@@ -3561,16 +3865,19 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     isRadioMixModeRef.current = next;
     setIsRadioMixMode(next);
     if (next) {
+      stopKnowledgeChannelPlaybackRef.current();
       stopPlaybackRef.current();
       activeCommuteRef.current = null;
       setActiveCommute(null);
       setIsStoryBedtimeMode(false);
       isStoryBedtimeModeRef.current = false;
+      activeChannelRef.current = 'stories';
+      setActiveChannel('stories');
       setIsMiniStoryMode(true);
       playbackModeRef.current = 'radio_mix';
       setPlaybackMode('radio_mix');
       setRadioSegmentLabel('準備開播…');
-      setMiniStoryStepPrompt('📻 FSE 英文電台綜合模式開播：故事 → 2 題快問快答 → 雙速衝擊 → 下一篇');
+      setMiniStoryStepPrompt('FSE 英文電台綜合模式開播：故事 → 2 題快問快答 → 雙速衝擊 → 下一篇');
       stopMiniStoryPlayback();
       setTimeout(() => void startMiniStoryPlayback(activeStoryIndexRef.current, 0), 60);
     } else {
@@ -5074,7 +5381,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       return {
         active: true,
         kind: 'aoi',
-        badge: `📖 AOI 有聲課 · ${chap.sourceBadge}`,
+        badge: `AOI 有聲課 · ${chap.sourceBadge}`,
         primaryEn: activeAoiTermText || chap.exampleEn || chap.keyTerms[0]?.en || '',
         primaryZh: chap.chapterTitle,
         activeAoiTermEn: activeAoiTermText || chap.exampleEn || chap.keyTerms[0]?.en || '',
@@ -5387,6 +5694,22 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       }
     }
 
+    if (playbackMode === 'toeic_qa') {
+      const qa = TOEIC_STARTER_QA_BANK[safeCurrentIndex % TOEIC_STARTER_QA_BANK.length];
+      return {
+        channel: 'daily',
+        badge: `多益問答闖關 · ${qa.category} · ${qa.sceneTag}`,
+        spokenText: qa.questionEn,
+        displayEn: qa.questionEn,
+        displayZh: `${qa.questionZh} → ${qa.answerEn}（${qa.answerZh}）`,
+        displayKk: qa.questionKk,
+        displayPhonetic: qa.questionPhonetic,
+        narrationZh: qa.tipZh,
+        hideEnglish: false,
+        phase: 'idle',
+      };
+    }
+
     const dailyEn = currentStoryScript?.elementary.simpleEnglish || currentItem?.english || '';
     const dailyZh = currentStoryScript?.elementary.simpleChinese || currentItem?.chinese || '';
     return {
@@ -5548,7 +5871,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     const pauseNote = shadowPauseSec > 0 ? `跟讀停頓 ${shadowPauseSec} 秒` : '跟讀停頓已關閉';
     const cuePrefix = audioCueBeepsEnabled ? '叮！' : '';
     if (playbackMode === 'radio_mix') {
-      return 'FSE 英文電台：雙聲線有聲故事（搭暖調 Lo-Fi 底音）→ 2 題快問快答 → 雙速聽力衝擊 → 無縫接續下一篇故事！';
+      return 'FSE 英文電台：雙聲線有聲故事（搭暖調 Lo-Fi 底音）→ 2 題快問快答 → 快慢雙速暖耳 → 無縫接續下一篇故事！';
+    }
+    if (playbackMode === 'toeic_qa') {
+      return '多益 Part 1/2 零基礎闖關：聽超短英文問句 → 2.5 秒開口搶答 → 播精簡自然正解與中文攻略，每題累積 +15 職場英語力 XP！';
     }
     if (playbackMode === 'pimsleur_recall') {
       const recallSec = shadowPauseSec > 0 ? shadowPauseSec : 3;
@@ -5675,6 +6001,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   }, [isVoiceSettingsOpen, isTutorialOpen, isTracklistOpen, showDriveConfig, isDeepFocusOpen]);
 
   const stepList = useMemo(() => {
+    if (playbackMode === 'toeic_qa') {
+      return ['多益提問', '2.5s 搶答', '標準正解', 'XP 升級'];
+    }
     if (playbackMode === 'pimsleur_recall') {
       const recallSec = shadowPauseSec > 0 ? shadowPauseSec : 3;
       const repeatSec = shadowPauseSec > 0 ? Math.min(2, shadowPauseSec) : 2;
@@ -5969,7 +6298,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 scheduleDelayedStart(0);
               }
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               !isMiniStoryMode && !activeCommute && selectedCategory === 'today_pack'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-300 border-amber-500/40'
@@ -5999,7 +6328,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 scheduleDelayedStart(0);
               }
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               !isMiniStoryMode && !activeCommute && selectedCategory === 'long30'
                 ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-sm shadow-cyan-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-cyan-200 border-cyan-500/40'
@@ -6015,18 +6344,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             onClick={() => {
               playClickSound();
               if (isMiniStoryMode && !isRadioMixMode) {
-                stopMiniStoryPlayback();
-                setIsMiniStoryMode(false);
+                switchAudioChannel('daily');
               } else {
-                stopPlayback();
-                activeCommuteRef.current = null;
-                setActiveCommute(null);
-                isRadioMixModeRef.current = false;
-                setIsRadioMixMode(false);
-                setIsMiniStoryMode(true);
+                switchAudioChannel('stories');
               }
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               isMiniStoryMode && !isRadioMixMode
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-amber-400/50'
@@ -6041,7 +6364,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             id="drive-btn-radio-mix"
             type="button"
             onClick={handleToggleRadioMixMode}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               isMiniStoryMode && isRadioMixMode
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/25'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-amber-500/45'
@@ -6060,14 +6383,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               setIsMiniStoryMode(false);
               handleStartCommuteRoutine('commute10');
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               !isMiniStoryMode && activeCommute?.planId === 'commute10'
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-sm shadow-amber-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-amber-200 border-amber-500/35'
             }`}
             title="鎖定 2 句待複習＋1 句新句：倒推暖身 → 主動回想 → 隨機抽考，10 分鐘自動道別停止"
           >
-            <span>🚗 短程 10 分鐘</span>
+            <span>短程 10 分鐘</span>
           </button>
 
           <button
@@ -6078,14 +6401,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               setIsMiniStoryMode(false);
               handleStartCommuteRoutine('commute20');
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               !isMiniStoryMode && activeCommute?.planId === 'commute20'
                 ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-sm shadow-cyan-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-cyan-200 border-cyan-500/35'
             }`}
             title="鎖定 3 句待複習＋2 句新句：雙速衝擊 → 主動回想 → 副駕抽考 → 純英磨耳，20 分鐘自動停止"
           >
-            <span>🛣️ 中程 20 分鐘</span>
+            <span>中程 20 分鐘</span>
           </button>
 
           <button
@@ -6096,14 +6419,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               setIsMiniStoryMode(false);
               handleActivateMicro3(false);
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               !isMiniStoryMode && !activeCommute && selectedCategory === 'micro3'
                 ? 'bg-emerald-400 text-slate-950 border-emerald-300'
                 : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-emerald-500/35'
             }`}
             title="單趟精準鎖定 2 句待複習＋1 句最新未學，反覆練到肌肉記憶"
           >
-            <span>🎯 單趟 3 句</span>
+            <span>單趟 3 句</span>
           </button>
 
           {!isMiniStoryMode && !activeCommute && selectedCategory === 'micro3' && (
@@ -6111,14 +6434,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               id="drive-btn-micro3-next"
               type="button"
               onClick={() => handleActivateMicro3(true)}
-              className="min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 hover:border-emerald-400/60 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[32px] px-2 py-1 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 hover:border-emerald-400/60 transition-colors cursor-pointer whitespace-nowrap"
             >
               換下一組 3 句
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0 text-[11px] font-mono">
+        <div className="flex items-center gap-2 shrink-0 text-xs font-mono">
           {activeCommute ? (
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/45 text-amber-200 font-bold whitespace-nowrap tabular-nums">
               <Route className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -6139,10 +6462,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             </div>
           ) : (
             <div className="hidden md:flex items-center gap-2 text-slate-400 whitespace-nowrap">
-              <span>{coPilotQuizEnabled ? '🎙️ 副駕每3句抽考：開' : '🎙️ 副駕抽考：關'}</span>
+              <span>{coPilotQuizEnabled ? '副駕每3句抽考：開' : '副駕抽考：關'}</span>
               {dualAccentEnabled && (
                 <span className="text-cyan-300 font-bold">
-                  🌍 {currentAccent === 'en-GB' ? '🇬🇧 UK' : '🇺🇸 US'}
+                  {currentAccent === 'en-GB' ? 'UK 英音' : 'US 美音'}
                 </span>
               )}
             </div>
@@ -6251,10 +6574,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
               {/* 0. 一鍵通勤課表快捷啟動 */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-mono font-bold text-slate-400">一鍵通勤課表（自動鎖句＋多階段切換＋到點語音道別）</div>
+                <div className="text-xs font-mono font-bold text-slate-400">一鍵通勤課表（自動鎖句＋多階段切換＋到點語音道別）</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <button
                     type="button"
+                    data-testid="drive-setting-commute-10"
                     onClick={() => handleStartCommuteRoutine('commute10')}
                     className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                       activeCommute?.planId === 'commute10'
@@ -6262,13 +6586,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-amber-500/35'
                     }`}
                   >
-                    <div className="text-xs font-black">🚗 短程 10 分鐘（2 複習＋1 新句）</div>
-                    <div className={`text-[10px] mt-0.5 ${activeCommute?.planId === 'commute10' ? 'text-slate-900' : 'text-slate-400'}`}>
+                    <div className="text-xs font-black">短程 10 分鐘（2 複習＋1 新句）</div>
+                    <div className={`text-xs mt-0.5 ${activeCommute?.planId === 'commute10' ? 'text-slate-900' : 'text-slate-400'}`}>
                       倒推連讀暖身 → 主動回想×2 → 隨機抽考收尾
                     </div>
                   </button>
                   <button
                     type="button"
+                    data-testid="drive-setting-commute-20"
                     onClick={() => handleStartCommuteRoutine('commute20')}
                     className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
                       activeCommute?.planId === 'commute20'
@@ -6276,9 +6601,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-cyan-500/35'
                     }`}
                   >
-                    <div className="text-xs font-black">🛣️ 中程 20 分鐘（3 複習＋2 新句）</div>
-                    <div className={`text-[10px] mt-0.5 ${activeCommute?.planId === 'commute20' ? 'text-slate-900' : 'text-slate-400'}`}>
-                      雙速衝擊 → 主動回想 → 副駕抽考 → 純英磨耳
+                    <div className="text-xs font-black">中程 20 分鐘（3 複習＋2 新句）</div>
+                    <div className={`text-xs mt-0.5 ${activeCommute?.planId === 'commute20' ? 'text-slate-900' : 'text-slate-400'}`}>
+                      快慢變速暖耳 → 主動回想 → 副駕抽考 → 純英磨耳
                     </div>
                   </button>
                 </div>
@@ -6286,10 +6611,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
               {/* 1. 聆聽模式（8 大免看螢幕聽學腳本，同幀高亮同步） */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-mono font-bold text-slate-400">聆聽學習模式</div>
+                <div className="text-xs font-mono font-bold text-slate-400">聆聽學習模式</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {[
                     { id: 'story_mode', label: '情境故事聽', icon: BookOpen },
+                    { id: 'toeic_qa', label: '多益問答闖關', icon: Trophy },
                     { id: 'radio_mix', label: '電台綜合模式', icon: Radio },
                     { id: 'pimsleur_recall', label: 'Pimsleur 主動回想', icon: Brain },
                     { id: 'backchain_drive', label: '隨車倒推連讀', icon: Layers },
@@ -6305,6 +6631,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     <button
                       key={mode.id}
                       id={`drive-mode-${mode.id}`}
+                      data-testid={`drive-setting-mode-${mode.id}`}
                       type="button"
                       aria-pressed={playbackMode === mode.id}
                       onClick={() => handleSelectPlaybackMode(mode.id as AudioPlaybackMode)}
@@ -6319,14 +6646,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] text-cyan-300/90 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 leading-relaxed">
+                <p className="text-xs text-cyan-300/90 bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 leading-relaxed">
                   {activeModeDesc}
                 </p>
               </div>
 
               {/* 2. 跟讀停頓、單句連播次數與變速特訓 */}
               <div className="space-y-2">
-                <div className="text-[11px] font-mono font-bold text-slate-400">跟讀節拍、連播次數與變速特訓</div>
+                <div className="text-xs font-mono font-bold text-slate-400">跟讀節拍、連播次數與變速特訓</div>
                 <div className="space-y-2 p-2.5 rounded-xl bg-slate-900 border border-slate-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-300 whitespace-nowrap">跟讀停頓</span>
@@ -6335,6 +6662,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         <button
                           key={sec}
                           type="button"
+                          data-testid={`drive-setting-pause-${sec}`}
                           aria-pressed={shadowPauseSec === sec}
                           onClick={() => {
                             playClickSound();
@@ -6360,6 +6688,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         <button
                           key={cnt}
                           type="button"
+                          data-testid={`drive-setting-repeat-${cnt}`}
                           aria-pressed={singleRepeatCount === cnt}
                           onClick={() => {
                             playClickSound();
@@ -6382,6 +6711,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
                     <button
                       type="button"
+                      data-testid="drive-setting-audio-cue-beeps"
                       aria-pressed={audioCueBeepsEnabled}
                       onClick={() => {
                         const next = !audioCueBeepsEnabled;
@@ -6405,6 +6735,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
                     <button
                       type="button"
+                      data-testid="drive-setting-three-speed-drill"
                       onClick={() => {
                         setShowDriveConfig(false);
                         handleDriveThreeSpeedDrill();
@@ -6424,18 +6755,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
               {/* 3. 播放清單主題 */}
               <div className="space-y-1.5">
-                <div className="text-[11px] font-mono font-bold text-slate-400">播放清單主題</div>
+                <div className="text-xs font-mono font-bold text-slate-400">播放清單主題</div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
                   {[
-                    { id: 'today_pack', label: `📅 今日隨車精選 (${effectiveDailyMissionIds.length || 10})` },
-                    { id: 'long30', label: '🛣️ 深度長程連播 (30句)' },
+                    { id: 'today_pack', label: `今日隨車精選 (${effectiveDailyMissionIds.length || 10})` },
+                    { id: 'long30', label: '深度長程連播 (30句)' },
                     { id: 'all', label: `全部 (${lessons.length})` },
                     { id: 'drive-alarm', label: '機台警報與除錯' },
                     { id: 'drive-handover', label: '輪班交接溝通' },
                     { id: 'drive-vendor', label: '外籍原廠應對' },
                     { id: 'drive-daily', label: '日常與通勤' },
-                    { id: 'drive-self-talk', label: '🗣️ 自言自語 (15句)' },
-                    { id: 'micro3', label: '🎯 單趟 3 句' },
+                    { id: 'drive-self-talk', label: '自言自語 (15句)' },
+                    { id: 'micro3', label: '單趟 3 句' },
                     { id: 'aoi', label: 'AOI 光學' },
                     { id: 'machine', label: '機台與警報' },
                     { id: 'due', label: `待複習 (${dueCount})` },
@@ -6444,6 +6775,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     <button
                       key={cat.id}
                       type="button"
+                      data-testid={`drive-setting-category-${cat.id}`}
                       onClick={() => {
                         stopMiniStoryPlayback();
                         setIsMiniStoryMode(false);
@@ -6496,6 +6828,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                       <button
                         key={spd}
                         type="button"
+                        data-testid={`drive-setting-speed-${String(spd).replace('.', '_')}`}
                         onClick={() => {
                           playClickSound();
                           setSpeedMultiplier(spd);
@@ -6512,9 +6845,70 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   </div>
                 </div>
 
+                {/* 中英音量平衡微調（消除雙語忽大忽小） */}
+                <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span>中英音量平衡</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSound();
+                        setVolumeBalance(DEFAULT_BILINGUAL_VOLUME_BALANCE);
+                      }}
+                      className="text-[11px] font-bold text-slate-400 hover:text-cyan-300 cursor-pointer"
+                    >
+                      恢復預設 (100% / 85%)
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="block space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className="text-slate-300">英文主句</span>
+                        <span className="font-mono text-cyan-300 tabular-nums">
+                          {Math.round(volumeBalance.en * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={40}
+                        max={100}
+                        step={5}
+                        data-testid="drive-setting-volume-en"
+                        aria-label="駕車英文主句音量"
+                        value={Math.round(volumeBalance.en * 100)}
+                        onChange={(e) => setVolumeBalance({ en: Number(e.target.value) / 100 })}
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className="text-slate-300">中文旁白</span>
+                        <span className="font-mono text-amber-300 tabular-nums">
+                          {Math.round(volumeBalance.zh * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={40}
+                        max={100}
+                        step={5}
+                        data-testid="drive-setting-volume-zh"
+                        aria-label="駕車中文旁白音量"
+                        value={Math.round(volumeBalance.zh * 100)}
+                        onChange={(e) => setVolumeBalance({ zh: Number(e.target.value) / 100 })}
+                        className="w-full accent-amber-400 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <button
                     id="drive-btn-repeat-mode"
+                    data-testid="drive-setting-repeat-mode"
                     type="button"
                     onClick={() => {
                       playClickSound();
@@ -6534,6 +6928,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
                   <button
                     id="drive-btn-chinese-cue"
+                    data-testid="drive-setting-chinese-cue"
                     type="button"
                     aria-pressed={!includeChineseCue}
                     onClick={() => {
@@ -6554,6 +6949,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
                   <button
                     id="drive-btn-copilot-quiz"
+                    data-testid="drive-setting-copilot-quiz"
                     type="button"
                     aria-pressed={coPilotQuizEnabled}
                     onClick={() => {
@@ -6575,6 +6971,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
                   <button
                     id="drive-btn-dual-accent"
+                    data-testid="drive-setting-dual-accent"
                     type="button"
                     aria-pressed={dualAccentEnabled}
                     onClick={() => {
@@ -6691,7 +7088,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               {/* 5. 本句記憶排程評級 */}
               {currentItem && (
                 <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 tabular-nums">
+                  <span className="text-xs font-mono text-slate-400 flex items-center gap-1.5 tabular-nums">
                     <Brain className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                     <span>本句複習：{formatNextReviewLabel(srsMap[currentItem.lessonId])}</span>
                   </span>
@@ -6910,7 +7307,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               {(currentItem?.scenario || '晶圓廠無塵室實戰').replace(/\s*[\(（][^\)）]*[\)）]/g, '').trim()}
             </span>
             {(currentItem?.rawLesson?.isImported || currentItem?.rawLesson?.category === 'custom-imported') && (
-              <span className="text-[11px] font-mono font-bold text-emerald-400 shrink-0 hidden sm:inline">
+              <span className="text-xs font-mono font-bold text-emerald-400 shrink-0 hidden sm:inline">
                 自訂導入
               </span>
             )}
@@ -6918,12 +7315,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               {safeCurrentIndex + 1} / {playlist.length}
             </span>
             {singleRepeatCount > 1 && (
-              <span className="text-[11px] font-mono font-black px-2 py-0.5 rounded-md bg-amber-400/15 text-amber-300 border border-amber-400/35 tabular-nums shrink-0">
+              <span className="text-xs font-mono font-black px-2 py-0.5 rounded-md bg-amber-400/15 text-amber-300 border border-amber-400/35 tabular-nums shrink-0">
                 第 {currentLoopNum}/{singleRepeatCount} 遍
               </span>
             )}
             {dualAccentEnabled && (
-              <span className="text-[11px] font-mono font-black px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-200 border border-cyan-400/40 shrink-0">
+              <span className="text-xs font-mono font-black px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-200 border border-cyan-400/40 shrink-0">
                 {currentAccent === 'en-GB' ? '🇬🇧 UK' : '🇺🇸 US'}
               </span>
             )}
@@ -6931,7 +7328,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
           {/* 視覺化動態標籤 */}
           <div className="flex items-center gap-2 shrink-0">
-            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors ${
               coPilotQuizState?.active
                 ? 'bg-amber-400/20 text-amber-200 border-amber-400/50'
                 : isSynthesizerSpeaking
@@ -6962,7 +7359,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         </div>
 
         {/* 中間自適應捲動學習舞台（情境故事卡片、Pimsleur 回想、倒推連讀、大字主句皆於此安全捲動，絕不裁切） */}
-        <div className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center px-2 pt-1 pb-6 space-y-3">
+        <div className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center px-2 pt-1 pb-10 space-y-3">
           {/* 晶圓動態聲波核心 (Interactive Voice Orb) */}
           <div id="drive-speech-visualizer" className="shrink-0 flex flex-col items-center justify-center my-0.5 w-full">
             <VoiceOrb
@@ -7031,7 +7428,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-3 max-w-3xl py-1 pb-4 w-full"
+            className="space-y-3 max-w-3xl py-1 pb-10 w-full"
           >
           {playlist.length === 0 ? (
             <div className="w-full max-w-lg mx-auto py-8 px-6 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3 text-center">
@@ -7082,7 +7479,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               {/* Story Learning Practical Application Card */}
               {playbackMode === 'story_mode' && currentStoryScript && (
                 <div className="w-full max-w-2xl mx-auto mb-2 px-3.5 sm:px-4 py-3 rounded-2xl bg-slate-900/90 border border-amber-400/30 text-left space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                     <span className="text-amber-300 font-black flex items-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5 shrink-0" />
                       <span>{currentStoryScript.episodeTitle}</span>
@@ -7095,7 +7492,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                           playClickSound();
                           setElementarySimpleMode(true);
                         }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           elementarySimpleMode
                             ? 'bg-emerald-500 text-slate-950'
                             : 'text-slate-400 hover:text-slate-200'
@@ -7109,7 +7506,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                           playClickSound();
                           setElementarySimpleMode(false);
                         }}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-md text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                           !elementarySimpleMode
                             ? 'bg-cyan-500 text-slate-950'
                             : 'text-slate-400 hover:text-slate-200'
@@ -7243,14 +7640,14 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                                 {block.en}
                               </span>
                               {block.kkPhonetic && (
-                                <span className="font-phonetic study-phonetic text-[11px] text-cyan-300/90 mt-0.5 break-all">
+                                <span className="font-phonetic study-phonetic text-xs text-cyan-300/90 mt-0.5 break-all">
                                   {block.kkPhonetic}
                                 </span>
                               )}
                               <span className="study-aux text-xs font-bold text-amber-300/90 mt-0.5">
                                 {block.taiwanSound}
                               </span>
-                              <span className="study-zh focus-zh text-[11px] font-semibold mt-0.5">
+                              <span className="study-zh focus-zh text-xs font-semibold mt-0.5">
                                 {block.zh}
                               </span>
                             </motion.button>
@@ -7320,7 +7717,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                                   {v.english}
                                 </div>
                                 {v.chineseTranslation && (
-                                  <div className="text-[11px] focus-zh mt-1">
+                                  <div className="text-xs focus-zh mt-1">
                                     {v.chineseTranslation}
                                   </div>
                                 )}
@@ -7350,7 +7747,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                             <div className="text-xs sm:text-sm font-en focus-en font-bold">
                               {currentStoryScript.colleagueDialogue.questionEn}
                             </div>
-                            <div className="text-[11px] focus-zh mt-0.5">
+                            <div className="text-xs focus-zh mt-0.5">
                               {currentStoryScript.colleagueDialogue.questionZh}
                             </div>
                           </div>
@@ -7361,6 +7758,82 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   )}
                 </div>
               )}
+
+              {/* 多益問答闖關卡片＋職場英語力 XP 里程碑條 */}
+              {playbackMode === 'toeic_qa' && (() => {
+                const qa = TOEIC_STARTER_QA_BANK[safeCurrentIndex % TOEIC_STARTER_QA_BANK.length];
+                const milestone = getCareerMilestoneStatus(careerXp.xp);
+                return (
+                  <div
+                    id="drive-toeic-qa-card"
+                    className="w-full max-w-2xl mx-auto mb-2 px-4 py-3.5 rounded-2xl bg-slate-900/95 border border-amber-400/45 text-left space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <span className="text-amber-300 font-black flex items-center gap-1.5">
+                        <Trophy className="w-4 h-4 shrink-0" />
+                        <span>多益問答闖關 · {qa.category} ({(safeCurrentIndex % TOEIC_STARTER_QA_BANK.length) + 1}/{TOEIC_STARTER_QA_BANK.length})</span>
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-md border text-xs font-black ${milestone.current.badgeColor}`}>
+                        {milestone.current.title} · {careerXp.xp} XP
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="rounded-xl bg-slate-950/90 border border-cyan-500/35 p-3 space-y-1">
+                        <div className="text-xs font-black text-cyan-300">題目 Q（{qa.sceneTag}）</div>
+                        <div className="font-en text-xl sm:text-2xl font-black text-white">{qa.questionEn}</div>
+                        <div className="text-sm font-bold text-slate-300">{qa.questionZh}</div>
+                        <div className="text-xs font-mono text-slate-400">{qa.questionKk} {qa.questionPhonetic}</div>
+                      </div>
+                      <div className="rounded-xl bg-slate-950/90 border border-emerald-500/35 p-3 space-y-1">
+                        <div className="text-xs font-black text-emerald-300">自然正解 A</div>
+                        <div className="font-en text-xl sm:text-2xl font-black text-amber-300">{qa.answerEn}</div>
+                        <div className="text-sm font-bold text-emerald-200">{qa.answerZh}</div>
+                        <div className="text-xs font-mono text-slate-400">{qa.answerKk} {qa.answerPhonetic}</div>
+                      </div>
+                    </div>
+
+                    <div className="text-xs sm:text-sm text-cyan-200 bg-cyan-950/35 border border-cyan-500/30 rounded-xl px-3 py-2">
+                      考點口訣：{qa.tipZh}
+                    </div>
+
+                    {/* 職場英語力 XP 里程碑條 */}
+                    <div className="space-y-1.5 pt-1 border-t border-slate-800">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-black text-slate-200">職場英語力進度條</span>
+                        <span className="font-mono text-amber-300 font-bold">
+                          {milestone.next
+                            ? `距離「${milestone.next.title}」還差 ${milestone.xpToNext} XP`
+                            : '已達成最高「多益 550 加薪門檻」！'}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-amber-400 to-emerald-400 transition-all duration-300"
+                          style={{ width: `${Math.max(8, milestone.progressPercent)}%` }}
+                        />
+                      </div>
+                      <div className="grid grid-cols-4 gap-1 text-center">
+                        {CAREER_MILESTONES.map((m) => {
+                          const unlocked = careerXp.xp >= m.minXp;
+                          return (
+                            <div
+                              key={m.id}
+                              className={`px-1.5 py-1 rounded-lg text-xs font-bold border ${
+                                unlocked
+                                  ? 'bg-amber-400/15 border-amber-400/45 text-amber-200'
+                                  : 'bg-slate-950 border-slate-800 text-slate-500'
+                              }`}
+                            >
+                              {m.title}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Pimsleur 車用主動回想模式導引卡片 */}
               {playbackMode === 'pimsleur_recall' && currentItem && (
@@ -7383,7 +7856,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               {/* 隨車倒推連讀階梯卡片（Backchaining: 尾詞 → 逐詞往句首疊加） */}
               {playbackMode === 'backchain_drive' && currentBackchainSteps.length > 0 && (
                 <div className="w-full max-w-2xl mx-auto mb-2 px-3.5 py-2.5 rounded-2xl bg-slate-900/90 border border-amber-400/35 text-left space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                  <div className="flex items-center justify-between gap-2 text-xs font-mono">
                     <span className="text-amber-300 font-black flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 shrink-0" />
                       <span>隨車倒推連讀（句尾 → 句首）</span>
@@ -7418,7 +7891,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                             </span>
                           </div>
                           {step.homophone && (
-                            <span className="text-[11px] text-amber-300/90 font-semibold shrink-0 hidden sm:inline">
+                            <span className="text-xs text-amber-300/90 font-semibold shrink-0 hidden sm:inline">
                               {step.homophone}
                             </span>
                           )}
@@ -7460,6 +7933,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 return (
                   <div
                     className={`space-y-2 rounded-2xl px-2 py-1.5 transition-all ${
+                      playbackMode === 'backchain_drive' ? 'pb-10' : ''
+                    } ${
                       activeHighlightZone === 'main'
                         ? 'bg-cyan-500/10 ring-1 ring-cyan-400/40'
                         : ''
@@ -7473,15 +7948,24 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         showLabel
                       />
                       {currentItem && isSelfTalkLesson(currentItem.rawLesson) && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[10px] font-black">
-                          🗣️ 自言自語 · 跟著動作英文轉播
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-black">
+                          自言自語 · 跟著動作英文轉播
                         </span>
                       )}
-                      {currentItem && isHighPriorityLesson(currentItem.lessonId, srsMap) && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
+                      {currentItem && isWeakSlowReinforced(currentItem.lessonId, weakSentenceMap) ? (
+                        <span
+                          data-testid="drive-weak-slow-badge"
+                          title="此句累計標記再練 2 次以上：自動以 0.75x 慢速播放並多播 1 次"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/50 text-amber-200 text-xs font-bold"
+                        >
+                          <Gauge className="w-3 h-3 shrink-0" />
+                          <span>慢速強化中</span>
+                        </span>
+                      ) : currentItem && isHighPriorityLesson(currentItem.lessonId, srsMap) ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-amber-200 text-xs font-bold">
                           0.75x 溫柔加強
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap items-baseline justify-center gap-x-2 sm:gap-x-2.5 gap-y-1">
                       {(() => {
@@ -7755,7 +8239,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         </span>
                         <span>{part.en}</span>
                         {part.zh && (
-                          <span className={`text-[11px] font-sans font-semibold ${isActive ? part.zhActive : part.zhIdle}`}>
+                          <span className={`text-xs font-sans font-semibold ${isActive ? part.zhActive : part.zhIdle}`}>
                             {part.zh}
                           </span>
                         )}
@@ -7830,7 +8314,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>三段加速特訓 · 第 {driveThreeSpeedStage}/3 段</span>
               </span>
-              <span className="text-[11px] font-bold text-cyan-300 tabular-nums">
+              <span className="text-xs font-bold text-cyan-300 tabular-nums">
                 {driveThreeSpeedCountdown !== null
                   ? `跟唸停頓 ${driveThreeSpeedCountdown}s`
                   : driveThreeSpeedStage === 1
@@ -7985,11 +8469,29 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-white">
-                    {activeChannel === 'stories' || isMiniStoryMode ? '有聲迷你故事選集' : '隨身聽選集'}
+                    {isStoriesChannelActive
+                      ? '有聲迷你故事選集'
+                      : activeChannel === 'radio'
+                      ? '綜合電台節目表'
+                      : activeChannel === 'vocab'
+                      ? '單字講堂選集'
+                      : activeChannel === 'aoi'
+                      ? 'AOI 有聲課章節'
+                      : activeChannel === 'bookmarks'
+                      ? '收藏與筆記選集'
+                      : '隨身聽選集'}
                   </h3>
-                  <p className="text-[11px] text-slate-400 tabular-nums">
-                    {activeChannel === 'stories' || isMiniStoryMode
+                  <p className="text-xs text-slate-400 tabular-nums">
+                    {isStoriesChannelActive
                       ? `點擊故事立即跳轉播放（共 ${miniStories.length} 篇，含 AI 生成故事）`
+                      : activeChannel === 'radio'
+                      ? `點擊節目單元立即跳播（共 ${radioSegments.length} 段）`
+                      : activeChannel === 'vocab'
+                      ? `點擊單字立即跳轉講解（共 ${vocabTracks.length} 個單字）`
+                      : activeChannel === 'aoi'
+                      ? `點擊章節立即跳轉短講（共 ${aoiChapters.length} 章）`
+                      : activeChannel === 'bookmarks'
+                      ? `點擊收藏項目立即重溫（共 ${savedTracks.length} 則）`
                       : `點擊曲目立即跳轉播放（共 ${playlist.length} 首）`}
                   </p>
                 </div>
@@ -8013,8 +8515,16 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   value={tracklistSearch}
                   onChange={(e) => setTracklistSearch(e.target.value)}
                   placeholder={
-                    activeChannel === 'stories' || isMiniStoryMode
+                    isStoriesChannelActive
                       ? '搜尋故事名稱、主題或英文短句...'
+                      : activeChannel === 'vocab'
+                      ? '搜尋單字、中文釋義或例句...'
+                      : activeChannel === 'aoi'
+                      ? '搜尋 AOI 章節標題或英文術語...'
+                      : activeChannel === 'radio'
+                      ? '搜尋綜合電台節目單元...'
+                      : activeChannel === 'bookmarks'
+                      ? '搜尋收藏句型或交接筆記...'
                       : '搜尋英文句型、中文、情境...'
                   }
                   className="w-full bg-[#0B1120] border border-slate-800 rounded-xl pl-9 pr-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-amber-400 font-sans shadow-inner"
@@ -8022,9 +8532,268 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               </div>
             </div>
 
-            {/* Tracklist List */}
+            {/* Tracklist List (All 6 Channels Supported) */}
             <div className="p-3 sm:p-4 overflow-y-auto space-y-2 flex-1">
-              {activeChannel === 'stories' || isMiniStoryMode ? (
+              {activeChannel === 'radio' ? (
+                (() => {
+                  const q = String(tracklistSearch ?? '').trim().toLowerCase();
+                  const filtered = radioSegments
+                    .map((seg, originalIndex) => ({ seg, originalIndex }))
+                    .filter(({ seg }) => {
+                      if (!q) return true;
+                      const hay = [
+                        seg.segmentBadge,
+                        seg.hostIntroZh,
+                        seg.lesson?.english_sentence,
+                        seg.lesson?.chinese_translation,
+                        seg.vocabTrack?.cleanWord,
+                        seg.vocabTrack?.translation,
+                        seg.miniStory?.title,
+                        seg.aoiChapter?.chapterTitle,
+                        seg.quizPromptZh,
+                        seg.quizAnswerEn,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')
+                        .toLowerCase();
+                      return hay.includes(q);
+                    });
+                  if (filtered.length === 0) {
+                    return <div className="py-8 text-center text-slate-400 text-xs">未找到符合「{tracklistSearch}」的節目單元</div>;
+                  }
+                  return filtered.map(({ seg, originalIndex }) => {
+                    const isCurrent = originalIndex === safeRadioIndex;
+                    const primaryText =
+                      seg.vocabTrack?.cleanWord ||
+                      seg.miniStory?.title ||
+                      seg.aoiChapter?.chapterTitle ||
+                      seg.lesson?.english_sentence ||
+                      seg.quizPromptZh ||
+                      seg.segmentBadge;
+                    const subText =
+                      seg.vocabTrack?.translation ||
+                      seg.lesson?.chinese_translation ||
+                      seg.aoiChapter?.subtitle ||
+                      seg.quizAnswerEn ||
+                      seg.hostIntroZh;
+                    return (
+                      <button
+                        type="button"
+                        key={`${seg.id}-${originalIndex}`}
+                        onClick={() => {
+                          playClickSound();
+                          setIsTracklistOpen(false);
+                          stopKnowledgeChannelPlayback();
+                          setRadioIndex(originalIndex);
+                          setTimeout(() => void startKnowledgeChannelPlayback('radio', originalIndex), 60);
+                        }}
+                        className={`w-full text-left p-3 rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-amber-400/15 border-amber-400 text-amber-100'
+                            : 'bg-[#111827] border-slate-800/90 hover:border-slate-600 hover:bg-slate-800/80 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pointer-events-none">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold shrink-0 tabular-nums ${isCurrent ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-400'}`}>
+                            {originalIndex + 1}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 leading-none">
+                                {seg.segmentBadge}
+                              </span>
+                              {isCurrent && isKbPlaying && (
+                                <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1">
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>播放中</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm font-black truncate text-white mt-0.5">{primaryText}</div>
+                            {subText && <div className="text-xs text-slate-400 truncate">{subText}</div>}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  });
+                })()
+              ) : activeChannel === 'vocab' ? (
+                (() => {
+                  const q = String(tracklistSearch ?? '').trim().toLowerCase();
+                  const filtered = vocabTracks
+                    .map((tr, originalIndex) => ({ tr, originalIndex }))
+                    .filter(({ tr }) => {
+                      if (!q) return true;
+                      return (
+                        tr.cleanWord.toLowerCase().includes(q) ||
+                        tr.translation.toLowerCase().includes(q) ||
+                        tr.fabExample.en.toLowerCase().includes(q)
+                      );
+                    });
+                  if (filtered.length === 0) {
+                    return <div className="py-8 text-center text-slate-400 text-xs">未找到符合「{tracklistSearch}」的單字</div>;
+                  }
+                  return filtered.map(({ tr, originalIndex }) => {
+                    const isCurrent = originalIndex === safeVocabIndex;
+                    return (
+                      <button
+                        type="button"
+                        key={`${tr.id}-${originalIndex}`}
+                        onClick={() => {
+                          playClickSound();
+                          setIsTracklistOpen(false);
+                          stopKnowledgeChannelPlayback();
+                          setVocabIndex(originalIndex);
+                          setTimeout(() => void startKnowledgeChannelPlayback('vocab', originalIndex), 60);
+                        }}
+                        className={`w-full text-left p-3 rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-amber-400/15 border-amber-400 text-amber-100'
+                            : 'bg-[#111827] border-slate-800/90 hover:border-slate-600 hover:bg-slate-800/80 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pointer-events-none">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold shrink-0 tabular-nums ${isCurrent ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-400'}`}>
+                            {originalIndex + 1}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-en font-black text-white">{tr.cleanWord}</span>
+                              {tr.kkPhonetic && <span className="text-xs font-phonetic text-cyan-300">{tr.kkPhonetic}</span>}
+                              {isCurrent && isKbPlaying && (
+                                <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1">
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>播放中</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-amber-300 font-semibold truncate">{tr.translation}</div>
+                            <div className="text-xs text-slate-400 truncate">{tr.fabExample.en}</div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  });
+                })()
+              ) : activeChannel === 'aoi' ? (
+                (() => {
+                  const q = String(tracklistSearch ?? '').trim().toLowerCase();
+                  const filtered = aoiChapters
+                    .map((chap, originalIndex) => ({ chap, originalIndex }))
+                    .filter(({ chap }) => {
+                      if (!q) return true;
+                      return (
+                        chap.chapterTitle.toLowerCase().includes(q) ||
+                        chap.subtitle.toLowerCase().includes(q) ||
+                        chap.exampleEn.toLowerCase().includes(q)
+                      );
+                    });
+                  if (filtered.length === 0) {
+                    return <div className="py-8 text-center text-slate-400 text-xs">未找到符合「{tracklistSearch}」的 AOI 章節</div>;
+                  }
+                  return filtered.map(({ chap, originalIndex }) => {
+                    const isCurrent = originalIndex === safeAoiIndex;
+                    return (
+                      <button
+                        type="button"
+                        key={`${chap.id}-${originalIndex}`}
+                        onClick={() => {
+                          playClickSound();
+                          setIsTracklistOpen(false);
+                          stopKnowledgeChannelPlayback();
+                          setAoiIndex(originalIndex);
+                          setTimeout(() => void startKnowledgeChannelPlayback('aoi', originalIndex), 60);
+                        }}
+                        className={`w-full text-left p-3 rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-amber-400/15 border-amber-400 text-amber-100'
+                            : 'bg-[#111827] border-slate-800/90 hover:border-slate-600 hover:bg-slate-800/80 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pointer-events-none">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold shrink-0 tabular-nums ${isCurrent ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-400'}`}>
+                            {originalIndex + 1}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300 leading-none">
+                                {chap.sourceBadge}
+                              </span>
+                              {isCurrent && isKbPlaying && (
+                                <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1">
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>播放中</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm font-black truncate text-white mt-0.5">{chap.chapterTitle}</div>
+                            <div className="text-xs text-slate-400 truncate">{chap.exampleEn || chap.subtitle}</div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  });
+                })()
+              ) : activeChannel === 'bookmarks' ? (
+                (() => {
+                  const q = String(tracklistSearch ?? '').trim().toLowerCase();
+                  const filtered = savedTracks
+                    .map((tr, originalIndex) => ({ tr, originalIndex }))
+                    .filter(({ tr }) => {
+                      if (!q) return true;
+                      return (
+                        tr.english.toLowerCase().includes(q) ||
+                        tr.chinese.toLowerCase().includes(q) ||
+                        (tr.noteZh || '').toLowerCase().includes(q)
+                      );
+                    });
+                  if (filtered.length === 0) {
+                    return <div className="py-8 text-center text-slate-400 text-xs">未找到符合「{tracklistSearch}」的收藏項目</div>;
+                  }
+                  return filtered.map(({ tr, originalIndex }) => {
+                    const isCurrent = originalIndex === safeSavedIndex;
+                    return (
+                      <button
+                        type="button"
+                        key={`${tr.id}-${originalIndex}`}
+                        onClick={() => {
+                          playClickSound();
+                          setIsTracklistOpen(false);
+                          stopKnowledgeChannelPlayback();
+                          setSavedIndex(originalIndex);
+                          setTimeout(() => void startKnowledgeChannelPlayback('bookmarks', originalIndex), 60);
+                        }}
+                        className={`w-full text-left p-3 rounded-xl border transition-all active:scale-[0.98] cursor-pointer flex items-center justify-between gap-3 ${
+                          isCurrent
+                            ? 'bg-amber-400/15 border-amber-400 text-amber-100'
+                            : 'bg-[#111827] border-slate-800/90 hover:border-slate-600 hover:bg-slate-800/80 text-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1 pointer-events-none">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono text-xs font-bold shrink-0 tabular-nums ${isCurrent ? 'bg-amber-400 text-slate-950 font-black' : 'bg-slate-800 text-slate-400'}`}>
+                            {originalIndex + 1}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 leading-none">
+                                {tr.badge}
+                              </span>
+                              {isCurrent && isKbPlaying && (
+                                <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1">
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>播放中</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm font-black truncate text-white mt-0.5">{tr.english}</div>
+                            <div className="text-xs text-slate-400 truncate">{tr.chinese}</div>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  });
+                })()
+              ) : isStoriesChannelActive ? (
                 (() => {
                   const q = String(tracklistSearch ?? '').trim().toLowerCase();
                   const filteredStories = miniStories
@@ -8077,20 +8846,20 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 leading-none">
-                                {story.isDailyAi ? '✨ AI 新故事' : story.themeLabel}
+                              <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 leading-none">
+                                {story.isDailyAi ? 'AI 新故事' : story.themeLabel}
                               </span>
                               {isCurrent && isMiniStoryPlaying && (
-                                <span className="text-[10px] font-bold text-amber-300 inline-flex items-center gap-1">
+                                <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1">
                                   <Volume2 className="w-3 h-3" />
                                   <span>播放中</span>
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs sm:text-sm font-black tracking-tight truncate text-white mt-0.5">
+                            <div className="text-sm font-black tracking-tight truncate text-white mt-0.5">
                               {story.title}
                             </div>
-                            <div className="text-[11px] text-slate-400 truncate">
+                            <div className="text-xs text-slate-400 truncate">
                               {story.scenes[0]?.english || ''}
                             </div>
                           </div>
@@ -8132,20 +8901,20 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 leading-none">
+                            <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 leading-none">
                               {item.scenario}
                             </span>
                             {isCurrent && isPlaying && (
-                              <span className="text-[10px] font-bold text-amber-300 inline-flex items-center gap-1">
+                              <span className="text-xs font-bold text-amber-300 inline-flex items-center gap-1">
                                 <Volume2 className="w-3 h-3" />
                                 <span>播放中</span>
                               </span>
                             )}
                           </div>
-                          <div className="text-xs sm:text-sm font-black font-mono tracking-tight truncate text-white">
+                          <div className="text-sm font-black font-mono tracking-tight truncate text-white">
                             {item.english}
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate">
+                          <div className="text-xs text-slate-400 truncate">
                             {item.chinese}
                           </div>
                         </div>
@@ -8170,8 +8939,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
             {/* Footer */}
             <div className="p-3 bg-slate-950 border-t border-slate-800 flex justify-between items-center shrink-0 text-xs text-slate-400">
-              <span className="text-[11px] font-mono tabular-nums">
-                共 {drawerFilteredTracks.length} 條可選曲目
+              <span className="text-xs font-mono tabular-nums">
+                {activeChannel === 'radio'
+                  ? `共 ${radioSegments.length} 段電台節目`
+                  : activeChannel === 'vocab'
+                  ? `共 ${vocabTracks.length} 個單字`
+                  : activeChannel === 'aoi'
+                  ? `共 ${aoiChapters.length} 章 AOI 短講`
+                  : activeChannel === 'bookmarks'
+                  ? `共 ${savedTracks.length} 則收藏筆記`
+                  : isStoriesChannelActive
+                  ? `共 ${miniStories.length} 篇迷你故事`
+                  : `共 ${drawerFilteredTracks.length} 條可選曲目`}
               </span>
               <button
                 type="button"

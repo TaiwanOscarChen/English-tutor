@@ -148,7 +148,7 @@ export function attachAudioElementToCarBooster(
   audioEl: HTMLAudioElement,
   ctx: AudioContext | null
 ): boolean {
-  if (!ctx || ctx.state === 'closed' || !isDriveAudioModeActive) return false;
+  if (!ctx || ctx.state !== 'running' || !isDriveAudioModeActive) return false;
   try {
     let source = hookedMediaElementMap.get(audioEl);
     if (!source) {

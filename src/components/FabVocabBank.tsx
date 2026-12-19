@@ -634,7 +634,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                 >
                   <span className="flex items-center gap-2">
                     <Zap className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span>⚡ 閃電連線（Laser Match）</span>
+                    <span>閃電連線（Laser Match）</span>
                   </span>
                 </button>
 
@@ -1708,7 +1708,7 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
             <div className="px-4 py-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-amber-400" />
-                <h3 className="text-sm font-black text-slate-100">⚡ 閃電連線（Laser Match）</h3>
+                <h3 className="text-sm font-black text-slate-100">閃電連線（Laser Match）</h3>
               </div>
               <button
                 type="button"

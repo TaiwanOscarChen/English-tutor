@@ -56,6 +56,8 @@ export interface Lesson {
   sentencePatterns?: LessonSentencePattern[];
   wordDetails?: LessonWordDetail[];
   practiceQuestions?: LessonQuizQuestion[];
+  dialogueStoryId?: string;
+  funFactZh?: string;
 }
 
 export type DriveMiniStoryTheme = 'cleanroom' | 'workplace' | 'daily' | 'moto';
@@ -80,6 +82,8 @@ export interface DriveMiniStoryScene {
   stressText?: string; // Stress syllable guide (e.g. CHECK the VAC-uum GAUGE)
   kk?: string; // KK phonetic
   speakerRole?: DriveMiniStorySpeakerRole; // For dual-voice radio pitch differentiation
+  speakerLabel?: string; // e.g. '店員 A' / '你 B' / '外國車友 A'
+  polysemyTip?: string; // Multi-meaning hint (e.g. 'light：釣具=輕軟調 / 廠區=光源 / 飲食=清淡')
 }
 
 export interface DriveMiniStory {
@@ -89,6 +93,11 @@ export interface DriveMiniStory {
   themeLabel: string;
   durationLabel: string; // e.g. "約 2.5 分鐘"
   summaryZh: string;
+  storyOpeningZh?: string; // 15-sec relaxed Chinese storyteller intro
+  funFactZh?: string; // Humorous fun fact / driving or life tip
+  roleALabel?: string; // e.g. '釣具店老闆'
+  roleBLabel?: string; // e.g. '你（主角）'
+  isRolePlayDialogue?: boolean; // Marks 2-person real dialogue scenarios
   keywordsZh?: string[]; // 4 Chinese retell keywords (e.g. ['真空計', '洩漏', '閥門', '就緒'])
   scenes: DriveMiniStoryScene[];
   isDailyAi?: boolean;

@@ -327,7 +327,7 @@ export function buildDriveVocabTracks(params: {
   const normalized: DriveVocabAudioTrack[] = [];
   const seenKey = new Set<string>();
 
-  for (const rawItem of allVocab) {
+  for (const rawItem of [...importedVocab, ...allVocab]) {
     if (!rawItem) continue;
     const rawWord = String(rawItem.word ?? '').trim();
     const cleanWord = cleanDisplayWord(rawWord);
@@ -337,13 +337,16 @@ export function buildDriveVocabTracks(params: {
     seenKey.add(dedupKey);
 
     const translation = cleanDisplayZh(rawItem.translation) || '半導體工程核心術語';
+    const isDecomposerSaved = String(rawItem.id ?? '').startsWith('decomposer-vocab-');
     const isImported = Boolean(
       rawItem.isImported ||
         rawItem.category === 'imported' ||
+        isDecomposerSaved ||
         importedIdSet.has(String(rawItem.id ?? '')) ||
         importedWordSet.has(dedupKey)
     );
     const isDailyCore =
+      isDecomposerSaved ||
       dailyCoreSet.has(dedupKey) ||
       Array.from(dailyCoreSet).some(
         (core) => core.length >= 3 && (dedupKey.includes(core) || core.includes(dedupKey))
@@ -352,13 +355,19 @@ export function buildDriveVocabTracks(params: {
     const dualWorld = getDualWorldWordUsage(cleanWord);
     const wordVariations = getWordVariations(cleanWord);
     const rawExampleEn = String(rawItem.exampleSentence ?? '').trim();
+    const rawExampleZh = cleanDisplayZh(
+      rawItem.exampleSentenceZh || rawItem.exampleTranslation || ''
+    );
     const fallbackFabEn =
+      (isDecomposerSaved && rawExampleEn) ||
       dualWorld?.fab.en ||
       rawExampleEn ||
       wordVariations?.variations[0]?.en ||
       `Please check the ${cleanWord.toLowerCase()} on the tool.`;
     const fallbackFabZh =
+      (isDecomposerSaved && (rawExampleZh || translation)) ||
       dualWorld?.fab.zh ||
+      rawExampleZh ||
       (rawExampleEn ? getExampleTranslation(rawExampleEn, translation) : '') ||
       wordVariations?.variations[0]?.zh ||
       `請確認機台上的${translation}狀態。`;
@@ -374,12 +383,16 @@ export function buildDriveVocabTracks(params: {
     const kkPhonetic =
       String(rawItem.kkPhonetic ?? '').trim() || getWordKKPhonetic(cleanWord) || '';
     const rawPhoneticCandidate = String(
-      (rawItem as unknown as Record<string, unknown>).phoneticTaiwan ??
-        (rawItem as unknown as Record<string, unknown>).phonetic ??
+      rawItem.taiwanPhonetic ||
+        rawItem.mandarinPhonetic ||
+        (rawItem as unknown as Record<string, unknown>).phoneticTaiwan ||
+        (rawItem as unknown as Record<string, unknown>).phonetic ||
         ''
     ).trim();
     const taiwanSound =
       rawPhoneticCandidate || getMandarinPhoneticFromSentence(cleanWord);
+    const customMemoryTrick = cleanDisplayZh(rawItem.memoryTrick || '');
+    const customContextTag = cleanDisplayZh(rawItem.cleanroomContext || '');
 
     normalized.push({
       id: String(rawItem.id ?? `vocab-${dedupKey}`),
@@ -396,16 +409,18 @@ export function buildDriveVocabTracks(params: {
       fabExample: {
         en: fallbackFabEn,
         zh: fallbackFabZh,
-        contextTag: '無塵室廠區',
+        contextTag: isDecomposerSaved && customContextTag ? customContextTag : '無塵室廠區',
       },
       lifeExample,
       wordVariations,
       memoryTip:
-        wordVariations?.summaryZh
-          ? `🔄 一字變身（${wordVariations.summaryZh}）：換位置就變意思，一次連聽 3 句最深刻！`
+        isDecomposerSaved && customMemoryTrick
+          ? customMemoryTrick
+          : wordVariations?.summaryZh
+          ? `一字變身（${wordVariations.summaryZh}）：換位置就變意思，一次連聽 3 句最深刻！`
           : dualWorld?.zhCore
           ? `核心畫面「${dualWorld.zhCore}」：廠區與生活同一套語感，開口唸出重音就記住！`
-          : `把「${cleanWord}」跟現場畫面「${translation}」綁在一起，唸出重音就記住！`,
+          : customMemoryTrick || `把「${cleanWord}」跟現場畫面「${translation}」綁在一起，唸出重音就記住！`,
     });
   }
 
@@ -458,8 +473,11 @@ export function buildDriveVocabTracks(params: {
     }
   }
 
-  // 今日核心詞、一字多用變身與一字雙世界優先排序，讓開車一按就能聽到最豐富內容
+  // 使用者剛從「拆句器」存入單字講堂的詞條最優先，其後依今日核心詞、一字多用變身與一字雙世界排序
   return filtered.sort((a, b) => {
+    const aUserSaved = a.id.startsWith('decomposer-vocab-');
+    const bUserSaved = b.id.startsWith('decomposer-vocab-');
+    if (aUserSaved !== bUserSaved) return aUserSaved ? -1 : 1;
     if (a.isDailyCore !== b.isDailyCore) return a.isDailyCore ? -1 : 1;
     if (Boolean(a.wordVariations) !== Boolean(b.wordVariations)) return a.wordVariations ? -1 : 1;
     if (Boolean(a.lifeExample) !== Boolean(b.lifeExample)) return a.lifeExample ? -1 : 1;

@@ -61,8 +61,16 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
   {
     word: 'light',
     aliases: ['lights', 'lighting', 'lit'],
-    summaryZh: '光源／紅綠燈／清淡重量輕',
+    summaryZh: '釣竿輕軟調 vs 廠區光源 vs 清淡飲食',
     variations: [
+      {
+        role: '形容詞',
+        scene: '☕ 日常',
+        meaningZh: '輕量／軟調',
+        en: 'This rod is light.',
+        zh: '這支釣竿很輕（軟調）。',
+        audioLeadZh: '逛釣具店當形容詞是輕量軟調',
+      },
       {
         role: '東西 O',
         scene: '🏭 廠區',
@@ -72,20 +80,12 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
         audioLeadZh: '在廠區當名詞是光源',
       },
       {
-        role: '東西 O',
-        scene: '🚗 通勤',
-        meaningZh: '紅綠燈',
-        en: 'Wait for the green light.',
-        zh: '等一下綠燈。',
-        audioLeadZh: '開車當名詞是紅綠燈',
-      },
-      {
         role: '形容詞',
         scene: '🍽️ 餐廳',
         meaningZh: '清淡的',
         en: 'I want a light meal.',
         zh: '我想要清淡的一餐。',
-        audioLeadZh: '當形容詞是清淡的或輕的',
+        audioLeadZh: '在餐廳當形容詞是清淡的',
       },
     ],
   },
@@ -185,15 +185,23 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
   {
     word: 'line',
     aliases: ['lines', 'lining', 'lined'],
-    summaryZh: '產線 vs 排隊隊伍 vs 管線',
+    summaryZh: '海邊釣線 vs 廠區產線 vs 排隊隊伍',
     variations: [
+      {
+        role: '東西 O',
+        scene: '☕ 日常',
+        meaningZh: '釣線',
+        en: 'Check the fishing line.',
+        zh: '檢查一下釣魚線。',
+        audioLeadZh: '去釣魚當名詞是釣線',
+      },
       {
         role: '東西 O',
         scene: '🏭 廠區',
         meaningZh: '產線',
         en: 'The line is running.',
         zh: '產線正在運轉。',
-        audioLeadZh: '在廠區當名詞是產線',
+        audioLeadZh: '在廠區當名詞是產線或管線',
       },
       {
         role: '東西 O',
@@ -202,14 +210,6 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
         en: 'The line is short.',
         zh: '排隊隊伍很短。',
         audioLeadZh: '在餐廳當名詞是排隊隊伍',
-      },
-      {
-        role: '東西 O',
-        scene: '🚗 通勤',
-        meaningZh: '車道線',
-        en: 'Stay inside the line.',
-        zh: '保持在車道線內。',
-        audioLeadZh: '開車當名詞是車道線',
       },
     ],
   },

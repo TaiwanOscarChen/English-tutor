@@ -1,6 +1,7 @@
 import { Lesson, ScenarioTopic } from "../types";
 import { sanitizeLessonToPublicSafe } from "../utils/pipSanitizer";
 import { DRIVE_EXPANDED_LESSONS } from "./driveExpandedLessons";
+import { INTEREST_PRACTICE_LESSONS } from "./interestDialoguesAndToeic";
 
 export const SCENARIO_TOPICS: ScenarioTopic[] = [
   {
@@ -372,6 +373,7 @@ const RAW_PRESET_LESSONS: Lesson[] = [
 
 export const PRESET_LESSONS: Lesson[] = [
   ...RAW_PRESET_LESSONS.map((l) => sanitizeLessonToPublicSafe(l).lesson),
+  ...INTEREST_PRACTICE_LESSONS,
   ...DRIVE_EXPANDED_LESSONS,
 ];
 

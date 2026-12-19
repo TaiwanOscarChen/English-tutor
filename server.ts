@@ -14,6 +14,7 @@ import { auditAndConvertImportedData, sanitizeTextToPublicSafe, sanitizeLessonTo
 import { analyzeSpeechContextEmotion, ContextualEmotionLevel } from "./src/utils/contextEmotionAnalyzer";
 import { PRESET_LESSONS as CURRICULUM_PRESET_LESSONS } from "./src/data/presetLessons";
 import { AOI_HANDWRITTEN_LESSONS } from "./src/data/aoiHandwrittenData";
+import { LEARNER_AI_SYSTEM_PROMPT, buildLearnerAwarePrompt } from "./src/config/learnerProfile";
 
 // System Process Stability Guards
 process.on("uncaughtException", (err) => {
@@ -1512,7 +1513,7 @@ app.post("/api/generate-lesson", async (req, res) => {
       ? `【使用者弱點補強導向】：診斷顯示使用者在「${weaknessFocus}」項目較弱，請特別針對該弱點強化句構細節（例如強調連讀或橋樑介系詞用法）。`
       : '';
 
-    const promptText = `請為科技業/半導體設備工程師（FSE）或零基礎初學者，生成一句無塵室實戰英文教材。
+    const promptText = buildLearnerAwarePrompt(`請為零基礎起步的台灣工程師學習者，生成一句放進生活小故事或真實對話中的超短實用英文（3–6 字）。
 ${scenarioTopic ? `特定主題情境：${scenarioTopic}` : ''}
 ${customPrompt ? `使用者自訂需求：${customPrompt}` : ''}
 ${avoidListStr}
@@ -1534,7 +1535,7 @@ ${weaknessStr}
    - 提供 FSE 維修實用小叮嚀或重要關鍵字。
 6. 繁體中文對照翻譯 (chinese_translation):
    - 提供一句精準、適合台灣科技廠習慣的繁體中文句子翻譯（例如："我測試這個感應器。"）。
-`;
+`);
 
     const response = await generateContentWithRetry(ai, {
       contents: promptText,
@@ -4378,13 +4379,13 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const systemInstruction = `你是一位專為「零基礎/初學者」與「半導體設備與製程工程師」量身打造的專業英文教學導師。
+    const systemInstruction = `${LEARNER_AI_SYSTEM_PROMPT}
 
-教學風格：
+補充教學風格：
 1. 國小拆解法：句子拆解為 👤 主角 (S)、🏃‍♂️ 動作 (V)、📦 東西 (O)、🌉 橋樑 (bridge)。
-2. 頂級擬真台味諧音：【 諧-音 】親切生動，並支援 KK音標 標註。
-3. 記憶點與故事情境：無塵室、機台維修、PM 保養、Error Code 排除等通用公開工程情境（遵守半導體資安去識別化規範，不提及特定企業或客戶機密參數）。
-4. 簡潔直觀，用繁體中文回答，口吻熱情親切、專業實用。
+2. 頂級擬真台味諧音：【 諧-音 】親切生動，並附 KK音標、重音節與台灣注音。
+3. 記憶點與故事情境：70% 結合釣魚、汽機車、美食日常、有趣小知識與多益短問答，30% 結合無塵室機台維修（遵守資安去識別化規範）。
+4. 簡潔直觀，用繁體中文回答，口吻像懂玩車與釣魚的親切台灣工程師好朋友。
 `;
 
     const recentMessages = Array.isArray(messages) ? messages.slice(-8) : [];
@@ -4447,13 +4448,13 @@ app.post("/api/chat-stream", async (req, res) => {
       return res.end();
     }
 
-    const systemInstruction = `你是一位專為「零基礎/初學者」與「半導體設備與製程工程師」量身打造的專業英文教學導師。
+    const systemInstruction = `${LEARNER_AI_SYSTEM_PROMPT}
 
-教學風格：
+補充教學風格：
 1. 國小拆解法：句子拆解為 👤 主角 (S)、🏃‍♂️ 動作 (V)、📦 東西 (O)、🌉 橋樑 (bridge)。
-2. 頂級擬真台味諧音：【 諧-音 】親切生動，並支援 KK音標 標註。
-3. 記憶點與故事情境：無塵室、機台維修、PM 保養、Error Code 排除等通用公開工程情境（遵守半導體資安去識別化規範，不提及特定企業或客戶機密參數）。
-4. 簡潔直觀，用繁體中文回答，提供清楚可朗讀的英文短句並加上雙引號（如 "We replace the valve."）。`;
+2. 頂級擬真台味諧音：【 諧-音 】親切生動，並附 KK音標、重音節與台灣注音。
+3. 記憶點與故事情境：70% 生活故事／雙人對話／釣魚玩車／多益短問答＋30% 無塵室實戰（遵守資安去識別化規範）。
+4. 簡潔直觀，用繁體中文回答，提供清楚可朗讀的 3–6 字英文短句並加上雙引號（如 "This rod is light."）。`;
 
     const recentMessages = Array.isArray(messages) ? messages.slice(-8) : [];
     const chatMessages = recentMessages
@@ -4589,7 +4590,7 @@ app.post("/api/daily-generate-unit", async (req, res) => {
       });
     }
 
-    const promptText = `你是 FSE Studio 半導體零基礎英文教材總編，請為「${dateStr} ${weekdayLabel}」主題【${themeTitle}】生成 1 組「全新、絕不重複」的標準 SSOT 實戰單元。
+    const promptText = buildLearnerAwarePrompt(`你是 FSE Studio 零基礎故事與實戰英文總編，請為「${dateStr} ${weekdayLabel}」主題【${themeTitle}】生成 1 組「全新、絕不重複、帶有故事與對話畫面感」的標準 SSOT 實戰單元。
 
 【本週當日聚焦】：${themeFocus}
 
@@ -4605,7 +4606,7 @@ ${existingSummary.length > 0 ? existingSummary.join(" | ") : "(無)"}
 6. wordDetails：針對句型 1 的每一個英文單字，提供 word, meaningZh（簡明中文）, kk（標準 KK 音標 /.../）, stressSyllable（重音節標記如 in-SPECT）, zhuyin（標準台灣注音）, homophone（台味諧音）。
 7. memory_trick：一句生動台味諧音＋無塵室畫面記憶口訣。
 8. micro_story：2 句生動白話的「現場小故事」（約 45–75 字，必須自然嵌入句型 1 的英文原句，營造強烈畫面感幫助零基礎一次記牢）。
-9. practiceQuestions：2 題無塵室現場情境反射 4 選 1 測驗題（繁體中文題幹＋4 個選項＋correctIndex 0~3＋簡明解析）。`;
+9. practiceQuestions：2 題無塵室現場情境反射 4 選 1 測驗題（繁體中文題幹＋4 個選項＋correctIndex 0~3＋簡明解析）。`);
 
     const response = await generateContentWithRetry(
       ai,
@@ -5046,7 +5047,7 @@ app.post("/api/daily-generate-story", async (req, res) => {
       throw new Error("Missing Gemini API key");
     }
 
-    const promptText = `你是 FSE Studio 的雙語說書編劇，專為「開車邊聽邊學英文」的零基礎半導體工程師編寫 1 篇約 2.5 分鐘的 4 幕雙語有聲迷你故事。
+    const promptText = buildLearnerAwarePrompt(`你是 FSE Studio 的雙語說書編劇，專為「開車邊聽邊學英文」的零基礎台灣工程師編寫 1 篇約 2.5 分鐘的 4 幕雙語有聲迷你故事（必須有真實對話一來一往感）。
 
 【日期】：${dateStr}
 【故事主題】：${themeInfo.label}（${topicPrompt || themeInfo.setting}）
@@ -5064,7 +5065,7 @@ ${existingSentences.length > 0 ? `【避免重複以下已聽過的英文短句�
    - chinese：自然精準的繁體中文翻譯。
    - phonetic：用【】與｜分隔的台味諧音（例如：【 切-克 ｜ 德 ｜ 普-瑞雪 ｜ 給-吉 】）。
    - kk：標準 KK 音標（例如：/tʃɛk ðə ˈprɛʃɚ gedʒ/）。
-   - speakerRole：若該句是主角說填 "protagonist"，若為搭檔/客戶/店員/外籍同事說填 "partner"（4 幕建議混合兩種角色讓電台更有對話感）。`;
+   - speakerRole：若該句是主角說填 "protagonist"，若為搭檔/客戶/店員/外籍同事說填 "partner"（4 幕建議混合兩種角色讓電台更有對話感）。`);
 
     const response = await generateContentWithRetry(
       ai,
@@ -5399,7 +5400,7 @@ app.post("/api/daily-generate-story-batch", async (req, res) => {
     required: ["stories"],
   };
 
-  const promptText = `你是 FSE Studio 的黃金雙語電台編劇，請為「開車邊聽邊學英文」的零基礎半導體工程師，一次連續編寫 **3 篇劇情完全不同、節奏輕快、讓人一聽上癮** 的 4 幕雙語有聲迷你故事。
+  const promptText = buildLearnerAwarePrompt(`你是 FSE Studio 的黃金雙語電台編劇，請為「開車邊聽邊學英文」的零基礎台灣工程師，一次連續編寫 **3 篇劇情完全不同、節奏輕快、以生活對話為主軸** 的 4 幕雙語有聲迷你故事。
 
 【日期】：${dateStr}
 【指定題材】：${topicLabel}（${topicHint}）
@@ -5418,7 +5419,7 @@ ${existingSentences.length > 0 ? `【盡量避開以下既有英文句型】：$
      - chinese：自然精準的繁體中文翻譯。
      - phonetic：用【】與｜分隔的台味諧音（例如：【 切-克 ｜ 德 ｜ 普-瑞雪 】）。
      - kk：標準 KK 音標。
-     - speakerRole：主角說填 "protagonist"，同事/客戶/店員/車友說填 "partner"（混合兩種角色營造雙聲線電台感）。`;
+     - speakerRole：主角說填 "protagonist"，同事/客戶/店員/車友說填 "partner"（混合兩種角色營造雙聲線電台感）。`);
 
   const extractInteractionText = (interaction: any): string => {
     if (typeof interaction?.output_text === "string" && interaction.output_text.trim()) {

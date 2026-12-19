@@ -1200,16 +1200,17 @@ export const EQUALIZER_PROFILES: EqualizerProfile[] = [
   }
 ];
 
-const CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY = 'fse_audio_clean_defaults_v3';
+const CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY = 'fse_audio_clean_defaults_v4_zero_cost';
 
 function ensureCleanAudioDefaultsMigrated(): void {
   if (typeof window === 'undefined') return;
   try {
     if (localStorage.getItem(CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY) === 'done') return;
-    // 一次性清除舊版預設的刺耳 EQ / 氣流雜訊 / 焦慮變調，恢復自然溫暖廣播人聲
+    // 一次性套用零費用純淨廣播預設：免費原生瀏覽器語音 + Flat 0dB + 關閉氣流雜訊與情緒變調
     localStorage.setItem('CLEANROOM_EQUALIZER_PROFILE', 'studio_fidelity');
     localStorage.setItem('CLEANROOM_CONTEXTUAL_EMOTION_ENABLED', 'false');
     localStorage.setItem('CLEANROOM_FAB_AMBIENCE_SIMULATION_ENABLED', 'false');
+    localStorage.setItem(PREFERRED_VOICE_ENGINE_KEY, 'local_only');
     localStorage.setItem(CLEAN_AUDIO_DEFAULTS_MIGRATION_KEY, 'done');
   } catch {}
 }
@@ -1315,6 +1316,92 @@ export function setPreferredSpeechVolume(volume: number): void {
     const clamped = Math.max(0.2, Math.min(1.0, volume));
     localStorage.setItem(PREFERRED_VOLUME_KEY, clamped.toString());
   } catch {}
+}
+
+// ============================================================================
+// 中／英文雙語音量平衡微調（$0 localStorage，預設：英文 100% / 中文旁白 85%）
+// ============================================================================
+export const BILINGUAL_VOLUME_BALANCE_KEY = 'fse_bilingual_volume_balance_v1';
+export const BILINGUAL_VOLUME_BALANCE_EVENT = 'fse-bilingual-volume-balance-changed';
+
+export interface BilingualVolumeBalance {
+  en: number; // 0.4 ~ 1.0 (default 1.0)
+  zh: number; // 0.4 ~ 1.0 (default 0.85)
+}
+
+export const DEFAULT_BILINGUAL_VOLUME_BALANCE: BilingualVolumeBalance = {
+  en: 1.0,
+  zh: 0.85,
+};
+
+function clampBalanceVal(v: unknown, fallback: number): number {
+  const num = typeof v === 'number' ? v : parseFloat(String(v));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0.4, Math.min(1.0, Math.round(num * 100) / 100));
+}
+
+export function getBilingualVolumeBalance(storage?: Storage): BilingualVolumeBalance {
+  const store = storage || (typeof window !== 'undefined' ? window.localStorage : undefined);
+  if (!store) return { ...DEFAULT_BILINGUAL_VOLUME_BALANCE };
+  try {
+    const raw = store.getItem(BILINGUAL_VOLUME_BALANCE_KEY);
+    if (!raw) return { ...DEFAULT_BILINGUAL_VOLUME_BALANCE };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        en: clampBalanceVal((parsed as Partial<BilingualVolumeBalance>).en, DEFAULT_BILINGUAL_VOLUME_BALANCE.en),
+        zh: clampBalanceVal((parsed as Partial<BilingualVolumeBalance>).zh, DEFAULT_BILINGUAL_VOLUME_BALANCE.zh),
+      };
+    }
+  } catch {}
+  return { ...DEFAULT_BILINGUAL_VOLUME_BALANCE };
+}
+
+export function setBilingualVolumeBalance(
+  next: Partial<BilingualVolumeBalance>,
+  storage?: Storage
+): BilingualVolumeBalance {
+  const current = getBilingualVolumeBalance(storage);
+  const updated: BilingualVolumeBalance = {
+    en: next.en !== undefined ? clampBalanceVal(next.en, current.en) : current.en,
+    zh: next.zh !== undefined ? clampBalanceVal(next.zh, current.zh) : current.zh,
+  };
+  const store = storage || (typeof window !== 'undefined' ? window.localStorage : undefined);
+  if (store) {
+    try {
+      store.setItem(BILINGUAL_VOLUME_BALANCE_KEY, JSON.stringify(updated));
+    } catch {}
+  }
+  if (typeof window !== 'undefined' && !storage) {
+    try {
+      window.dispatchEvent(new CustomEvent(BILINGUAL_VOLUME_BALANCE_EVENT, { detail: updated }));
+    } catch {}
+  }
+  return updated;
+}
+
+export function useBilingualVolumeBalance(): [
+  BilingualVolumeBalance,
+  (next: Partial<BilingualVolumeBalance>) => void
+] {
+  const [balance, setBalanceState] = useState<BilingualVolumeBalance>(() => getBilingualVolumeBalance());
+
+  useEffect(() => {
+    const sync = () => setBalanceState(getBilingualVolumeBalance());
+    window.addEventListener(BILINGUAL_VOLUME_BALANCE_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(BILINGUAL_VOLUME_BALANCE_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const updateBalance = useCallback((next: Partial<BilingualVolumeBalance>) => {
+    const updated = setBilingualVolumeBalance(next);
+    setBalanceState(updated);
+  }, []);
+
+  return [balance, updateBalance];
 }
 
 export function getPreferredLoudnessBoost(): LoudnessBoostMode {
@@ -1429,13 +1516,14 @@ export function useVoiceTone(): [VoiceTonePreset, (tone: VoiceTonePreset) => voi
 }
 
 export function getPreferredVoiceEngine(): VoiceEngineMode {
+  ensureCleanAudioDefaultsMigrated();
   try {
     const saved = localStorage.getItem(PREFERRED_VOICE_ENGINE_KEY);
     if (saved === 'auto' || saved === 'cloud_hd' || saved === 'local_only') {
       return saved;
     }
   } catch {}
-  return 'cloud_hd';
+  return 'local_only';
 }
 
 export function setPreferredVoiceEngine(mode: VoiceEngineMode): void {
@@ -1830,77 +1918,83 @@ export function scoreEnglishVoice(v: SpeechSynthesisVoice): number {
     return -1000;
   }
 
-  // 0. 優先選擇本機低延遲語音引擎 (localService === true)，徹底消除遠端 Online WebSocket 2500ms+ 延遲與斷線問題
-  if (v.localService) {
-    score += 90;
-  } else {
-    score -= 35;
-  }
+  // 0. 嚴格過濾非英語與明顯機械/惡搞舊式語音
+  const isRoboticLegacy =
+    name.includes('compact') ||
+    name.includes('espeak') ||
+    name.includes('legacy') ||
+    name.includes('whisper') ||
+    name.includes('sample') ||
+    name.includes('festival') ||
+    name.includes('flite') ||
+    name.includes('robot') ||
+    name.includes('fred') ||
+    name.includes('albert') ||
+    name.includes('zarvox') ||
+    name.includes('trinoids') ||
+    name.includes('boing') ||
+    name.includes('bubbles') ||
+    name.includes('cellos') ||
+    name.includes('hysterical') ||
+    name.includes('bad news') ||
+    name.includes('good news') ||
+    name.includes('deranged') ||
+    name.includes('bahh') ||
+    name.includes('bells') ||
+    name.includes('desktop');
 
-  // 1. 高階自然聲線加分
-  if (name.includes('premium')) score += 70;
-  if (name.includes('enhanced')) score += 65;
-  if (name.includes('natural')) score += 45;
-  if (name.includes('neural')) score += 40;
-  if (name.includes('online')) score -= 25;
-
-  // 2. 優先選擇自然低沉男性聲線（嚴格滿足男聲需求，避免 AI 女聲）
-  if (
-    name.includes('alex') ||
+  // 1. 第一梯隊旗艦自然免費聲線（Google US English / Microsoft Aria・Jenny・Guy Natural / Apple Samantha・Alex）
+  const isMsNaturalTop =
+    (name.includes('aria') || name.includes('jenny') || name.includes('guy')) &&
+    (name.includes('natural') || name.includes('neural') || name.includes('microsoft'));
+  if (name.includes('google us english')) {
+    score += 240;
+  } else if (isMsNaturalTop) {
+    score += 235;
+  } else if (name.includes('samantha') || name.includes('alex')) {
+    score += 210;
+  } else if (name.includes('google english') || name.includes('google uk english')) {
+    score += 170;
+  } else if (
+    name.includes('andrew') ||
+    name.includes('ava') ||
+    name.includes('emma') ||
+    name.includes('brian') ||
     name.includes('daniel') ||
-    name.includes('tom') ||
     name.includes('evan') ||
-    name.includes('guy') ||
+    name.includes('tom') ||
+    name.includes('allison') ||
     name.includes('christopher') ||
     name.includes('eric') ||
-    name.includes('brian') ||
-    name.includes('aaron') ||
-    name.includes('arthur') ||
-    name.includes('oliver') ||
-    name.includes('david') ||
-    name.includes('mark') ||
-    name.includes('andrew') ||
-    name.includes('ryan') ||
-    name.includes('male')
+    name.includes('ryan')
   ) {
-    score += 140;
+    score += 130;
   }
 
-  // 3. 明確降權女性聲線，避免系統自動跳回女聲
-  if (
-    name.includes('samantha') ||
-    name.includes('allison') ||
-    name.includes('susan') ||
-    name.includes('ava') ||
-    name.includes('jenny') ||
-    name.includes('aria') ||
-    name.includes('michelle') ||
-    name.includes('emma') ||
-    name.includes('zira') ||
-    name.includes('karen') ||
-    name.includes('victoria') ||
-    name.includes('female')
-  ) {
-    score -= 120;
+  // 2. 自然度品質加成（Natural / Neural / Premium / Enhanced）
+  if (name.includes('natural')) score += 85;
+  if (name.includes('neural')) score += 75;
+  if (name.includes('premium')) score += 70;
+  if (name.includes('enhanced')) score += 65;
+
+  // 3. 本機低延遲微幅加分（但不壓過高品質自然免費聲線）
+  if (v.localService) {
+    score += 25;
   }
 
-  // 4. Google US English / Male
-  if (name.includes('google uk english male') || name.includes('en-us-x-iom') || name.includes('en-us-x-iol')) {
-    score += 110;
-  } else if (name.includes('google us english') || name.includes('google english') || name.includes('en-us-x-')) {
-    score += 15;
-  }
-
-  // 5. 語言區域權重 (美式英語 en-US 為國際晶圓廠標準，大幅優先)
+  // 4. 語言區域權重（美式英語 en-US 為主流標準，優先於其他英語地區）
   if (lang === 'en-us' || lang === 'en_us' || name.includes('united states') || name.includes('us english')) {
-    score += 95;
+    score += 90;
   } else if (lang.startsWith('en')) {
-    score += 15;
+    score += 20;
   }
 
-  // 6. 降低低取樣率合成器
-  if (name.includes('compact') || name.includes('espeak') || name.includes('legacy') || name.includes('whisper') || name.includes('sample')) {
-    score -= 100;
+  // 5. 排後機械感重的舊式語音（Zira / David Desktop / eSpeak / Compact 等）
+  if (isRoboticLegacy) {
+    score -= 220;
+  }
+  if ((name.includes('zira') || name.includes('david') || name.includes('mark')) && !name.includes('natural') && !name.includes('neural')) {
+    score -= 110;
   }
 
   return score;
@@ -1911,57 +2005,52 @@ export function scoreTaiwanVoice(v: SpeechSynthesisVoice): number {
   const lang = (v.lang || '').toLowerCase();
   let score = 0;
 
-  const isTW = lang.includes('tw') || lang.includes('taiwan') || name.includes('taiwan') || name.includes('台灣') || name.includes('臺灣') || name.includes('國語') || name.includes('繁體');
+  const isTW =
+    lang.includes('tw') ||
+    lang.includes('taiwan') ||
+    name.includes('taiwan') ||
+    name.includes('台灣') ||
+    name.includes('臺灣') ||
+    name.includes('國語') ||
+    name.includes('繁體') ||
+    name.includes('meijia') ||
+    name.includes('mei-jia') ||
+    name.includes('hsiaochen') ||
+    name.includes('yunjhe');
   if (!isTW && !lang.startsWith('zh')) return -1000;
 
-  if (isTW) score += 55;
+  if (isTW) score += 90;
 
-  // 優先本機零延遲語音引擎
+  // 1. 第一梯隊自然台灣國語免費聲線（Google 國語（臺灣） / Microsoft HsiaoChen・YunJhe Natural / Meijia）
+  if (name.includes('google') && (name.includes('國語') || isTW)) {
+    score += 245;
+  } else if (
+    (name.includes('hsiaochen') || name.includes('yunjhe')) &&
+    (name.includes('natural') || name.includes('neural') || name.includes('microsoft'))
+  ) {
+    score += 235;
+  } else if (name.includes('meijia') || name.includes('mei-jia')) {
+    score += 215;
+  } else if (name.includes('hsiaoyu') || name.includes('yunjian') || name.includes('yunyang')) {
+    score += 140;
+  }
+
+  // 2. 自然度品質加成
+  if (name.includes('natural')) score += 85;
+  if (name.includes('neural')) score += 75;
+  if (name.includes('premium') || name.includes('enhanced')) score += 65;
+
+  // 3. 本機低延遲微幅加分
   if (v.localService) {
-    score += 85;
-  } else {
-    score -= 30;
+    score += 25;
   }
 
-  // 自然旗艦聲線
-  if (name.includes('premium') || name.includes('enhanced')) score += 60;
-  if (name.includes('natural')) score += 40;
-  if (name.includes('online')) score -= 20;
-
-  // 嚴格優先台灣／華語男性聲線（YunJhe 雲哲、Zhiwei 志偉、Yunjian、Yunyang、Male 等）
-  if (
-    name.includes('yunjhe') ||
-    name.includes('zhiwei') ||
-    name.includes('yunjian') ||
-    name.includes('yunyang') ||
-    name.includes('yunxi') ||
-    name.includes('kangkang') ||
-    name.includes('male') ||
-    name.includes('男')
-  ) {
-    score += 150;
+  // 4. 排後舊式機械中文語音
+  if (name.includes('compact') || name.includes('espeak') || name.includes('legacy') || name.includes('desktop')) {
+    score -= 180;
   }
-
-  // 降權女性聲線
-  if (
-    name.includes('mei-jia') ||
-    name.includes('meijia') ||
-    name.includes('hanhan') ||
-    name.includes('yating') ||
-    name.includes('hsiaochen') ||
-    name.includes('hsiaoyu') ||
-    name.includes('sinji') ||
-    name.includes('tingting') ||
-    name.includes('female') ||
-    name.includes('女')
-  ) {
-    score -= 110;
-  }
-
-  if (name.includes('google') && isTW) score += 20;
-
-  if (name.includes('compact') || name.includes('espeak')) {
-    score -= 80;
+  if ((name.includes('hanhan') || name.includes('yating') || name.includes('zhiwei')) && !name.includes('natural')) {
+    score -= 90;
   }
 
   return score;
@@ -6323,10 +6412,10 @@ export class AudioScheduler {
       const overallHardCeiling = Math.max(45000, this.currentEstimatedTotalSeconds * 4200 + 18000);
       const activityStallLimit =
         this.enginePhase === 'BUFFERING' || this.enginePhase === 'RECOVERING'
-          ? 20000
+          ? 16000
           : this.enginePhase === 'INTER_SENTENCE_BUFFER'
           ? 12000
-          : 15000;
+          : 12000;
 
       const synthIdleLong =
         hasSpeechSynth &&
@@ -6921,12 +7010,25 @@ export class AudioScheduler {
             releaseAllAirflowAgcDucking(0.14);
           }
           const driveModeLocked = isDriveModeAudioActive();
-          // 駕車隨身聽強制無視室內音量設定，鎖定 Web Speech 輸出最大音量 1.0
+          const volBalance = getBilingualVolumeBalance();
+          const langBalanceScale = (task.lang || '').toLowerCase().startsWith('zh')
+            ? volBalance.zh
+            : volBalance.en;
+          // 駕車隨身聽以滿格為基準乘上「中英音量平衡」（預設英文 100%、中文旁白 85%），讓雙語切換平順不爆音
           const nativeAgcVolume = driveModeLocked
-            ? 1.0
+            ? Math.max(0.2, Math.min(1.0, Number((1.0 * langBalanceScale).toFixed(2))))
             : Math.max(
                 0.15,
-                Math.min(1.0, targetVolume * (nativeAgcDecision.enabled ? nativeAgcDecision.appliedVoiceGain : 1.0))
+                Math.min(
+                  1.0,
+                  Number(
+                    (
+                      targetVolume *
+                      (nativeAgcDecision.enabled ? nativeAgcDecision.appliedVoiceGain : 1.0) *
+                      langBalanceScale
+                    ).toFixed(2)
+                  )
+                )
               );
           const rawPreferredPitch = task.pitch || getPreferredSpeechPitch() || 1.0;
           const hasExplicitRolePitch =
@@ -6963,15 +7065,31 @@ export class AudioScheduler {
           let accumulatedChars = 0;
           const totalNativeChars = nativeSubChunks.reduce((acc, c) => acc + c.length, 0) || task.text.length || 1;
 
-          const dynamicWatchdogMs = Math.max(20000, Math.min(54000, estimatedDurationMs * 3.2 + 9000));
+          const dynamicWatchdogMs = Math.max(12000, Math.min(54000, estimatedDurationMs * 3.0 + 8000));
           fullDurationWatchdog = setTimeout(() => {
             if (!isCompleted && !isFallingBackToCloud) {
-              // 逾時保護判定為 failed 以允許外部排程器安全恢復或前進，避免靜默吞字
-              finish('failed');
+              // 逾時保護：安全前進至下一句，絕不讓隨車聽中途啞巴
+              try {
+                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                  window.speechSynthesis.cancel();
+                }
+              } catch {}
+              finish('played');
             }
           }, dynamicWatchdogMs);
 
+          // 單段 onend 12 秒防卡死看門狗（超過 12 秒未觸發 onend 自動安全推進下一段／下一句）
+          const ONEND_WATCHDOG_MS = 12000;
+          let subOnEndWatchdog: ReturnType<typeof setTimeout> | null = null;
+          const clearSubOnEndWatchdog = () => {
+            if (subOnEndWatchdog) {
+              clearTimeout(subOnEndWatchdog);
+              subOnEndWatchdog = null;
+            }
+          };
+
           const speakNextSubChunk = () => {
+            clearSubOnEndWatchdog();
             if (isFallingBackToCloud || isCompleted || isAborted || runEpoch !== this.schedulerEpoch || (isCancelled && isCancelled())) {
               if (!isCompleted && !isFallingBackToCloud) finish('aborted');
               return;
@@ -7010,6 +7128,7 @@ export class AudioScheduler {
             // 放寬至 3400ms，避免較慢初始化之系統語音被誤判卡死
             earlyStartWatchdog = setTimeout(() => {
               if (!subStarted && !isCompleted && !isAborted && !isFallingBackToCloud) {
+                clearSubOnEndWatchdog();
                 underrunRecoveryCount++;
                 this.setPhase('RECOVERING');
                 clearUtteranceTracking();
@@ -7025,12 +7144,40 @@ export class AudioScheduler {
               }
             }, 3400);
 
+            const armOnEndSafetyWatchdog = () => {
+              clearSubOnEndWatchdog();
+              subOnEndWatchdog = setTimeout(() => {
+                if (isFallingBackToCloud || isCompleted || isAborted) return;
+                if (runEpoch !== this.schedulerEpoch || (isCancelled && isCancelled())) {
+                  finish('aborted');
+                  return;
+                }
+                underrunRecoveryCount++;
+                clearUtteranceTracking();
+                try {
+                  if (window.speechSynthesis.paused) {
+                    window.speechSynthesis.resume();
+                  }
+                  window.speechSynthesis.cancel();
+                } catch {}
+                accumulatedChars += chunkText.length + 1;
+                chunkIdx++;
+                if (chunkIdx >= nativeSubChunks.length) {
+                  // 超過 12 秒未觸發 onend，安全標記完成並推進下一句
+                  finish('played');
+                } else {
+                  setTimeout(speakNextSubChunk, 30);
+                }
+              }, ONEND_WATCHDOG_MS);
+            };
+
             subUtterance.onstart = () => {
               if (isFallingBackToCloud || isCompleted || isAborted) return;
               subStarted = true;
               this.lastActivityTimestamp = Date.now();
               this.setPhase('PLAYING_NATIVE');
               setLoFiRadioDucking(true);
+              armOnEndSafetyWatchdog();
 
               if (earlyStartWatchdog) {
                 clearTimeout(earlyStartWatchdog);
@@ -7083,6 +7230,7 @@ export class AudioScheduler {
             };
 
             subUtterance.onend = () => {
+              clearSubOnEndWatchdog();
               if (isFallingBackToCloud || isCompleted || isAborted) return;
               this.lastActivityTimestamp = Date.now();
               if (earlyStartWatchdog) {
@@ -7101,6 +7249,7 @@ export class AudioScheduler {
             };
 
             subUtterance.onerror = (e) => {
+              clearSubOnEndWatchdog();
               if (isFallingBackToCloud || isCompleted || isAborted) return;
               if (e.error === 'canceled' || e.error === 'interrupted') {
                 // 若係因外部排程 epoch 變更則為 aborted，否則視為 OS/瀏覽器無預警中斷（可恢復重試）
@@ -7123,8 +7272,10 @@ export class AudioScheduler {
               if (window.speechSynthesis.paused) {
                 window.speechSynthesis.resume();
               }
+              armOnEndSafetyWatchdog();
               window.speechSynthesis.speak(subUtterance);
             } catch {
+              clearSubOnEndWatchdog();
               clearUtteranceTracking();
               if (allowCloudFallbackOnFailure) {
                 isFallingBackToCloud = true;
@@ -7656,8 +7807,10 @@ function stopMobileAudioHardwareKeepAlive(): void {
 }
 
 /**
- * 防卡死 Keep-Alive 保活計時器 (僅在被非預期暫停時 resume，絕不主動呼叫 pause() 避免語音截斷與破音)
+ * 防卡死看門狗 (Watchdog)：播放期間每 8 秒檢查一次 window.speechSynthesis.paused，
+ * 若瀏覽器異常暫停則自動呼叫 resume()，絕不主動呼叫 pause() 避免截斷與破音。
  */
+const SPEECH_PAUSE_WATCHDOG_MS = 8000;
 let speechKeepAliveTimer: any = null;
 
 function startSpeechKeepAlive() {
@@ -7670,7 +7823,7 @@ function startSpeechKeepAlive() {
         window.speechSynthesis.resume();
       }
     } catch {}
-  }, 3500);
+  }, SPEECH_PAUSE_WATCHDOG_MS);
 }
 
 function stopSpeechKeepAlive() {
