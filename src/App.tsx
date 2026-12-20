@@ -74,6 +74,7 @@ const FabScenarioSection = lazyWithRetry(() => import('./components/FabScenarioS
 const CleanroomSpeechShadowing = lazyWithRetry(() => import('./components/CleanroomSpeechShadowing').then((m) => ({ default: m.CleanroomSpeechShadowing })));
 const FabVendorEquipmentHub = lazyWithRetry(() => import('./components/FabVendorEquipmentHub').then((m) => ({ default: m.FabVendorEquipmentHub })));
 const DriveModeTab = lazyWithRetry(() => import('./components/DriveModeTab').then((m) => ({ default: m.DriveModeTab })));
+import { OfflineIndicator } from './components/OfflineIndicator';
 const DiagnosticsAndRemediation = lazyWithRetry(() => import('./components/DiagnosticsAndRemediation').then((m) => ({ default: m.DiagnosticsAndRemediation })));
 const AchievementTree = lazyWithRetry(() => import('./components/AchievementTree').then((m) => ({ default: m.AchievementTree })));
 const AiLessonGenerator = lazyWithRetry(() => import('./components/AiLessonGenerator').then((m) => ({ default: m.AiLessonGenerator })));
@@ -2331,7 +2332,7 @@ export default function App() {
             ref={mainContainerRef}
             className={`flex-1 max-w-6xl w-full mx-auto min-w-0 px-3 sm:px-4 ${
               activeTab === 'drive'
-                ? 'pt-1.5 pb-[64px] md:pb-2 min-h-0 overflow-hidden flex flex-col'
+                ? 'pt-1.5 pb-[calc(72px+env(safe-area-inset-bottom))] md:pb-3 min-h-0 overflow-hidden flex flex-col'
                 : viewportFitMode
                 ? 'pt-1.5 pb-20 lg:pb-2 lg:min-h-0 lg:overflow-hidden flex flex-col'
                 : 'pt-2 pb-24 space-y-2.5'
@@ -3646,6 +3647,9 @@ export default function App() {
         isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
         hidden={activeTab === 'drive'}
       />
+
+      {/* Subtle PWA Offline / Online Status Indicator */}
+      <OfflineIndicator />
 
       {/* Mobile Bottom Navigation Dock for Thumb Ergonomics */}
       <MobileBottomNav

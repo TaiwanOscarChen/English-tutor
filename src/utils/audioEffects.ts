@@ -883,4 +883,29 @@ export function playDriveMarkReviewCue(): void {
   } catch (e) {}
 }
 
+/**
+ * 三段式聽力節奏跟讀留白前的「柔和低音量正弦波提示音（叮）」
+ * 100% Web Audio API 原生合成，零外部音效檔、溫和不刺耳
+ */
+export function playSoftFollowDing(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const dest = getMasterAudioDestination(ctx);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  } catch {}
+}
+
+
 

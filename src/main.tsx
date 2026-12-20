@@ -3,7 +3,12 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { runCurriculumDevValidator } from './utils/curriculumDevValidator.ts';
 import './index.css';
+
+if (import.meta.env.DEV) {
+  runCurriculumDevValidator();
+}
 
 // Global Client-Side Stability Guards (Anti-Crash Protection)
 if (typeof window !== 'undefined') {

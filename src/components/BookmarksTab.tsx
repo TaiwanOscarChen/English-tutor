@@ -1,10 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Lesson } from '../types';
+import { Lesson, ContentDomain } from '../types';
 import { LessonCard } from './LessonCard';
-import { Bookmark, Search, Copy, CheckCircle2, Sparkles, Play, Pause, ArrowRight, Car } from 'lucide-react';
+import { Bookmark, Search, Copy, CheckCircle2, Sparkles, Play, Pause, ArrowRight, Car, Plus, Volume2, Trash2, HardDrive } from 'lucide-react';
 import { speakEnglish, cancelSpeech, globalAudioScheduler, SpeechSequenceStep } from '../utils/speech';
 import { playClickSound } from '../utils/audioEffects';
 import { SrsCardState, MemoryRating, isLessonDueForReview, isLessonMastered } from '../utils/srsScheduler';
+import {
+  CustomFieldCard,
+  CUSTOM_FIELD_CARDS_EVENT,
+  loadCustomFieldCards,
+  addCustomFieldCard,
+  toggleCustomFieldCardDrive,
+  deleteCustomFieldCard,
+  shouldShowCustomCardsBackupNudge,
+  dismissCustomCardsBackupNudge,
+} from '../utils/customFieldCards';
 
 interface BookmarksTabProps {
   bookmarkedLessons: Lesson[];
@@ -37,11 +47,57 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
   const [copiedAll, setCopiedAll] = useState(false);
   const [isPlayingAll, setIsPlayingAll] = useState(false);
   const [currentPlayIndex, setCurrentPlayIndex] = useState<number | null>(null);
+  const [customCards, setCustomCards] = useState<CustomFieldCard[]>(() => loadCustomFieldCards());
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [newWordEn, setNewWordEn] = useState('');
+  const [newDomain, setNewDomain] = useState<ContentDomain>('fab');
+  const [newMeaningZh, setNewMeaningZh] = useState('');
+  const [newExampleEn, setNewExampleEn] = useState('');
+  const [newIncludeInDrive, setNewIncludeInDrive] = useState(true);
+  const [showBackupNudge, setShowBackupNudge] = useState<boolean>(() =>
+    shouldShowCustomCardsBackupNudge(loadCustomFieldCards().length)
+  );
   const isPlayingAllRef = useRef<boolean>(false);
   const isStartingPlayAllRef = useRef<boolean>(false);
   const playSessionRef = useRef<number>(0);
   const playTimerRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const syncCustom = () => {
+      const next = loadCustomFieldCards();
+      setCustomCards(next);
+      setShowBackupNudge(shouldShowCustomCardsBackupNudge(next.length));
+    };
+    window.addEventListener(CUSTOM_FIELD_CARDS_EVENT, syncCustom);
+    window.addEventListener('storage', syncCustom);
+    return () => {
+      window.removeEventListener(CUSTOM_FIELD_CARDS_EVENT, syncCustom);
+      window.removeEventListener('storage', syncCustom);
+    };
+  }, []);
+
+  const handleCreateCustomCard = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWordEn.trim() || !newMeaningZh.trim()) return;
+    playClickSound();
+    const { card, cards } = addCustomFieldCard({
+      en: newWordEn,
+      domain: newDomain,
+      zh: newMeaningZh,
+      exampleEn: newExampleEn,
+      includeInDrive: newIncludeInDrive,
+    });
+    if (card) {
+      setCustomCards(cards);
+      setShowBackupNudge(shouldShowCustomCardsBackupNudge(cards.length));
+      setNewWordEn('');
+      setNewMeaningZh('');
+      setNewExampleEn('');
+      setShowCustomForm(false);
+      speakEnglish(card.exampleEn || card.en, 0.85);
+    }
+  };
 
   useEffect(() => {
     const handleSpeechInterrupted = () => {
@@ -131,7 +187,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
     isPlayingAllRef.current = true;
     setIsPlayingAll(true);
 
-    const effectiveRate = slowPlayMode ? 0.7 : speechSpeed;
+    const effectiveRate = slowPlayMode ? 0.75 : speechSpeed;
 
     isStartingPlayAllRef.current = true;
     try {
@@ -224,9 +280,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                   ? 'bg-cyan-400 text-slate-950 border-cyan-300 font-black'
                   : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700'
               }`}
-              title="切換連續播放語速 (標準 vs 0.7x 慢速)"
+              title="切換連續播放語速 (標準 vs 0.75x 慢速)"
             >
-              {slowPlayMode ? '連播: 0.7x' : '連播: 標準'}
+              {slowPlayMode ? '連播: 0.75x' : '連播: 標準'}
             </button>
 
             <button
@@ -255,6 +311,210 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
             </button>
             </>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* 我的現場生字（4 欄位極簡建卡，本機 localStorage 永久保存並可一鍵加入駕車清單） */}
+      <div
+        data-testid="custom-field-cards-section"
+        className="bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-lg"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-black text-amber-300">
+              我的現場生字 ({customCards.length})
+            </h3>
+            <p className="text-xs text-slate-400">
+              記下今天機台、郵件或生活遇到的小生字，勾選即可自動加入駕車播放清單。
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="btn-toggle-custom-card-form"
+            onClick={() => {
+              playClickSound();
+              setShowCustomForm((prev) => !prev);
+            }}
+            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>{showCustomForm ? '收合表單' : '新增現場生字'}</span>
+          </button>
+        </div>
+
+        {showBackupNudge && (
+          <div
+            data-testid="custom-cards-backup-nudge"
+            className="rounded-xl bg-cyan-950/50 border border-cyan-400/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-cyan-100"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <HardDrive className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+              <span>你已經累積 {customCards.length} 張專屬現場字卡！建議到右上角「偏好 → 更多工具」下載一次 JSON 備份。</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                dismissCustomCardsBackupNudge();
+                setShowBackupNudge(false);
+              }}
+              className="px-2 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-cyan-200 font-bold cursor-pointer"
+            >
+              知道了
+            </button>
+          </div>
+        )}
+
+        {showCustomForm && (
+          <form
+            onSubmit={handleCreateCustomCard}
+            data-testid="custom-field-card-form"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-slate-950/90 border border-slate-800"
+          >
+            <label className="space-y-1">
+              <span className="text-[11px] font-bold text-slate-300 block">1. 英文單字／片語 *</span>
+              <input
+                type="text"
+                required
+                value={newWordEn}
+                onChange={(e) => setNewWordEn(e.target.value)}
+                placeholder="例如：Warpage / Pneumatic tube"
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] font-bold text-slate-300 block">2. 類別 *</span>
+              <select
+                value={newDomain}
+                onChange={(e) => setNewDomain(e.target.value as ContentDomain)}
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+              >
+                <option value="fab">廠區現場 (fab)</option>
+                <option value="life">日常生活 (life)</option>
+                <option value="hobby">個人興趣 (hobby)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] font-bold text-slate-300 block">3. 正確中文意思 *</span>
+              <input
+                type="text"
+                required
+                value={newMeaningZh}
+                onChange={(e) => setNewMeaningZh(e.target.value)}
+                placeholder="例如：板彎變形／空壓氣管"
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[11px] font-bold text-slate-300 block">4. 3–6 字短例句</span>
+              <input
+                type="text"
+                value={newExampleEn}
+                onChange={(e) => setNewExampleEn(e.target.value)}
+                placeholder="例如：Check the board warpage."
+                className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+              />
+            </label>
+
+            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={newIncludeInDrive}
+                  onChange={(e) => setNewIncludeInDrive(e.target.checked)}
+                  className="accent-amber-400 w-4 h-4 rounded"
+                />
+                <span>自動加入「駕車隨身聽」播放清單</span>
+              </label>
+
+              <button
+                type="submit"
+                data-testid="btn-submit-custom-card"
+                className="min-h-[36px] px-4 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-black cursor-pointer"
+              >
+                儲存並朗讀
+              </button>
+            </div>
+          </form>
+        )}
+
+        {customCards.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {customCards.map((card) => (
+              <div
+                key={card.id}
+                className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-sm font-black text-white">{card.en}</span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
+                        {card.domain === 'fab' ? '廠區' : card.domain === 'hobby' ? '興趣' : '生活'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-amber-200 font-bold mt-0.5">{card.zh}</div>
+                    {card.exampleEn && (
+                      <div className="text-xs text-slate-300 font-mono mt-1">{card.exampleEn}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSound();
+                        speakEnglish(card.exampleEn || card.en, 0.85);
+                      }}
+                      title="0.85x 朗讀"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSound();
+                        speakEnglish(card.exampleEn || card.en, 0.75);
+                      }}
+                      title="0.75x 慢速朗讀"
+                      className="px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-mono font-bold text-cyan-300 cursor-pointer"
+                    >
+                      0.75x
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSound();
+                        deleteCustomFieldCard(card.id);
+                        setCustomCards(loadCustomFieldCards());
+                      }}
+                      title="刪除字卡"
+                      className="p-1.5 rounded-lg bg-slate-900 hover:bg-rose-950/60 text-slate-500 hover:text-rose-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playClickSound();
+                      toggleCustomFieldCardDrive(card.id);
+                      setCustomCards(loadCustomFieldCards());
+                    }}
+                    className={`font-bold cursor-pointer ${
+                      card.includeInDrive ? 'text-emerald-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {card.includeInDrive ? '已加入駕車清單' : '未加入駕車清單（點擊加入）'}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>

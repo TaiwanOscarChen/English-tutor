@@ -22,6 +22,7 @@ import {
 import { DriveNowPlayingState } from './DriveDeepFocusOverlay';
 import { DualCodingIcon } from './DualCodingIcon';
 import { WordVariationCard } from './WordVariationCard';
+import { TappableEnglishSentence } from './TappableEnglishSentence';
 import { playClickSound } from '../utils/audioEffects';
 import { DriveMiniStoryProtagonist } from '../types';
 import { getAdaptedSceneDetails } from '../data/driveMiniStories';
@@ -390,7 +391,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                       今日特訓 · {String(activeRadio.lesson.scenario ?? '')}
                     </span>
                     <div className="font-en text-3xl sm:text-4xl font-black text-white leading-snug break-words">
-                      {String(activeRadio.lesson.english_sentence ?? '')}
+                      <TappableEnglishSentence text={String(activeRadio.lesson.english_sentence ?? '')} />
                     </div>
                     <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
                       {String(activeRadio.lesson.chinese_translation ?? '')}
@@ -624,7 +625,20 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                               narrationZh: `${v.role} · ${v.scene}：${coreLabel}`,
                               promptText: `[${v.role} · ${v.scene}] ${coreLabel}：${v.en}`,
                               variationIndex: idx,
-                              speakRate: 0.88,
+                              speakRate: 0.85,
+                            });
+                          }}
+                          onSelectAntiMistranslation={(card) => {
+                            triggerSelectSentence({
+                              badge: `防機翻誤譯 · ${card.sceneTag}`,
+                              en: card.rightEn,
+                              zh: card.rightZh,
+                              kk: card.kkPhonetic,
+                              phonetic: getMandarinPhoneticFromSentence(card.rightEn),
+                              narrationZh: `避開誤譯「${card.wrongLiteralEn}」→ 正解：${card.rightZh}`,
+                              promptText: `[防機翻正解] ${card.rightEn}`,
+                              variationIndex: null,
+                              speakRate: 0.85,
                             });
                           }}
                         />
@@ -656,7 +670,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                             {String(scene.narrationZh ?? '')}
                           </div>
                           <div className="font-en text-3xl sm:text-4xl font-black text-white leading-snug">
-                            {adapted.english}
+                            <TappableEnglishSentence text={adapted.english} />
                           </div>
                           <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
                             {adapted.chinese}
@@ -688,11 +702,53 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     </p>
                     <div className="p-4 rounded-xl bg-cyan-950/35 border border-cyan-500/35 space-y-1.5">
                       <div className="font-en text-2xl sm:text-3xl font-black text-white leading-snug">
-                        {activeRadio.aoiChapter.exampleEn}
+                        <TappableEnglishSentence text={activeRadio.aoiChapter.exampleEn} />
                       </div>
                       <div className="text-lg sm:text-xl font-bold text-amber-300">
                         {activeRadio.aoiChapter.exampleZh}
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeRadio.kind === 'chinglish-quiz' && activeRadio.chinglishQuiz && (
+                  <div className="space-y-3.5 text-center">
+                    <span className="inline-block px-3 py-1 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs sm:text-sm font-black">
+                      中式英文抓錯挑戰 · {activeRadio.chinglishQuiz.categoryTag}
+                    </span>
+                    <div className="text-2xl sm:text-3xl font-black text-white leading-snug">
+                      {activeRadio.chinglishQuiz.promptZh}
+                    </div>
+                    <div className="inline-block px-4 py-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 text-sm sm:text-base font-bold line-through">
+                      常見直譯誤區：{activeRadio.chinglishQuiz.wrongLiteralEn}
+                    </div>
+                    <div
+                      className={`p-4 rounded-xl border transition-all space-y-2 ${
+                        radioQuizRevealed
+                          ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
+                          : 'bg-slate-900/90 border-slate-800 text-slate-200'
+                      }`}
+                    >
+                      {radioQuizRevealed ? (
+                        <>
+                          <div className="font-en text-2xl sm:text-4xl font-black text-emerald-300 leading-snug">
+                            <TappableEnglishSentence text={activeRadio.chinglishQuiz.nativeEn} />
+                          </div>
+                          <div className="font-en text-lg sm:text-xl font-bold text-white">
+                            <TappableEnglishSentence text={activeRadio.chinglishQuiz.exampleEn} />
+                          </div>
+                          <div className="text-sm sm:text-base font-bold text-amber-300">
+                            {activeRadio.chinglishQuiz.exampleZh}
+                          </div>
+                          <div className="text-xs sm:text-sm text-slate-200">
+                            {activeRadio.chinglishQuiz.whyWrongZh}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-sm sm:text-base font-bold text-slate-200">
+                          思考 3 秒鐘…不要掉進直譯陷阱，馬上揭曉道地英文！
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -714,7 +770,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     >
                       {radioQuizRevealed ? (
                         <div className="font-en text-3xl sm:text-4xl font-black text-emerald-300 leading-snug">
-                          {activeRadio.quizAnswerEn}
+                          <TappableEnglishSentence text={String(activeRadio.quizAnswerEn ?? '')} />
                         </div>
                       ) : (
                         <div className="text-sm sm:text-base font-bold text-slate-200">
@@ -941,7 +997,20 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                           narrationZh: `${v.role} · ${v.scene}：${coreLabel}`,
                           promptText: `[${v.role} · ${v.scene}] ${coreLabel}：${v.en}`,
                           variationIndex: idx,
-                          speakRate: 0.88,
+                          speakRate: 0.85,
+                        });
+                      }}
+                      onSelectAntiMistranslation={(card) => {
+                        triggerVocabSelect({
+                          badge: `防機翻誤譯 · ${card.domain === 'fab' ? '廠區現場' : '生活地道'} · ${card.term}`,
+                          en: card.shortExampleEn || card.rightEn,
+                          zh: `${card.shortExampleZh || card.rightZh}（避開機翻：${card.wrongLiteralEn}）`,
+                          kk: card.kkPhonetic || getSentenceKKPhonetic(card.shortExampleEn || card.rightEn),
+                          phonetic: getMandarinPhoneticFromSentence(card.shortExampleEn || card.rightEn),
+                          narrationZh: card.wrongNoteZh,
+                          promptText: `[防機翻] ${card.term} → ${card.rightEn}`,
+                          variationIndex: null,
+                          speakRate: 0.85,
                         });
                       }}
                     />

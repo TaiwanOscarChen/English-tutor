@@ -18,9 +18,14 @@ export interface SrsCardState {
   needsGentleSlow?: boolean;
   /** 本單元常忘單字清單 */
   forgottenWords?: string[];
+  /** 1/3/7 天間隔重複：標記待複習的時間戳記 */
+  markedAt?: number;
+  /** 1/3/7 天間隔重複進度階段（0 -> 1天, 1 -> 3天, 2 -> 7天） */
+  spacedStage?: 0 | 1 | 2 | 3;
 }
 
 export const SRS_STORAGE_KEY = 'fse_srs_memory_v1';
+export const SPACED_REPETITION_INTERVALS_DAYS = [1, 3, 7] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function loadSrsMap(): Record<string, SrsCardState> {
@@ -78,41 +83,47 @@ export function rateLessonMemory(
   let needsGentleSlow = prev?.needsGentleSlow ?? false;
   let forgottenWords = Array.isArray(prev?.forgottenWords) ? [...prev.forgottenWords] : [];
 
+  let markedAt = prev?.markedAt;
+  let spacedStage: 0 | 1 | 2 | 3 = prev?.spacedStage ?? 0;
+
   if (rating === 'hard') {
     repetitions = 0;
-    intervalDays = 0;
+    // 標記待複習：立即排入今日優先，並啟動 1 / 3 / 7 天間隔重複時間戳
+    intervalDays = 1;
     easeFactor = Math.max(1.3, Number((easeFactor - 0.2).toFixed(2)));
     mistakeCount = Math.max(2, mistakeCount + 1);
     priorityWeight = Math.min(5, Math.max(2, priorityWeight + 2));
     needsGentleSlow = true;
+    markedAt = now;
+    spacedStage = 0;
   } else if (rating === 'good') {
     repetitions += 1;
     if (repetitions === 1) {
-      intervalDays = 1;
+      intervalDays = SPACED_REPETITION_INTERVALS_DAYS[0]; // 1 天
+      spacedStage = 1;
     } else if (repetitions === 2) {
-      intervalDays = 3;
+      intervalDays = SPACED_REPETITION_INTERVALS_DAYS[1]; // 3 天
+      spacedStage = 2;
     } else {
-      intervalDays = Math.max(2, Math.round(intervalDays * easeFactor));
+      intervalDays = SPACED_REPETITION_INTERVALS_DAYS[2]; // 7 天
+      spacedStage = 3;
     }
     priorityWeight = Math.max(0, priorityWeight - 1);
     mistakeCount = Math.max(0, mistakeCount - 1);
     needsGentleSlow = priorityWeight >= 2;
   } else {
-    // 'easy'（秒懂）：降回正常間隔，解除常忘優先權
+    // 'easy'（秒懂）：跳至 7 天後回溫，解除常忘優先權
     repetitions += 1;
     easeFactor = Math.min(3.0, Number((easeFactor + 0.15).toFixed(2)));
-    if (repetitions === 1) {
-      intervalDays = 4;
-    } else {
-      intervalDays = Math.max(4, Math.round(intervalDays * easeFactor * 1.25));
-    }
+    intervalDays = SPACED_REPETITION_INTERVALS_DAYS[2];
+    spacedStage = 3;
     mistakeCount = 0;
     priorityWeight = 0;
     needsGentleSlow = false;
     forgottenWords = [];
   }
 
-  const nextReviewAt = intervalDays === 0 ? now : now + intervalDays * DAY_MS;
+  const nextReviewAt = rating === 'hard' ? now : now + intervalDays * DAY_MS;
 
   const updatedCard: SrsCardState = {
     lessonId,
@@ -126,6 +137,8 @@ export function rateLessonMemory(
     priorityWeight,
     needsGentleSlow,
     forgottenWords,
+    markedAt,
+    spacedStage,
   };
 
   const nextMap = {
@@ -280,10 +293,10 @@ export function formatNextReviewLabel(
 ): string {
   if (!entry) return '新句型 · 慢慢聽熟即可';
   if (entry.needsGentleSlow || (entry.priorityWeight ?? 0) >= 2 || entry.lastRating === 'hard') {
-    return '溫柔加強中 · 排入明日優先';
+    return '待複習 · 1/3/7 天自動插播回溫';
   }
   if (entry.nextReviewAt <= now) {
-    return '今日複習';
+    return '到期複習 · 排入駕車清單前方';
   }
   const diffDays = Math.max(1, Math.ceil((entry.nextReviewAt - now) / DAY_MS));
   return `已記熟 · ${diffDays} 天後再見`;

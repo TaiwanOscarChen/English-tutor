@@ -1,3 +1,18 @@
+export type ContentDomain = 'fab' | 'life' | 'hobby';
+
+export interface ActiveSentenceState {
+  id: string;
+  en: string;
+  zh: string;
+  coreWord?: string;
+  contextLabel: string;
+  domain: ContentDomain;
+  kk?: string;
+  phonetic?: string;
+  narrationZh?: string;
+  variationIndex?: number | null;
+}
+
 export interface Components {
   subject: string;
   action: string;
@@ -58,6 +73,7 @@ export interface Lesson {
   practiceQuestions?: LessonQuizQuestion[];
   dialogueStoryId?: string;
   funFactZh?: string;
+  domain?: ContentDomain;
 }
 
 export type DriveMiniStoryTheme = 'cleanroom' | 'workplace' | 'daily' | 'moto';
@@ -105,6 +121,7 @@ export interface DriveMiniStory {
   dailyDate?: string;
   dailyTag?: string;
   createdAt?: number;
+  domain?: ContentDomain;
 }
 
 export interface SingleSoundSyllable {
@@ -135,6 +152,7 @@ export interface VocabItem {
   category: "equipment" | "maintenance" | "safety" | "communication" | "process" | "imported";
   isImported?: boolean;
   sourceFileName?: string;
+  domain?: ContentDomain;
 }
 
 export interface ScenarioTopic {

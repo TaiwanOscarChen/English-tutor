@@ -6,8 +6,18 @@
  * - 支援自動詞形比對（如 running -> run、checked -> check、lights -> light）與 null-safe 防呆
  */
 
+import type { ContentDomain } from '../types';
+
 export type WordVariationRole = '動作 V' | '東西 O' | '形容詞';
-export type WordVariationScene = '🏭 廠區' | '☕ 日常' | '🍽️ 餐廳' | '🚗 通勤';
+export type WordVariationScene = '廠區' | '日常' | '餐廳' | '通勤';
+
+export function getWordVariationDomain(scene: WordVariationScene, sentenceEn?: string): ContentDomain {
+  if (scene === '廠區') return 'fab';
+  if (sentenceEn && /\b(rod|reel|drag|lure|carbon|moto|tire|helmet|oil|garage)\b/i.test(sentenceEn)) {
+    return 'hobby';
+  }
+  return 'life';
+}
 
 export interface WordVariationSentence {
   role: WordVariationRole;
@@ -34,7 +44,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '檢查',
         en: 'Check the sensor.',
         zh: '檢查感測器。',
@@ -42,7 +52,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '看一下',
         en: 'Check your phone.',
         zh: '看一下手機。',
@@ -50,7 +60,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '帳單',
         en: 'The check, please.',
         zh: '請給我帳單。',
@@ -65,7 +75,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '形容詞',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '輕量／軟調',
         en: 'This rod is light.',
         zh: '這支釣竿很輕（軟調）。',
@@ -73,7 +83,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '光源',
         en: 'Tune the light first.',
         zh: '先調整光源。',
@@ -81,7 +91,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '清淡的',
         en: 'I want a light meal.',
         zh: '我想要清淡的一餐。',
@@ -96,7 +106,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '運轉',
         en: 'Run the test now.',
         zh: '現在執行測試運轉。',
@@ -104,7 +114,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '跑步',
         en: 'I run every morning.',
         zh: '我每天早上跑步。',
@@ -112,7 +122,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '一趟生產',
         en: 'Start a fresh run.',
         zh: '開始新的一趟生產。',
@@ -127,7 +137,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '設定',
         en: 'Set the pressure value.',
         zh: '設定壓力數值。',
@@ -135,7 +145,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '套餐',
         en: 'Order the lunch set.',
         zh: '點一份午餐套餐。',
@@ -143,7 +153,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '準備就緒',
         en: 'We are all set.',
         zh: '我們全都準備就緒了。',
@@ -158,7 +168,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '暫停扣留',
         en: 'Please hold this lot.',
         zh: '請先暫停扣留這批貨。',
@@ -166,7 +176,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '拿著',
         en: 'Hold my hot coffee.',
         zh: '幫我拿著熱咖啡。',
@@ -174,7 +184,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '暫停狀態',
         en: 'This lot is on hold.',
         zh: '這批貨目前在暫停狀態。',
@@ -189,7 +199,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '釣線',
         en: 'Check the fishing line.',
         zh: '檢查一下釣魚線。',
@@ -197,7 +207,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '產線',
         en: 'The line is running.',
         zh: '產線正在運轉。',
@@ -205,7 +215,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '排隊隊伍',
         en: 'The line is short.',
         zh: '排隊隊伍很短。',
@@ -220,7 +230,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '更換',
         en: 'Change the dirty filter.',
         zh: '更換髒掉的濾網。',
@@ -228,7 +238,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '零錢',
         en: 'Keep the small change.',
         zh: '不用找零錢了。',
@@ -236,7 +246,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '變換',
         en: 'Change lanes safely now.',
         zh: '現在安全變換車道。',
@@ -251,7 +261,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '清潔',
         en: 'Clean the optical lens.',
         zh: '清潔光學鏡頭。',
@@ -259,7 +269,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '乾淨的',
         en: 'The wafer is clean.',
         zh: '這片晶圓很乾淨。',
@@ -267,7 +277,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '清理',
         en: 'Clean the front glass.',
         zh: '清理前擋風玻璃。',
@@ -282,7 +292,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '打開',
         en: 'Open the chamber door.',
         zh: '打開腔體門。',
@@ -290,7 +300,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '營業中',
         en: 'The shop is open.',
         zh: '這家店正在營業中。',
@@ -298,7 +308,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '開啟的',
         en: 'The valve is open.',
         zh: '閥門目前是開啟的。',
@@ -313,7 +323,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '關閉',
         en: 'Close the safety cover.',
         zh: '關閉安全防護蓋。',
@@ -321,7 +331,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '很近的',
         en: 'The exit is close.',
         zh: '出口已經很近了。',
@@ -329,7 +339,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '接近的',
         en: 'The value is close.',
         zh: '這個數值很接近。',
@@ -344,7 +354,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '測試',
         en: 'Test the vacuum pump.',
         zh: '測試真空幫浦。',
@@ -352,7 +362,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '檢測',
         en: 'The leak test passed.',
         zh: '洩漏檢測通過了。',
@@ -360,7 +370,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '考試',
         en: 'Pass the driving test.',
         zh: '通過駕照考試。',
@@ -375,7 +385,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '停止',
         en: 'Stop the motor now.',
         zh: '立刻停止馬達。',
@@ -383,7 +393,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '站牌／停靠站',
         en: 'Wait at the bus stop.',
         zh: '在公車站牌等車。',
@@ -391,7 +401,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '停車',
         en: 'Stop at red lights.',
         zh: '紅燈時要停車。',
@@ -406,7 +416,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '啟動',
         en: 'Start the auto mode.',
         zh: '啟動自動模式。',
@@ -414,7 +424,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '發動',
         en: 'Start the car engine.',
         zh: '發動汽車引擎。',
@@ -422,7 +432,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '好開始',
         en: 'Have a good start.',
         zh: '有個好的開始。',
@@ -437,7 +447,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '通過',
         en: 'All wafers pass QA.',
         zh: '所有晶圓都通過品保。',
@@ -445,7 +455,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '遞給',
         en: 'Pass me the salt.',
         zh: '把鹽遞給我。',
@@ -453,7 +463,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '通行證',
         en: 'Show your fab pass.',
         zh: '出示你的廠區通行證。',
@@ -468,7 +478,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '紀錄檔',
         en: 'Check the alarm log.',
         zh: '檢查警報紀錄檔。',
@@ -476,7 +486,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '記錄',
         en: 'Log the error code.',
         zh: '把錯誤代碼記錄下來。',
@@ -484,7 +494,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '登入',
         en: 'Log in to work.',
         zh: '登入系統開始上班。',
@@ -499,7 +509,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '零件',
         en: 'We need a spare part.',
         zh: '我們需要備用零件。',
@@ -507,7 +517,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '一部分',
         en: 'Read the first part.',
         zh: '先看第一部分。',
@@ -515,7 +525,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '角色／本分',
         en: 'Do your part well.',
         zh: '把自己的本分做好。',
@@ -530,7 +540,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '正常的',
         en: 'The tool looks fine.',
         zh: '機台看起來很正常。',
@@ -538,7 +548,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '精細的',
         en: 'Make a fine check.',
         zh: '做一次精細檢查。',
@@ -546,7 +556,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '罰單',
         en: 'Avoid a speeding fine.',
         zh: '小心別吃超速罰單。',
@@ -561,7 +571,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '過熱的',
         en: 'The pump is too hot.',
         zh: '幫浦太熱了。',
@@ -569,7 +579,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🍽️ 餐廳',
+        scene: '餐廳',
         meaningZh: '熱的',
         en: 'I need a hot coffee.',
         zh: '我需要一杯熱咖啡。',
@@ -577,7 +587,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '超急件',
         en: 'This is a hot lot.',
         zh: '這是一批超急件。',
@@ -592,7 +602,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '清除',
         en: 'Clear the alarm message.',
         zh: '清除警報訊息。',
@@ -600,7 +610,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '清晰的',
         en: 'The camera image is clear.',
         zh: '相機影像很清晰。',
@@ -608,7 +618,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '暢通的',
         en: 'The road is clear now.',
         zh: '現在路況很暢通。',
@@ -623,7 +633,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '休息一下',
         en: 'Let us take a break.',
         zh: '我們休息一下吧。',
@@ -631,7 +641,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '弄破／損壞',
         en: 'Do not break the wafer.',
         zh: '千萬別弄破晶圓。',
@@ -639,7 +649,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '中場休息',
         en: 'Take a short drive break.',
         zh: '開車中途小休一下。',
@@ -654,7 +664,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '監看',
         en: 'Watch the pressure gauge.',
         zh: '盯緊壓力計。',
@@ -662,7 +672,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '注意小心',
         en: 'Watch the side mirror.',
         zh: '注意側邊後照鏡。',
@@ -670,7 +680,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '手錶',
         en: 'Check your smart watch.',
         zh: '看一下你的智慧手錶。',
@@ -685,7 +695,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '開啟／轉動',
         en: 'Turn on the power.',
         zh: '打開電源。',
@@ -693,7 +703,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '轉彎',
         en: 'Turn left at the corner.',
         zh: '在路口向左轉。',
@@ -701,7 +711,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '輪次',
         en: 'It is my turn now.',
         zh: '現在輪到我了。',
@@ -716,7 +726,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '吻合貼合',
         en: 'The seal fits well.',
         zh: '密封圈貼合得很好。',
@@ -724,7 +734,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '健康精實',
         en: 'Stay active and fit.',
         zh: '保持運動與健康體態。',
@@ -732,7 +742,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '放得下',
         en: 'The bag fits inside.',
         zh: '這袋子放得進車裡。',
@@ -747,7 +757,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '冷卻',
         en: 'Cool the chamber down.',
         zh: '讓腔體冷卻降溫。',
@@ -755,7 +765,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '涼爽的',
         en: 'The night air is cool.',
         zh: '夜裡的空氣很涼爽。',
@@ -763,7 +773,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '形容詞',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '很棒／沒問題',
         en: 'That sounds really cool.',
         zh: '聽起來超棒的。',
@@ -778,7 +788,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '開車',
         en: 'Drive home safely tonight.',
         zh: '今晚平安開車回家。',
@@ -786,7 +796,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '驅動器／硬碟',
         en: 'Check the motor drive.',
         zh: '檢查馬達驅動器。',
@@ -794,7 +804,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '一趟車程',
         en: 'Enjoy the smooth drive.',
         zh: '享受順暢的車程。',
@@ -809,7 +819,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '班別／輪班',
         en: 'See you next shift.',
         zh: '下個班別見。',
@@ -817,7 +827,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '偏移移動',
         en: 'The stage shifted slightly.',
         zh: '載台稍微偏移了一點。',
@@ -825,7 +835,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '打檔／換檔',
         en: 'Shift into park gear.',
         zh: '把排檔打進停車檔。',
@@ -840,7 +850,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '下降',
         en: 'Pressure dropped too fast.',
         zh: '壓力下降得太快了。',
@@ -848,7 +858,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '掉落',
         en: 'Do not drop screws.',
         zh: '千萬別把螺絲弄掉。',
@@ -856,7 +866,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '一滴',
         en: 'Wipe that water drop.',
         zh: '擦掉那一滴水。',
@@ -871,7 +881,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '上料／載入',
         en: 'Load the next FOUP.',
         zh: '把下一盒晶圓盒上料。',
@@ -879,7 +889,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '裝載搬上車',
         en: 'Load the tool bag.',
         zh: '把工具袋放上車。',
@@ -887,7 +897,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '負載',
         en: 'Check the motor load.',
         zh: '檢查馬達負載。',
@@ -902,7 +912,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '鎖緊鎖定',
         en: 'Lock the wafer clamp.',
         zh: '鎖緊晶圓夾具。',
@@ -910,7 +920,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '安全門鎖',
         en: 'Check the door lock.',
         zh: '檢查安全門鎖。',
@@ -918,7 +928,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🚗 通勤',
+        scene: '通勤',
         meaningZh: '上鎖',
         en: 'Lock the car doors.',
         zh: '把車門鎖好。',
@@ -933,7 +943,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
     variations: [
       {
         role: '東西 O',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '對位記號',
         en: 'Find the align mark.',
         zh: '找到對位記號。',
@@ -941,7 +951,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '動作 V',
-        scene: '🏭 廠區',
+        scene: '廠區',
         meaningZh: '標記',
         en: 'Mark the bad die.',
         zh: '把不良晶粒標記起來。',
@@ -949,7 +959,7 @@ export const CORE_WORD_VARIATIONS: WordVariationEntry[] = [
       },
       {
         role: '東西 O',
-        scene: '☕ 日常',
+        scene: '日常',
         meaningZh: '痕跡／印子',
         en: 'Clean that scratch mark.',
         zh: '清理掉那個刮痕印子。',

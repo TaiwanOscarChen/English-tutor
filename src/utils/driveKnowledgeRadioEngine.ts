@@ -9,7 +9,7 @@
  * 6. ⭐ 收藏與筆記（直連收藏金句 ＋ 高優先弱點搶救 ＋ 個人交接筆記 ＋ HUD 標記待複習）
  */
 
-import { Article, DriveMiniStory, Lesson, VocabItem } from '../types';
+import { Article, ContentDomain, DriveMiniStory, Lesson, VocabItem } from '../types';
 import {
   AOI_PDF_CHAPTERS,
   AOI_PDF_LECTURE_ITEMS,
@@ -23,6 +23,13 @@ import { getWordKKPhonetic } from './wordDictionary';
 import { getExampleTranslation } from './exampleSentenceTranslator';
 import { getMandarinPhoneticFromSentence } from './lessonSentenceHelper';
 import { SrsCardState, getHighPriorityLessonIds } from './srsScheduler';
+import {
+  AOI_SMT_FIELD_DIALOGUES,
+  CHINGLISH_QUIZ_BANK,
+  ChinglishQuizItem,
+  inferContentDomain,
+} from '../data/fieldUpgradesData';
+import { loadCustomFieldCards } from './customFieldCards';
 
 export type DriveAudioChannelId =
   | 'radio'
@@ -89,24 +96,19 @@ export const DRIVE_AUDIO_CHANNELS: DriveChannelMeta[] = [
 
 /**
  * Format compound-word variation label accurately.
+ * Strictly displays ONLY the core word that changes meaning:
  * Example: trackCleanWord="Stop Load", entryWord="Stop", meaningZh="站牌／停靠站"
- * -> "Stop＝站牌／停靠站（源自 Stop Load）" (never "Stop Load＝站牌／停靠站").
+ * -> "Stop = 站牌／停靠站" (never "Stop Load = 站牌／停靠站").
  */
 export function formatWordVariationLabel(
   trackCleanWord: string,
   entryWord: string,
   meaningZh: string
 ): string {
-  const cleanTrack = String(trackCleanWord || '').trim();
-  const cleanCore = String(entryWord || '').trim() || cleanTrack;
+  const cleanCore = String(entryWord || '').trim() || String(trackCleanWord || '').trim();
   const cleanMeaning = String(meaningZh || '').trim();
-  const isCompoundSource =
-    cleanTrack.length > 0 &&
-    cleanCore.length > 0 &&
-    cleanCore.toLowerCase() !== cleanTrack.toLowerCase();
-  return isCompoundSource
-    ? `${cleanCore}＝${cleanMeaning}（源自 ${cleanTrack}）`
-    : `${cleanCore}＝${cleanMeaning}`;
+  if (!cleanMeaning) return cleanCore;
+  return `${cleanCore} = ${cleanMeaning}`;
 }
 
 export interface DriveLaunchRequest {
@@ -161,6 +163,7 @@ export interface DriveVocabAudioTrack {
   translation: string;
   partOfSpeech: string;
   category: string;
+  domain: ContentDomain;
   isImported: boolean;
   isDailyCore: boolean;
   fabExample: {
@@ -173,7 +176,7 @@ export interface DriveVocabAudioTrack {
     zh: string;
     contextTag: string;
   } | null;
-  /** 🔄 一字多用變身（同字 3 句不同位置／詞性對照） */
+  /** 一字多用變身（同字 3 句不同位置／詞性對照） */
   wordVariations: WordVariationEntry | null;
   memoryTip: string;
 }
@@ -233,7 +236,8 @@ export type RadioSegmentKind =
   | 'vocab-spot'
   | 'mini-story'
   | 'aoi-brief'
-  | 'copilot-quiz';
+  | 'copilot-quiz'
+  | 'chinglish-quiz';
 
 export interface RadioBroadcastSegment {
   id: string;
@@ -249,6 +253,7 @@ export interface RadioBroadcastSegment {
   quizPromptZh?: string;
   quizAnswerEn?: string;
   quizScenario?: string;
+  chinglishQuiz?: ChinglishQuizItem;
 }
 
 function cleanDisplayWord(raw: unknown): string {
@@ -349,7 +354,25 @@ export function buildDriveVocabTracks(params: {
   const normalized: DriveVocabAudioTrack[] = [];
   const seenKey = new Set<string>();
 
-  for (const rawItem of [...importedVocab, ...allVocab]) {
+  const customDriveVocab: VocabItem[] = loadCustomFieldCards()
+    .filter((c) => c.includeInDrive)
+    .map((c) => ({
+      id: c.id,
+      word: c.en,
+      partOfSpeech: 'phrase',
+      translation: c.zh,
+      taiwanPhonetic: getMandarinPhoneticFromSentence(c.en),
+      memoryTrick: `我的現場生字（${c.domain === 'fab' ? '廠區實戰' : c.domain === 'hobby' ? '興趣生活' : '日常對話'}）：${c.zh}`,
+      exampleSentence: c.exampleEn,
+      exampleTranslation: c.zh,
+      exampleSentenceZh: c.zh,
+      cleanroomContext: c.domain === 'fab' ? '我的現場生字' : c.domain === 'hobby' ? '興趣休閒' : '生活日常',
+      category: 'imported' as const,
+      isImported: true,
+      domain: c.domain,
+    }));
+
+  for (const rawItem of [...customDriveVocab, ...importedVocab, ...allVocab]) {
     if (!rawItem) continue;
     const rawWord = String(rawItem.word ?? '').trim();
     const cleanWord = cleanDisplayWord(rawWord);
@@ -358,8 +381,20 @@ export function buildDriveVocabTracks(params: {
     if (seenKey.has(dedupKey)) continue;
     seenKey.add(dedupKey);
 
-    const translation = cleanDisplayZh(rawItem.translation) || '半導體工程核心術語';
-    const isDecomposerSaved = String(rawItem.id ?? '').startsWith('decomposer-vocab-');
+    const domain = inferContentDomain({
+      domain: rawItem.domain,
+      category: rawItem.category,
+      scenario: rawItem.cleanroomContext,
+      title: rawWord,
+      text: `${rawItem.translation || ''} ${rawItem.exampleSentence || ''}`,
+    });
+
+    const translation =
+      cleanDisplayZh(rawItem.translation) ||
+      (domain === 'hobby' ? '興趣實用語彙' : domain === 'life' ? '日常實用語彙' : '廠區關鍵詞');
+    const isDecomposerSaved =
+      String(rawItem.id ?? '').startsWith('decomposer-vocab-') ||
+      String(rawItem.id ?? '').startsWith('custom-field-');
     const isImported = Boolean(
       rawItem.isImported ||
         rawItem.category === 'imported' ||
@@ -380,27 +415,29 @@ export function buildDriveVocabTracks(params: {
     const rawExampleZh = cleanDisplayZh(
       rawItem.exampleSentenceZh || rawItem.exampleTranslation || ''
     );
+    const isNonFab = domain === 'hobby' || domain === 'life';
     const fallbackFabEn =
       (isDecomposerSaved && rawExampleEn) ||
-      dualWorld?.fab.en ||
-      rawExampleEn ||
+      (isNonFab ? rawExampleEn || dualWorld?.life.en : dualWorld?.fab.en || rawExampleEn) ||
       wordVariations?.variations[0]?.en ||
-      `Please check the ${cleanWord.toLowerCase()} on the tool.`;
+      (isNonFab
+        ? `Let's check the ${cleanWord.toLowerCase()}.`
+        : `Check the ${cleanWord.toLowerCase()} now.`);
     const fallbackFabZh =
       (isDecomposerSaved && (rawExampleZh || translation)) ||
-      dualWorld?.fab.zh ||
-      rawExampleZh ||
+      (isNonFab ? rawExampleZh || dualWorld?.life.zh : dualWorld?.fab.zh || rawExampleZh) ||
       (rawExampleEn ? getExampleTranslation(rawExampleEn, translation) : '') ||
       wordVariations?.variations[0]?.zh ||
-      `請確認機台上的${translation}狀態。`;
+      (isNonFab ? `我們來看一下「${translation}」。` : `請確認「${translation}」狀態。`);
 
-    const lifeExample = dualWorld
-      ? {
-          en: String(dualWorld.life.en ?? ''),
-          zh: String(dualWorld.life.zh ?? ''),
-          contextTag: '生活日常',
-        }
-      : null;
+    const lifeExample =
+      dualWorld && !isNonFab
+        ? {
+            en: String(dualWorld.life.en ?? ''),
+            zh: String(dualWorld.life.zh ?? ''),
+            contextTag: '生活日常',
+          }
+        : null;
 
     const kkPhonetic =
       String(rawItem.kkPhonetic ?? '').trim() || getWordKKPhonetic(cleanWord) || '';
@@ -415,6 +452,14 @@ export function buildDriveVocabTracks(params: {
       rawPhoneticCandidate || getMandarinPhoneticFromSentence(cleanWord);
     const customMemoryTrick = cleanDisplayZh(rawItem.memoryTrick || '');
     const customContextTag = cleanDisplayZh(rawItem.cleanroomContext || '');
+    const primaryContextTag =
+      isDecomposerSaved && customContextTag
+        ? customContextTag
+        : domain === 'hobby'
+        ? '興趣生活'
+        : domain === 'life'
+        ? '日常情境'
+        : '廠區實戰';
 
     normalized.push({
       id: String(rawItem.id ?? `vocab-${dedupKey}`),
@@ -426,12 +471,13 @@ export function buildDriveVocabTracks(params: {
       translation,
       partOfSpeech: String(rawItem.partOfSpeech ?? 'n.').trim() || 'n.',
       category: String(rawItem.category ?? 'equipment').trim() || 'equipment',
+      domain,
       isImported,
       isDailyCore,
       fabExample: {
         en: fallbackFabEn,
         zh: fallbackFabZh,
-        contextTag: isDecomposerSaved && customContextTag ? customContextTag : '無塵室廠區',
+        contextTag: primaryContextTag,
       },
       lifeExample,
       wordVariations,
@@ -440,9 +486,9 @@ export function buildDriveVocabTracks(params: {
           ? customMemoryTrick
           : wordVariations?.summaryZh
           ? `一字變身（${wordVariations.summaryZh}）：換位置就變意思，一次連聽 3 句最深刻！`
-          : dualWorld?.zhCore
+          : !isNonFab && dualWorld?.zhCore
           ? `核心畫面「${dualWorld.zhCore}」：廠區與生活同一套語感，開口唸出重音就記住！`
-          : customMemoryTrick || `把「${cleanWord}」跟現場畫面「${translation}」綁在一起，唸出重音就記住！`,
+          : customMemoryTrick || `把「${cleanWord}」跟畫面「${translation}」綁在一起，唸出重音就記住！`,
     });
   }
 
@@ -513,6 +559,29 @@ export function buildDriveVocabTracks(params: {
  */
 export function buildDriveAoiAudioChapters(autoArticles?: Article[]): DriveAoiAudioChapter[] {
   const chapters: DriveAoiAudioChapter[] = [];
+
+  // 0. 新增實戰對話單元：AOI 光學排錯 & SMT/DIP 選擇性焊錫與氣管檢修（3-6字/句，支援整篇連播與逐句點播）
+  for (const dlg of AOI_SMT_FIELD_DIALOGUES) {
+    chapters.push({
+      id: `aoi-field-${dlg.id}`,
+      sourceId: dlg.id,
+      aliases: [dlg.id, dlg.title, ...(dlg.keywordsZh || [])],
+      sourceKind: 'aoi-lecture',
+      sourceBadge: '實戰雙人對話',
+      chapterTitle: dlg.title,
+      subtitle: dlg.summaryZh,
+      zhNarration: dlg.storyOpeningZh || dlg.summaryZh,
+      keyTerms: dlg.scenes.map((sc) => ({
+        en: sc.english,
+        spokenEn: sc.english,
+        zh: `${sc.speakerLabel ? `${sc.speakerLabel}：` : ''}${sc.chinese}`,
+        kk: sc.kk,
+      })),
+      exampleEn: dlg.scenes[0]?.english || 'Adjust the top lighting.',
+      exampleZh: dlg.scenes[0]?.chinese || '調整一下頂部光源。',
+      durationSec: 36,
+    });
+  }
 
   // A. AOI 講義 4 大核心章節（依章節 + 子群組切分為 20-40 秒精簡短講）
   for (const chMeta of AOI_PDF_CHAPTERS) {
@@ -713,6 +782,27 @@ export function buildDriveSavedReviewTracks(params: {
   const lessonNotes = safeReadJsonRecord(LESSON_NOTES_STORAGE_KEY);
   const vocabNotes = safeReadJsonRecord(VOCAB_NOTES_STORAGE_KEY);
 
+  // 0. 我的現場生字（勾選「加入駕車播放清單」者最優先排在前方）
+  for (const card of loadCustomFieldCards()) {
+    if (!card.includeInDrive) continue;
+    if (seenIds.has(card.id)) continue;
+    seenIds.add(card.id);
+    tracks.push({
+      id: card.id,
+      kind: 'bookmark-vocab',
+      badge:
+        card.domain === 'fab'
+          ? '我的現場生字 · 廠區'
+          : card.domain === 'hobby'
+          ? '我的現場生字 · 興趣'
+          : '我的現場生字 · 生活',
+      title: `${card.en} · ${card.zh}`,
+      english: card.exampleEn || card.en,
+      chinese: card.zh,
+      sourceRefId: card.id,
+    });
+  }
+
   // 1. HUD 標記的單字與 AOI 有聲課待複習項目（最新優先）
   const hudMarkedItems = loadDriveMarkedKbItems();
   for (const item of hudMarkedItems) {
@@ -729,7 +819,7 @@ export function buildDriveSavedReviewTracks(params: {
     });
   }
 
-  // 2. 個人收藏金句（★）
+  // 2. 個人收藏金句
   for (const lesson of bookmarkedLessons) {
     if (!lesson || !lesson.id) continue;
     const key = `saved-lesson-${lesson.id}`;
@@ -739,7 +829,7 @@ export function buildDriveSavedReviewTracks(params: {
     tracks.push({
       id: key,
       kind: 'bookmark-lesson',
-      badge: note ? '★ 收藏金句 · 含筆記' : '★ 收藏金句',
+      badge: note ? '收藏金句 · 含筆記' : '收藏金句',
       title: String(lesson.scenario ?? '個人收藏金句'),
       english: String(lesson.english_sentence ?? ''),
       chinese: String(lesson.chinese_translation ?? ''),
@@ -748,7 +838,7 @@ export function buildDriveSavedReviewTracks(params: {
     });
   }
 
-  // 3. 高優先弱點／錯題搶救清單（SRS hard / forgot）
+  // 3. 高優先弱點／錯題搶救清單（1/3/7 天間隔重複到期最優先）
   const highPriorityIds = getHighPriorityLessonIds(srsMap);
   for (const lessonId of highPriorityIds) {
     const key = `saved-lesson-${lessonId}`;
@@ -759,7 +849,7 @@ export function buildDriveSavedReviewTracks(params: {
     tracks.push({
       id: `rescue-${lesson.id}`,
       kind: 'mistake-rescue',
-      badge: '🔥 弱點搶救待複習',
+      badge: '弱點搶救待複習',
       title: String(lesson.scenario ?? '待複習弱點句'),
       english: String(lesson.english_sentence ?? ''),
       chinese: String(lesson.chinese_translation ?? ''),
@@ -778,7 +868,7 @@ export function buildDriveSavedReviewTracks(params: {
     tracks.push({
       id: `note-lesson-${lessonId}`,
       kind: 'handover-note',
-      badge: '📝 交接筆記',
+      badge: '交接筆記',
       title: String(lesson.scenario ?? '個人交接筆記'),
       english: String(lesson.english_sentence ?? ''),
       chinese: String(lesson.chinese_translation ?? ''),
@@ -798,7 +888,7 @@ export function buildDriveSavedReviewTracks(params: {
     tracks.push({
       id,
       kind: 'handover-note',
-      badge: '📝 單字筆記',
+      badge: '單字筆記',
       title: `${cleanWord} · ${cleanDisplayZh(v.translation)}`,
       english: String(v.exampleSentence ?? cleanWord),
       chinese: cleanDisplayZh(v.translation),
@@ -900,18 +990,34 @@ export function buildMixedRadioProgram(params: {
       });
     }
 
-    // 5) 2 題副駕快問快答
-    for (let i = 0; i < 2; i += 1) {
-      if (quizPool.length === 0) break;
-      const quizLesson = quizPool[(b * 2 + i + 2) % quizPool.length];
+    // 5) 1 題中式英文抓錯駕車抽考（趣味避雷）
+    if (CHINGLISH_QUIZ_BANK.length > 0) {
+      const daySeed = Math.floor(Date.now() / 86_400_000);
+      const quizItem = CHINGLISH_QUIZ_BANK[(daySeed + b) % CHINGLISH_QUIZ_BANK.length];
       segments.push({
-        id: `radio-b${b}-quiz-${i}-${quizLesson.id}`,
+        id: `radio-b${b}-chinglish-${quizItem.id}`,
+        blockIndex: b,
+        kind: 'chinglish-quiz',
+        segmentBadge: `綜合電台 · 中式英文抓錯`,
+        hostIntroZh: '進入中式英文抓錯挑戰！先聽聽常犯的直譯錯誤，三秒後揭曉道地說法！',
+        playTransitionCue: true,
+        chinglishQuiz: quizItem,
+        quizPromptZh: quizItem.promptZh,
+        quizAnswerEn: quizItem.nativeEn,
+        quizScenario: quizItem.categoryTag,
+      });
+    }
+
+    // 6) 1 題副駕快問快答
+    if (quizPool.length > 0) {
+      const quizLesson = quizPool[(b * 2 + 2) % quizPool.length];
+      segments.push({
+        id: `radio-b${b}-quiz-0-${quizLesson.id}`,
         blockIndex: b,
         kind: 'copilot-quiz',
         segmentBadge: '綜合電台 · 副駕快問快答',
-        hostIntroZh:
-          i === 0 ? '最後來到副駕快問快答時間，聽完中文直接說出英文！' : undefined,
-        playTransitionCue: i === 0,
+        hostIntroZh: '最後來到副駕快問快答時間，聽完中文直接說出英文！',
+        playTransitionCue: true,
         lesson: quizLesson,
         quizPromptZh: String(quizLesson.chinese_translation ?? ''),
         quizAnswerEn: String(quizLesson.english_sentence ?? ''),

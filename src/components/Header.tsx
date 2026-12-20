@@ -14,7 +14,7 @@ import {
   ShieldAlert,
   Zap,
   WifiOff,
-  Flame,
+  Headphones,
   Gamepad2,
   EyeOff,
   ArrowLeft,
@@ -28,6 +28,11 @@ import { playSnap } from '../utils/uiSound';
 import { FseLogo } from './FseLogo';
 import { Lesson } from '../types';
 import { DailyPack } from '../utils/dailySyncHub';
+import {
+  DRIVE_STATS_UPDATED_EVENT,
+  getTotalDriveMinutes,
+  loadDriveListeningStats,
+} from '../utils/driveListeningStats';
 
 interface HeaderProps {
   activeTab: 'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge';
@@ -112,7 +117,18 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [isHamburgerOpen, setIsHamburgerOpen] = useState(false);
   const [isMoreToolsOpen, setIsMoreToolsOpen] = useState(false);
+  const [driveStats, setDriveStats] = useState(() => loadDriveListeningStats());
   const drawerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const syncStats = () => setDriveStats(loadDriveListeningStats());
+    window.addEventListener(DRIVE_STATS_UPDATED_EVENT, syncStats);
+    window.addEventListener('storage', syncStats);
+    return () => {
+      window.removeEventListener(DRIVE_STATS_UPDATED_EVENT, syncStats);
+      window.removeEventListener('storage', syncStats);
+    };
+  }, []);
 
   useEffect(() => {
     setIsHamburgerOpen(false);
@@ -315,10 +331,12 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
               <span
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-amber-300 whitespace-nowrap"
-                title={`已連續學習 ${streakCount} 天`}
+                title={`零中斷懲罰累積進度：已聽 ${driveStats.totalSentencesHeard} 句、駕車聆聽 ${getTotalDriveMinutes(driveStats)} 分鐘`}
               >
-                <Flame className="w-3 h-3 text-amber-400 shrink-0" />
-                <span>連勝 {streakCount} 天</span>
+                <Headphones className="w-3 h-3 text-amber-400 shrink-0" />
+                <span>
+                  已聽 {driveStats.totalSentencesHeard} 句 · {getTotalDriveMinutes(driveStats)} 分
+                </span>
               </span>
             </div>
           </div>
@@ -431,8 +449,8 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                   <span className="text-slate-600">·</span>
                   <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                    <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    連勝 {streakCount} 天
+                    <Headphones className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    已聽 {driveStats.totalSentencesHeard} 句 · {getTotalDriveMinutes(driveStats)} 分
                   </span>
                 </div>
                 {totalLessonsCount > 0 && (

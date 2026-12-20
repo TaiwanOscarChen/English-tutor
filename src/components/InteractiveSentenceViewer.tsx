@@ -469,7 +469,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
       setActiveWordIndex(token.index);
       if (onSelectSvoRole) onSelectSvoRole(token.svoRole);
 
-      speakSingleEnglishWord(token.clean, 0.85, () => {
+      speakSingleEnglishWord(token.clean, 0.75, () => {
         if (isSpeechSessionActive(globalSessionToken) && localSpeechTokenRef.current === globalSessionToken) {
           setActiveWordIndex((curr) => (curr === token.index ? null : curr));
         }
@@ -787,7 +787,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
                 >
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
                     <span className="text-[10px] font-black text-cyan-300 whitespace-nowrap shrink-0">
-                      💬 工程師日常過渡法
+                      工程師日常過渡法
                     </span>
                     <span className="text-[11px] text-slate-300 truncate min-w-0">
                       {codeSwitch.hybrid}

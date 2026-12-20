@@ -1334,10 +1334,10 @@ const RAW_AOI_HANDWRITTEN_VOCAB: RawAoiVocabItem[] = [
     kkPhonetic: '[ˈmænjuəl mod]',
     ipa: '/ˈmæn.ju.əl moʊd/',
     syllables: 'Man·u·al · Mode',
-    zhuyinPhonetic: 'ㄇㄞˋ-ㄋㄧㄡ-歐 ㄇㄡ-ㄉㄜˊ',
+    zhuyinPhonetic: 'ㄇㄞˋ-ㄋㄧㄡ-ㄡ ㄇㄡ-ㄉㄜˊ',
     taiwanPhonetic: '【 麥紐歐 · 莫德 】',
     singleSounds: [
-      { sound: 'Manual', kk: '[ˈmænjuəl]', zhuyin: 'ㄇㄞˋ-ㄋㄧㄡ-歐', homophone: '麥紐歐 (手動)' },
+      { sound: 'Manual', kk: '[ˈmænjuəl]', zhuyin: 'ㄇㄞˋ-ㄋㄧㄡ-ㄡ', homophone: '麥紐歐 (手動)' },
       { sound: 'Mode', kk: '[mod]', zhuyin: 'ㄇㄡ-ㄉㄜˊ', homophone: '莫德 (模式)' }
     ],
     partOfSpeech: 'n.',

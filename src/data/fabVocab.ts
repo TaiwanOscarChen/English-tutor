@@ -533,7 +533,7 @@ const POLYSEMOUS_CORE_VOCAB: VocabItem[] = CORE_WORD_VARIATIONS.filter(
   const mandarinSound =
     dict?.mandarinPhonetic || getMandarinPhoneticFromSentence(entry.word) || `【 ${displayWord} 】`;
   const category: VocabItem['category'] =
-    firstVar.scene === '🏭 廠區'
+    firstVar.scene === '廠區'
       ? idx % 2 === 0
         ? 'equipment'
         : 'maintenance'
@@ -547,7 +547,7 @@ const POLYSEMOUS_CORE_VOCAB: VocabItem[] = CORE_WORD_VARIATIONS.filter(
     translation: meaningsSummary,
     taiwanPhonetic: mandarinSound,
     mandarinPhonetic: mandarinSound,
-    memoryTrick: `🔄 一字變身：${entry.summaryZh}（換位置就換意思，一次記 3 句！）`,
+    memoryTrick: `一字變身：${entry.summaryZh}（換位置就換意思，一次記 3 句！）`,
     cleanroomContext: `高頻變身核心字：在廠區與日常常依句中位置切換詞性（${entry.summaryZh}）。`,
     exampleSentence: firstVar.en,
     exampleTranslation: firstVar.zh,

@@ -283,6 +283,8 @@ export function restoreProgressBackup(rawInput: string, storage?: Storage): Back
           },
         })
       );
+      window.dispatchEvent(new Event('fse-custom-field-cards-updated'));
+      window.dispatchEvent(new Event('fse-drive-stats-updated'));
     } catch {}
   }
 

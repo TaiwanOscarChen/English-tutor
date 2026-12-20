@@ -1,6 +1,6 @@
 // FSE Semiconductor English PWA Service Worker
-const STATIC_CACHE_NAME = 'fse-semiconductor-static-v22';
-const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v22';
+const STATIC_CACHE_NAME = 'fse-semiconductor-static-v23';
+const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v23';
 const MAX_RUNTIME_CACHE_ENTRIES = 120;
 
 const STATIC_ASSETS = [
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   '/favicon.svg',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
+  '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png'
 ];
 

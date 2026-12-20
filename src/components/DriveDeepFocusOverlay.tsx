@@ -23,7 +23,7 @@ import { getSentenceKKPhonetic, lookupWordDefinition } from '../utils/wordDictio
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { playClickSound, playDriveMarkReviewCue } from '../utils/audioEffects';
-import { CAR_BOOST_PRESETS, CarBoostPreset } from '../utils/carAudioBooster';
+import { CarBoostPreset } from '../utils/carAudioBooster';
 import { DualCodingIcon } from './DualCodingIcon';
 import { SyllableSegment } from '../utils/syllableStress';
 
@@ -404,6 +404,45 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       document.body.style.overflow = prevOverflow;
     };
   }, [isOpen]);
+
+  // Screen Wake Lock API: keep display awake while Pure-Black HUD is open & playing (silent fallback)
+  useEffect(() => {
+    if (!isOpen || !isPlaying || typeof navigator === 'undefined') return;
+    const wakeLockApi = (navigator as unknown as { wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock;
+    if (!wakeLockApi || typeof wakeLockApi.request !== 'function') return;
+
+    let activeSentinel: { release: () => Promise<void> } | null = null;
+    let cancelled = false;
+
+    const acquire = async () => {
+      try {
+        const sentinel = await wakeLockApi.request('screen');
+        if (cancelled) {
+          await sentinel.release().catch(() => {});
+          return;
+        }
+        activeSentinel = sentinel;
+      } catch {
+        // Silent fallback on unsupported browsers or battery-saver mode
+      }
+    };
+
+    void acquire();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquire();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (activeSentinel) {
+        void activeSentinel.release().catch(() => {});
+        activeSentinel = null;
+      }
+    };
+  }, [isOpen, isPlaying]);
 
   const showWhisper = useCallback((msg: string) => {
     setWhisperText(msg);
@@ -1004,45 +1043,29 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {onChangeCarBoostPreset && (
-                <div
-                  id="drive-hud-car-boost-switch"
-                  role="group"
-                  aria-label="車載音量增幅"
-                  className="inline-flex items-center rounded-xl bg-slate-950 border border-amber-500/45 p-0.5 shrink-0"
-                >
-                  <span className="hidden md:inline-flex items-center gap-1 px-2 text-xs font-black text-amber-300 whitespace-nowrap">
-                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>車載增幅</span>
-                  </span>
-                  {CAR_BOOST_PRESETS.map((preset) => {
-                    const active = carBoostPreset === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        aria-pressed={active}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          playClickSound();
-                          onChangeCarBoostPreset(preset.id);
-                          showWhisper(`車載音量增幅：${preset.label}（柔和防破音）`);
-                        }}
-                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'text-slate-300 hover:text-white'
-                        }`}
-                        title={preset.desc}
-                      >
-                        {preset.shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <button
+                id="drive-hud-mark-review"
+                type="button"
+                aria-disabled={isTouchLocked}
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={handleMarkReviewTap}
+                className={`min-h-[44px] px-3 sm:px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  isTouchLocked ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                } ${
+                  reviewJustMarked || isMarkedForReview
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                    : 'bg-slate-950 hover:bg-slate-900 border-amber-500/45 text-amber-300'
+                }`}
+                title="一鍵標記待複習（自動進入 1/3/7 天間隔重複）"
+              >
+                <Star
+                  className={`w-4 h-4 shrink-0 ${
+                    reviewJustMarked || isMarkedForReview ? 'fill-amber-400 text-amber-400' : 'text-amber-400'
+                  }`}
+                />
+                <span>{reviewJustMarked ? '已標記' : isMarkedForReview ? '已待複習' : '標記待複習'}</span>
+              </button>
 
               {flashcards.length > 0 && nowPlaying?.channel === 'daily' && (
                 <button
@@ -1295,7 +1318,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             >
               <RotateCcw className="w-9 h-9 sm:w-12 sm:h-12 text-amber-300/90 shrink-0" />
               <div className="text-lg sm:text-2xl font-black text-slate-100">
-                重播本則
+                重聽這句
               </div>
               <div className="text-xs sm:text-sm text-slate-300 font-medium leading-tight">
                 長按或雙擊回{prevActionLabel}
@@ -1410,36 +1433,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               <div className="text-xs sm:text-sm text-slate-300 font-medium leading-tight">
                 點擊立即跳{nextActionLabel}
               </div>
-            </button>
-          </div>
-
-          {/* 4. Full-Width Bottom Blind-Touch Bar: Mark as Difficult / Due For Review */}
-          <div className={`relative z-20 px-3 sm:px-6 pb-4 pt-2 shrink-0 transition-opacity ${isTouchLocked ? 'opacity-40' : 'opacity-100'}`}>
-            <button
-              id="drive-hud-mark-review"
-              type="button"
-              aria-disabled={isTouchLocked}
-              onClick={handleMarkReviewTap}
-              className={`w-full min-h-[68px] sm:min-h-[76px] rounded-2xl border-2 font-black text-base sm:text-xl flex items-center justify-center gap-2.5 transition-colors touch-manipulation ${
-                isTouchLocked ? 'cursor-not-allowed' : 'cursor-pointer'
-              } ${
-                reviewJustMarked || isMarkedForReview
-                  ? 'bg-[#1f1705] border-amber-400 text-amber-200'
-                  : 'bg-[#050811] hover:bg-slate-900 active:bg-[#1f1705] border-amber-500/40 text-amber-300'
-              }`}
-            >
-              <Star
-                className={`w-6 h-6 shrink-0 ${
-                  reviewJustMarked || isMarkedForReview ? 'fill-amber-400 text-amber-400' : 'text-amber-400'
-                }`}
-              />
-              <span>
-                {reviewJustMarked
-                  ? '已加入今日待複習清單！'
-                  : isMarkedForReview
-                  ? '已標記待複習 · 再次點擊加強排程'
-                  : '沒聽懂，標記待複習'}
-              </span>
             </button>
           </div>
 

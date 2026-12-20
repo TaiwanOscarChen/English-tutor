@@ -30,6 +30,7 @@ import {
   encodeProgressSyncCode,
   restoreProgressBackup,
 } from '../utils/progressBackup';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface PreferencesDrawerProps {
   isOpen: boolean;
@@ -46,9 +47,9 @@ interface PreferencesDrawerProps {
 }
 
 const UNIFIED_SPEED_PRESETS = [
-  { value: 0.75, label: '慢速 0.75x', sub: '新手推薦' },
-  { value: 0.85, label: '舒適 0.85x', sub: '自然清晰' },
-  { value: 1.0, label: '標準 1.0x', sub: '原速流暢' },
+  { value: 0.75, label: '0.75x（慢速跟讀）', sub: '新手推薦' },
+  { value: 0.85, label: '0.85x（駕車預設）', sub: '自然清晰' },
+  { value: 1.0, label: '1.0x（正常語速）', sub: '原速流暢' },
 ] as const;
 
 const SHADOW_PAUSE_PRESETS = [2, 3, 5] as const;
@@ -449,7 +450,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             >
               <span className="flex items-center gap-2 text-xs font-black text-slate-200">
                 <HardDrive className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>進階：備份與還原</span>
+                <span>更多工具：備份、同步與離線安裝</span>
               </span>
               <ChevronDown
                 className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-150 ${
@@ -460,8 +461,9 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
 
             {isBackupExpanded && (
               <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-800/80 space-y-2.5">
+                <PWAInstallButton />
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  免費本機備份所有進度、連續天數、收藏、待複習與 AI 故事，換手機也能無痛還原。
+                  免費本機備份所有進度、收藏、我的現場生字、1/3/7 天複習排程與 AI 故事，換手機也能無痛還原。
                 </p>
 
                 <div className="grid grid-cols-2 gap-2">

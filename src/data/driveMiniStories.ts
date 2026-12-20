@@ -11,6 +11,7 @@ import { getSentenceKKPhonetic, getWordKKPhonetic } from '../utils/wordDictionar
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { INTEREST_STORY_DIALOGUES } from './interestDialoguesAndToeic';
+import { AOI_SMT_FIELD_DIALOGUES, inferContentDomain } from './fieldUpgradesData';
 
 export const AI_MINI_STORIES_STORAGE_KEY = 'fse_ai_mini_stories_v1';
 export const LAST_DAILY_STORY_DATE_KEY = 'fse_last_daily_story_date';
@@ -1280,8 +1281,14 @@ const RAW_30_MINI_STORIES: RawStorySeed[] = [
   },
 ];
 
-const HYDRATED_INTEREST_DIALOGUES: DriveMiniStory[] = INTEREST_STORY_DIALOGUES.map((story) => ({
+const hydrateDialogueStory = (story: DriveMiniStory): DriveMiniStory => ({
   ...story,
+  domain: inferContentDomain({
+    domain: story.domain,
+    theme: story.theme,
+    title: story.title,
+    text: story.summaryZh,
+  }),
   scenes: story.scenes.map((sc, idx) => {
     const base = hydrateStoryScene(
       {
@@ -1303,15 +1310,29 @@ const HYDRATED_INTEREST_DIALOGUES: DriveMiniStory[] = INTEREST_STORY_DIALOGUES.m
       stressText: sc.stressText || base.stressText,
     };
   }),
-}));
+});
+
+const HYDRATED_INTEREST_DIALOGUES: DriveMiniStory[] = INTEREST_STORY_DIALOGUES.map(hydrateDialogueStory);
+const HYDRATED_AOI_SMT_DIALOGUES: DriveMiniStory[] = AOI_SMT_FIELD_DIALOGUES.map(hydrateDialogueStory);
 
 /**
- * 42 篇內建雙語有聲迷你故事與雙人實戰對話（12 篇興趣與加薪雙人對話 + 30 篇經典 4 幕故事）
- * 完整涵蓋釣魚釣具、汽機車保養、電腦3C、找廁所點餐、夜市社交、職場加薪 Fun Facts、無塵室與重機週末，100% 離線 $0 運作。
+ * 44 篇內建雙語有聲迷你故事與雙人實戰對話（12 篇興趣與加薪對話 + 2 篇 AOI/SMT 實戰對話 + 30 篇經典故事）
+ * 嚴格標記 domain: 'hobby' | 'life' | 'fab'，100% 離線 $0 運作。
  */
 export const BUILTIN_MINI_STORIES: DriveMiniStory[] = [
   ...HYDRATED_INTEREST_DIALOGUES,
-  ...RAW_30_MINI_STORIES.map(hydrateMiniStory),
+  ...HYDRATED_AOI_SMT_DIALOGUES,
+  ...RAW_30_MINI_STORIES.map((raw) => {
+    const hydrated = hydrateMiniStory(raw);
+    return {
+      ...hydrated,
+      domain: inferContentDomain({
+        theme: hydrated.theme,
+        title: hydrated.title,
+        text: hydrated.summaryZh,
+      }),
+    };
+  }),
 ];
 
 // =========================================================================
@@ -1700,18 +1721,22 @@ export function normalizeAiMiniStory(
   const meta = MINI_STORY_THEME_META[theme] || MINI_STORY_THEME_META.cleanroom;
   const mmdd = formatTaiwanMonthDay(dateStr);
 
+  const resolvedSummaryZh =
+    String(raw.summaryZh ?? '').trim() || `結合今日實戰短句編寫的 4 幕${meta.label}有聲故事。`;
+
   return {
     id: `ai-story-${dateStr}-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(2, 5)}`,
     title,
     theme,
     themeLabel: meta.label,
     durationLabel: '約 2.5 分鐘',
-    summaryZh: String(raw.summaryZh ?? '').trim() || `結合今日實戰短句編寫的 4 幕${meta.label}有聲故事。`,
+    summaryZh: resolvedSummaryZh,
     keywordsZh: scenes.map((sc) => sc.keywordZh || ''),
     scenes,
     isDailyAi: true,
     dailyDate: dateStr,
-    dailyTag: `✨ 今日新故事 (${mmdd})`,
+    dailyTag: `今日新故事 (${mmdd})`,
+    domain: inferContentDomain({ theme, title: title || '', text: resolvedSummaryZh }),
     createdAt: Date.now(),
   };
 }
@@ -1838,7 +1863,7 @@ export async function requestBatchAiMiniStories(options: {
       seenTitle.add(key);
       normalized.push({
         ...st,
-        dailyTag: `🎲 ${topicMeta.label} (${formatTaiwanMonthDay(dateStr)})`,
+        dailyTag: `${topicMeta.label} (${formatTaiwanMonthDay(dateStr)})`,
       });
     }
 

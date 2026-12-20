@@ -8244,12 +8244,40 @@ export interface BilingualQueueSegment {
   rate?: number;
   pitch?: number;
   pauseAfterMs?: number;
+  speakerRole?: 'A' | 'B';
 }
 
 export interface BilingualQueueOptions {
   onStartSegment?: (index: number, segment: BilingualQueueSegment) => void;
   onComplete?: () => void;
   onCancel?: () => void;
+}
+
+/**
+ * 雙人對話角色聲線配對：
+ * - 若系統有 >= 2 種英文（en-US / en）聲線，自動指派角色 A 與角色 B 不同聲線
+ * - 若只有單一聲線，回傳 hasDistinctVoices: false，播放引擎將於角色切換時自動插入 400ms 自然停頓
+ */
+export function getDialogueRoleVoices(voices?: SpeechSynthesisVoice[]): {
+  voiceA: SpeechSynthesisVoice | null;
+  voiceB: SpeechSynthesisVoice | null;
+  hasDistinctVoices: boolean;
+} {
+  const pool = (voices && voices.length > 0 ? voices : getAllAvailableVoices()).filter((v) =>
+    /^en(-|_|$)/i.test(String(v.lang || ''))
+  );
+  if (pool.length === 0) {
+    return { voiceA: null, voiceB: null, hasDistinctVoices: false };
+  }
+  const sorted = [...pool].sort((a, b) => scoreEnglishVoice(b) - scoreEnglishVoice(a));
+  const voiceA = sorted[0] || null;
+  const voiceB =
+    sorted.find((v) => voiceA && v.voiceURI !== voiceA.voiceURI && v.name !== voiceA.name) || null;
+  return {
+    voiceA,
+    voiceB,
+    hasDistinctVoices: Boolean(voiceA && voiceB && voiceA.voiceURI !== voiceB.voiceURI),
+  };
 }
 
 /**
@@ -8299,16 +8327,21 @@ export function splitMixedBilingualSegments(
 
 /**
  * 嚴格中英分軌雙語朗讀佇列（$0 免費原生 Web Speech API）
- * - 切句前立刻 stopAllSpeech() 取消舊朗讀
+ * - 切句前立刻 stopAllSpeech() + speechSynthesis.cancel() 取消舊朗讀
  * - 自動將混排段拆為純 en-US / 純 zh-TW 子句依序播放
- * - 英文強制使用 findStandardEnglishVoice()、中文強制使用 findTaiwanChineseVoice()
- * - 自動套用中英音量平衡設定（en / zh）
+ * - 雙人對話支援角色 A/B 聲線自動區分（若僅 1 聲線自動補 400ms 停頓）
+ * - 內建 15 秒 Chrome / iOS Safari 靜音卡死看門狗自動恢復
  */
 export function speakBilingualQueue(
   segments: BilingualQueueSegment[],
   options?: BilingualQueueOptions
 ): { cancel: () => void; promise: Promise<boolean> } {
   stopAllSpeech();
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {}
   const sessionToken = beginSpeechSession();
   let locallyCancelled = false;
 
@@ -8316,6 +8349,11 @@ export function speakBilingualQueue(
     if (locallyCancelled) return;
     locallyCancelled = true;
     stopAllSpeech();
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {}
     options?.onCancel?.();
   };
 
@@ -8329,6 +8367,7 @@ export function speakBilingualQueue(
         lang: part.lang,
         rate: seg.rate,
         pitch: seg.pitch,
+        speakerRole: seg.speakerRole,
         pauseAfterMs: idx === splitParts.length - 1 ? seg.pauseAfterMs : 60,
       });
     });
@@ -8348,8 +8387,11 @@ export function speakBilingualQueue(
     const voices = getAllAvailableVoices();
     const enVoice = findStandardEnglishVoice(voices);
     const twVoice = findTaiwanChineseVoice(voices);
+    const roleVoices = getDialogueRoleVoices(voices);
     const balance = getBilingualVolumeBalance();
     const baseVolume = getPreferredSpeechVolume();
+
+    let prevSpeakerRole: 'A' | 'B' | undefined;
 
     for (let i = 0; i < expanded.length; i++) {
       if (locallyCancelled || !isSpeechSessionActive(sessionToken)) {
@@ -8358,6 +8400,21 @@ export function speakBilingualQueue(
 
       const seg = expanded[i];
       if (!seg.text) continue;
+
+      // 單聲線環境下，雙人對話角色切換自動加入 400ms 自然換人停頓
+      if (
+        seg.speakerRole &&
+        prevSpeakerRole &&
+        seg.speakerRole !== prevSpeakerRole &&
+        !roleVoices.hasDistinctVoices
+      ) {
+        await new Promise((r) => setTimeout(r, 400));
+        if (locallyCancelled || !isSpeechSessionActive(sessionToken)) return false;
+      }
+      if (seg.speakerRole) {
+        prevSpeakerRole = seg.speakerRole;
+      }
+
       options?.onStartSegment?.(i, seg);
 
       const completed = await new Promise<boolean>((resolve) => {
@@ -8368,13 +8425,16 @@ export function speakBilingualQueue(
         try {
           const utt = new SpeechSynthesisUtterance(seg.text);
           utt.lang = seg.lang;
-          const targetVoice = seg.lang === 'en-US' ? enVoice : twVoice;
+          let targetVoice: SpeechSynthesisVoice | null = seg.lang === 'en-US' ? enVoice : twVoice;
+          if (seg.lang === 'en-US' && seg.speakerRole && roleVoices.hasDistinctVoices) {
+            targetVoice = seg.speakerRole === 'B' ? roleVoices.voiceB : roleVoices.voiceA;
+          }
           if (targetVoice) {
             utt.voice = targetVoice;
           }
-          const defaultRate = seg.lang === 'en-US' ? 0.92 : 0.98;
+          const defaultRate = seg.lang === 'en-US' ? 0.85 : 0.96;
           utt.rate = Math.max(0.55, Math.min(1.5, seg.rate ?? defaultRate));
-          utt.pitch = Math.max(0.75, Math.min(1.25, seg.pitch ?? 1.0));
+          utt.pitch = Math.max(0.85, Math.min(1.15, seg.pitch ?? 1.0));
           const langGain = seg.lang === 'en-US' ? balance.en : balance.zh;
           utt.volume = Math.max(0.1, Math.min(1.0, baseVolume * langGain));
 
@@ -8383,13 +8443,22 @@ export function speakBilingualQueue(
             if (settled) return;
             settled = true;
             clearTimeout(watchdogTimer);
+            clearInterval(keepAliveInterval);
             resolve(ok);
           };
 
-          const watchdogMs = Math.max(12000, Math.min(28000, seg.text.length * 260 + 5000));
+          // Chrome / iOS Safari 防卡死看門狗：每 6 秒自動喚醒 paused 狀態，超過 15 秒未觸發 onend 則強制安全推進
+          const keepAliveInterval = setInterval(() => {
+            try {
+              if (synth.paused) synth.resume();
+            } catch {}
+          }, 6000);
+
+          const watchdogMs = Math.max(15000, Math.min(26000, seg.text.length * 240 + 6000));
           const watchdogTimer = setTimeout(() => {
             try {
               if (synth.paused) synth.resume();
+              synth.cancel();
             } catch {}
             finish(true);
           }, watchdogMs);
@@ -8425,5 +8494,6 @@ export function speakBilingualQueue(
 
   return { cancel, promise };
 }
+
 
 

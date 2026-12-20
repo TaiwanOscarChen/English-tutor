@@ -30,6 +30,7 @@ import { getWordFamily } from '../data/wordFamilies';
 import { PRESET_ARTICLES } from '../data/presetArticles';
 import { PRESET_LESSONS } from '../data/presetLessons';
 import { INTEREST_STORY_DIALOGUES, TOEIC_STARTER_QA_BANK } from '../data/interestDialoguesAndToeic';
+import { FIELD_3SEC_LOOKUP_BANK } from '../data/fieldUpgradesData';
 import { Article, Lesson, VocabItem } from '../types';
 import { speakEnglish } from '../utils/speech';
 import { playClickSound, playLaserScanSound } from '../utils/audioEffects';
@@ -135,7 +136,7 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
       list.push({ ...l, _sourceTag: tag });
     };
     (Array.isArray(aiDailyLessons) ? aiDailyLessons : []).forEach((l) =>
-      pushLesson(l, safeStr(l?.dailyTag) || '✨ 今日新句')
+      pushLesson(l, safeStr(l?.dailyTag) || '今日新句')
     );
     (Array.isArray(importedLessons) ? importedLessons : []).forEach((l) => pushLesson(l, '導入'));
     (Array.isArray(autoLessons) ? autoLessons : []).forEach((l) => pushLesson(l, '3天更新'));
@@ -487,6 +488,18 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
     );
   }).slice(0, 6);
 
+  // 7. 現場 3 秒開口速查（輸入中文關鍵字：左下、板彎、簡報結束、已確認、氣管、駐外、實驗設計...）
+  const matchedFieldLookup = useMemo(() => {
+    if (!query) return FIELD_3SEC_LOOKUP_BANK.slice(0, 4);
+    return FIELD_3SEC_LOOKUP_BANK.filter(
+      (item) =>
+        item.keywords.some((kw) => safeLower(kw).includes(query) || query.includes(safeLower(kw))) ||
+        safeLower(item.zhTitle).includes(query) ||
+        safeLower(item.naturalSpokenEn).includes(query) ||
+        safeLower(item.fabTermEn).includes(query)
+    ).slice(0, 6);
+  }, [query]);
+
   const flatHandlers: Array<() => void> = [
     ...quickActions.map((act) => () => {
       playLaserScanSound();
@@ -644,12 +657,12 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
 
         {/* Results List */}
         <div role="listbox" aria-label="搜尋結果" className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
-          {totalResultsCount === 0 ? (
+          {totalResultsCount === 0 && matchedFieldLookup.length === 0 ? (
             <div className="py-12 text-center text-slate-400 text-xs space-y-2">
               <Search className="w-8 h-8 mx-auto text-slate-600 opacity-50" />
               <p>查無符合 "{searchQuery}" 的晶圓廠術語或工具</p>
               <p className="text-[11px] text-slate-500">
-                試試輸入「Chamber」、「AOI」、「Sensor」、「LOTO」或使用上方 AI 拆句器
+                試試輸入「左下」、「板彎」、「簡報結束」、「已確認」、「Chamber」或「AOI」
               </p>
               {onOpenDecomposerModal && (
                 <button
@@ -668,6 +681,80 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
             </div>
           ) : (
             <>
+              {/* 現場 3 秒開口速查（中搜秒出：最自然 1 句口語 + 廠區精準詞 + 一鍵播音） */}
+              {matchedFieldLookup.length > 0 && (
+                <div data-testid="field-3sec-lookup-section" className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2">
+                    <span className="text-[11px] font-mono font-bold text-amber-300 uppercase tracking-wider">
+                      現場 3 秒開口速查（輸入：左下／板彎／簡報結束／已確認／氣管）
+                    </span>
+                    {!query && (
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {['左下', '板彎', '簡報結束', '已確認', '氣管'].map((kw) => (
+                          <button
+                            key={kw}
+                            type="button"
+                            onClick={() => setSearchQuery(kw)}
+                            className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-cyan-200 cursor-pointer"
+                          >
+                            {kw}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {matchedFieldLookup.map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-2xl bg-slate-950/95 border border-amber-400/35 flex flex-col justify-between gap-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-xs font-black text-amber-300">{item.zhTitle}</span>
+                            <div className="text-sm font-black text-white mt-0.5 leading-snug">
+                              {item.naturalSpokenEn}
+                            </div>
+                            <div className="text-[11px] text-cyan-300 font-mono mt-0.5">
+                              廠區精準詞：{item.fabTermEn}（{item.fabTermZh}）
+                            </div>
+                            {item.avoidNoteZh && (
+                              <div className="text-[10px] text-rose-300/90 mt-0.5">
+                                {item.avoidNoteZh}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex flex-col gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playClickSound();
+                                speakEnglish(item.naturalSpokenEn, speechSpeed);
+                              }}
+                              aria-label={`播放 ${item.zhTitle}`}
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>播音</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                playClickSound();
+                                speakEnglish(item.naturalSpokenEn, 0.75);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[10px] font-mono font-bold cursor-pointer"
+                            >
+                              0.75x
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Quick Actions */}
               {quickActions.length > 0 && (
                 <div className="space-y-1.5">
