@@ -97,7 +97,7 @@ export const LaserMatchGame: React.FC<LaserMatchGameProps> = ({
   currentLesson,
   allLessons = [],
   vocabList,
-  speechSpeed = 0.85,
+  speechSpeed = 0.75,
   dailyPack,
   onAllMatched,
   onWrongMatch,

@@ -70,7 +70,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
   isOpen,
   onClose,
   speechSpeed,
-  reviewedVocabIds,
+  reviewedVocabIds = [],
   onToggleVocabReviewed,
   isSimulatedOffline,
   onToggleSimulatedOffline
@@ -523,7 +523,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
   };
 
   const reviewedProgress = Math.round(
-    (reviewedVocabIds.length / FAB_VOCAB.length) * 100
+    ((reviewedVocabIds?.length ?? 0) / Math.max(1, FAB_VOCAB.length)) * 100
   );
 
   return (
@@ -1273,7 +1273,7 @@ export const OfflineCacheModal: React.FC<OfflineCacheModalProps> = ({
                       {/* Speed Presets */}
                       <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-2xl border border-slate-800 text-xs tabular-nums">
                         <span className="text-slate-400 font-bold ml-1 text-[11px]">語速:</span>
-                        {[0.7, 0.85, 1.0, 1.15].map((spd) => (
+                        {[0.65, 0.75, 0.9, 1.0].map((spd) => (
                           <button
                             key={spd}
                             type="button"

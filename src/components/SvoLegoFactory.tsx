@@ -55,7 +55,7 @@ interface SvoLegoFactoryProps {
   speechSpeed?: number;
 }
 
-export const SvoLegoFactory: React.FC<SvoLegoFactoryProps> = ({ speechSpeed = 0.85 }) => {
+export const SvoLegoFactory: React.FC<SvoLegoFactoryProps> = ({ speechSpeed = 0.75 }) => {
   const [verbIdx, setVerbIdx] = useState<number>(0);
   const [objIdx, setObjIdx] = useState<number>(0);
   const [compIdx, setCompIdx] = useState<number>(0);

@@ -518,7 +518,7 @@ export const ShiftHandoverTimedDrillModal: React.FC<ShiftHandoverTimedDrillModal
                       </div>
                       <button
                         type="button"
-                        onClick={() => speakEnglish(stage.sampleEn, 0.85)}
+                        onClick={() => speakEnglish(stage.sampleEn, 0.75)}
                         className="px-2 py-0.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-cyan-300 font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Volume2 className="w-3 h-3" />

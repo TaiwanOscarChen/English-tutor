@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DriveStoryScript, PlaylistItem } from '../utils/drivingAudioPlayer';
 import { isAnySpeechPlaying, speakEnglish } from '../utils/speech';
+import { useKaraokeSync } from '../utils/speechEngine';
 import { getSentenceKKPhonetic, lookupWordDefinition } from '../utils/wordDictionary';
 import { convertPhoneticToZhuyin } from '../utils/zhuyinHelper';
 import { getMandarinPhoneticFromSentence } from '../utils/lessonSentenceHelper';
@@ -401,7 +402,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevOverflow === 'hidden' ? '' : prevOverflow;
     };
   }, [isOpen]);
 
@@ -443,6 +444,47 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       }
     };
   }, [isOpen, isPlaying]);
+
+  const karaoke = useKaraokeSync();
+
+  const renderHudKaraokeEnglish = useCallback(
+    (sentence: string) => {
+      const clean = String(sentence || '');
+      if (!clean) return null;
+      const isEnActive =
+        karaoke.isSpeaking &&
+        (karaoke.lang === 'en-US' || karaoke.lang === 'en-GB') &&
+        karaoke.currentWordIndex >= 0;
+      if (!isEnActive) return clean;
+      const tokens = clean.split(/(\s+)/);
+      let wordIdx = 0;
+      return tokens.map((tok, i) => {
+        if (!/[A-Za-z0-9]/.test(tok)) {
+          return <React.Fragment key={i}>{tok}</React.Fragment>;
+        }
+        const idx = wordIdx++;
+        const isCurrent = idx === karaoke.currentWordIndex;
+        const isPast = idx < karaoke.currentWordIndex;
+        return (
+          <span
+            key={i}
+            className={
+              isCurrent
+                ? 'bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded-xl shadow-sm transition-colors'
+                : isPast
+                ? 'text-amber-200 transition-colors'
+                : 'transition-colors'
+            }
+          >
+            {tok}
+          </span>
+        );
+      });
+    },
+    [karaoke.isSpeaking, karaoke.lang, karaoke.currentWordIndex]
+  );
+
+  const isHudZhSpeaking = karaoke.isSpeaking && karaoke.lang === 'zh-TW';
 
   const showWhisper = useCallback((msg: string) => {
     setWhisperText(msg);
@@ -860,15 +902,6 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (!isOpen || typeof document === 'undefined') return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen]);
-
   if (typeof document === 'undefined') return null;
 
   const displayEnglish =
@@ -880,7 +913,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   const ringCircumference = 2 * Math.PI * ringRadius;
   const safeTotalEcho = Math.max(1, echoTotalSeconds);
   const echoRatio =
-    isEchoCountdown !== null
+    typeof isEchoCountdown === 'number' && Number.isFinite(isEchoCountdown)
       ? Math.max(0, Math.min(1, isEchoCountdown / safeTotalEcho))
       : 0;
   const ringOffset = ringCircumference * (1 - echoRatio);
@@ -1167,20 +1200,28 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                         </span>
                       </div>
                       <div className={`font-en text-4xl sm:text-5xl md:text-6xl font-black ${hudEnglishColorClass} leading-tight tracking-[0.015em] text-balance`}>
-                        {activeChannelHud.activeVariation.en}
+                        {renderHudKaraokeEnglish(activeChannelHud.activeVariation.en)}
                       </div>
-                      <div className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug ${hudChineseColorClass}`}>
+                      <div
+                        className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} ${
+                          isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
+                        }`}
+                      >
                         {activeChannelHud.activeVariation.zh}
                       </div>
                     </div>
                   ) : nowPlaying.phase === 'host' ? (
                     <>
-                      <div className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug ${hudChineseColorClass} text-balance`}>
+                      <div
+                        className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
+                          isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
+                        }`}
+                      >
                         {nowPlaying.displayZh || nowPlaying.spokenText}
                       </div>
                       {nowPlaying.displayEn && (
                         <div className={`font-en text-lg sm:text-xl ${hudEnglishColorClass} font-bold`}>
-                          {nowPlaying.displayEn}
+                          {renderHudKaraokeEnglish(nowPlaying.displayEn)}
                         </div>
                       )}
                     </>
@@ -1197,21 +1238,23 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     </div>
                   ) : (
                     <>
-                      {/* Primary English Sentence (Car HUD Extra-Large: 36px -> 48px -> 60px) */}
+                      {/* Primary English Sentence (Car HUD Extra-Large + Karaoke Word-by-Word Highlight) */}
                       {nowPlaying.displayEn && (
                         <div
                           data-testid="hud-primary-english"
                           className={`font-en text-4xl sm:text-5xl md:text-6xl font-black ${hudEnglishColorClass} leading-tight tracking-[0.01em] text-balance`}
                         >
-                          {nowPlaying.displayEn}
+                          {renderHudKaraokeEnglish(nowPlaying.displayEn)}
                         </div>
                       )}
 
-                      {/* Primary Chinese Translation (Car HUD Extra-Large: 24px -> 30px -> 36px) */}
+                      {/* Primary Chinese Translation (Car HUD Extra-Large + Active ZH Glow) */}
                       {nowPlaying.displayZh && (
                         <div
                           data-testid="hud-primary-chinese"
-                          className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug ${hudChineseColorClass} text-balance`}
+                          className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
+                            isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
+                          }`}
                         >
                           {nowPlaying.displayZh}
                         </div>
@@ -1244,18 +1287,36 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     data-testid="hud-primary-english"
                     className={`font-en text-4xl sm:text-5xl md:text-6xl font-black ${hudEnglishColorClass} leading-tight tracking-[0.01em] text-balance`}
                   >
-                    {displayEnglish}
+                    {renderHudKaraokeEnglish(displayEnglish)}
                   </div>
                   {displayChinese && (
                     <div
                       data-testid="hud-primary-chinese"
-                      className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug ${hudChineseColorClass} text-balance`}
+                      className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
+                        isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
+                      }`}
                     >
                       {displayChinese}
                     </div>
                   )}
                 </>
               )}
+
+              {/* HUD Live Karaoke Playback Progress Bar */}
+              <div className="mx-auto max-w-2xl w-full pt-1">
+                <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-800/80">
+                  <div
+                    className={`h-full transition-all duration-100 rounded-full ${
+                      isHudZhSpeaking ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                    style={{
+                      width: karaoke.isSpeaking
+                        ? `${Math.max(5, Math.min(100, karaoke.progress))}%`
+                        : '0%',
+                    }}
+                  />
+                </div>
+              </div>
 
               {currentStepPrompt && (
                 <div className="text-sm sm:text-base font-mono text-slate-200 truncate">

@@ -90,7 +90,8 @@ const ARRAY_STORAGE_KEYS = new Set([
   'fse_ai_tutor_messages',
   'fse_weakness_vocab_v1',
   'fse_ai_daily_units',
-  'fse_ai_mini_stories_v1'
+  'fse_ai_mini_stories_v1',
+  'fse_custom_field_cards_v1'
 ]);
 
 const OBJECT_STORAGE_KEYS = new Set([
@@ -107,7 +108,13 @@ const OBJECT_STORAGE_KEYS = new Set([
   'fse_shadowing_scores_v1',
   'fse_pronunciation_analytics_v1',
   'fse_daily_engine_state',
-  'fse_daily_pack_v1'
+  'fse_daily_pack_v1',
+  'fse_drive_stats_v1',
+  'fse_drive_resume_checkpoint_v1',
+  'fse_career_xp_v1',
+  'fse_weekly_growth_freeze_v1',
+  'fse_bilingual_volume_balance_v1',
+  'fse_drive_curriculum_rotation_v1'
 ]);
 
 /**

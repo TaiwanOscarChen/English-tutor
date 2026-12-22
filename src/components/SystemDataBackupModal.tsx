@@ -170,7 +170,7 @@ export const SystemDataBackupModal: React.FC<SystemDataBackupModalProps> = ({
       noteTimestamps,
       pronunciationAnalytics: loadPronunciationAnalytics(),
       weaknessVocabList: loadWeaknessVocabList(),
-      speechSpeed: getStoredGlobalSpeechSpeed(0.85),
+      speechSpeed: getStoredGlobalSpeechSpeed(0.75),
       noiseSuppressionConfig: getStoredNoiseSuppressionConfig(),
     };
   };

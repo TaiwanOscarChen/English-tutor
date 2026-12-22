@@ -232,7 +232,7 @@ export const QuickCheatSheetModal: React.FC<QuickCheatSheetModalProps> = ({
   const [selectedTag, setSelectedTag] = useState<string>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
-  const [activeSpeed, setActiveSpeed] = useState<number>(initialSpeed || 0.85);
+  const [activeSpeed, setActiveSpeed] = useState<number>(initialSpeed || 0.75);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -413,7 +413,7 @@ export const QuickCheatSheetModal: React.FC<QuickCheatSheetModalProps> = ({
               {/* Speed Buttons */}
               <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 px-1.5 py-1 rounded-xl shrink-0">
                 <span className="text-[10px] text-slate-400 font-bold px-1 hidden md:inline">語速:</span>
-                {[0.7, 0.85, 1.0].map((spd) => (
+                {[0.65, 0.75, 0.9].map((spd) => (
                   <button
                     key={spd}
                     type="button"
@@ -428,7 +428,7 @@ export const QuickCheatSheetModal: React.FC<QuickCheatSheetModalProps> = ({
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
-                    {spd === 0.7 ? '0.7x 慢' : spd === 0.85 ? '0.85x 標' : '1.0x 快'}
+                    {spd === 0.65 ? '0.65x 慢' : spd === 0.75 ? '0.75x 標' : '0.90x 順'}
                   </button>
                 ))}
               </div>

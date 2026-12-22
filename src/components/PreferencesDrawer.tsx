@@ -47,9 +47,9 @@ interface PreferencesDrawerProps {
 }
 
 const UNIFIED_SPEED_PRESETS = [
-  { value: 0.75, label: '0.75x（慢速跟讀）', sub: '新手推薦' },
-  { value: 0.85, label: '0.85x（駕車預設）', sub: '自然清晰' },
-  { value: 1.0, label: '1.0x（正常語速）', sub: '原速流暢' },
+  { value: 0.65, label: '0.65x（超慢清晰）', sub: '逐字聽清' },
+  { value: 0.75, label: '0.75x（舒適慢速）', sub: '推薦預設' },
+  { value: 0.9, label: '0.90x（自然標準）', sub: '流暢進階' },
 ] as const;
 
 const SHADOW_PAUSE_PRESETS = [2, 3, 5] as const;
@@ -99,6 +99,12 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
       const driveRaw = localStorage.getItem('fse_drive_prefs_v1');
       const parsed = driveRaw ? JSON.parse(driveRaw) : {};
       localStorage.setItem('fse_drive_prefs_v1', JSON.stringify({ ...parsed, speed: nextSpeed }));
+      const driveV3Raw = localStorage.getItem('fse_drive_prefs_v3');
+      const parsedV3 = driveV3Raw ? JSON.parse(driveV3Raw) : {};
+      localStorage.setItem(
+        'fse_drive_prefs_v3',
+        JSON.stringify({ ...parsedV3, speedMultiplier: nextSpeed })
+      );
       localStorage.setItem('fse_shadowing_speed_v1', String(nextSpeed));
       window.dispatchEvent(
         new CustomEvent('fse-global-speed-applied', { detail: { speed: nextSpeed } })
@@ -114,13 +120,13 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
 
   const handleResetOptimalDefaults = () => {
     playSuccess();
-    applyUnifiedSpeed(0.85);
+    applyUnifiedSpeed(0.75);
     setVolumeBalance(DEFAULT_BILINGUAL_VOLUME_BALANCE);
     const updatedPause = setUnifiedShadowPauseSec(3);
     setShadowPauseSecState(updatedPause);
     setStatusNotice({
       kind: 'success',
-      text: '已還原最佳預設：語速 0.85x、英文 100% / 中文 85%、跟讀停頓 3 秒（Flat 0dB 原音）',
+      text: '已還原最佳預設：語速 0.75x、英文 100% / 中文 85%、跟讀停頓 3 秒（Flat 0dB 原音）',
     });
   };
 

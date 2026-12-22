@@ -14,7 +14,7 @@ export const DailyGoalNotification: React.FC<DailyGoalNotificationProps> = ({
   streakCount,
   onGoalCompleted,
   dailySentence = "I fix the motor.",
-  speechSpeed = 0.85
+  speechSpeed = 0.75
 }) => {
   const [completedToday, setCompletedToday] = useState<boolean>(false);
   const [dismissed, setDismissed] = useState<boolean>(false);

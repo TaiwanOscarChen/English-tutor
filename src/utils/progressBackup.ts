@@ -16,6 +16,7 @@ export interface ProgressBackupMeta {
   srsCount: number;
   notesCount: number;
   aiStoriesCount: number;
+  customOverridesCount?: number;
 }
 
 export interface ProgressBackupPayload {
@@ -83,6 +84,7 @@ export function createProgressBackupPayload(storage?: Storage): ProgressBackupPa
   const srsCount = safeJsonCount(keys['fse_srs_scheduler_v1']);
   const notesCount = safeJsonCount(keys['fse_lesson_notes']);
   const aiStoriesCount = safeJsonCount(keys['fse_ai_generated_stories_v1']);
+  const customOverridesCount = safeJsonCount(keys['fse_card_custom_overrides_v1']);
 
   return {
     schemaVersion: PROGRESS_BACKUP_SCHEMA_VERSION,
@@ -95,6 +97,7 @@ export function createProgressBackupPayload(storage?: Storage): ProgressBackupPa
       srsCount,
       notesCount,
       aiStoriesCount,
+      customOverridesCount,
     },
     keys,
   };

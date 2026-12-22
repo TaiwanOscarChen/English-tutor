@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -39,13 +39,21 @@ import {
   playSuccessChime,
 } from '../utils/audioEffects';
 import { DialogueRolePlayStage } from './DialogueRolePlayStage';
+import { InteractiveLearningModePanel } from './InteractiveLearningModePanel';
+import { SentenceDomain } from '../utils/interactiveChunkBuilder';
+import {
+  SPEECH_RATE_CONFIG,
+  formatStorySceneBadge,
+  getStorySceneCount,
+} from '../data/ssotAppConfig';
+import { StoryThreeStepBar } from './StoryThreeStepBar';
 
 const FLUENCY_ROUNDS = [
   {
     round: 1,
     seconds: 20,
     title: '第 1 輪（20 秒）',
-    guidance: '慢慢看詞順完 4 句，不用急，先把故事脈絡說出來。',
+    guidance: '慢慢看詞順完全部段落，不用急，先把故事脈絡說出來。',
     badgeClass: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50',
     ringColor: '#22d3ee',
   },
@@ -61,7 +69,7 @@ const FLUENCY_ROUNDS = [
     round: 3,
     seconds: 10,
     title: '第 3 輪（10 秒）',
-    guidance: '最後衝刺！流利脫口說完 4 句就立刻過關慶祝！',
+    guidance: '最後衝刺！流利脫口說完整篇故事就立刻過關慶祝！',
     badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50',
     ringColor: '#34d399',
   },
@@ -150,6 +158,17 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
   const safeIdx = stories.length > 0 ? Math.min(activeStoryIndex, stories.length - 1) : 0;
   const activeStory = stories[safeIdx] || stories[0];
   const activeScene = activeStory?.scenes?.[activeSceneIndex] || activeStory?.scenes?.[0];
+
+  const sceneCardRefs = useRef<Array<HTMLDivElement | null>>([]);
+
+  // Smoothly auto-scroll active scene into viewport center when story playback advances
+  useEffect(() => {
+    if (!isPlaying) return;
+    const el = sceneCardRefs.current[activeSceneIndex];
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeSceneIndex, isPlaying, activeStory?.id]);
 
   // Reset per-scene answer reveals & fluency challenge when switching to another story
   useEffect(() => {
@@ -340,10 +359,10 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   ? 'bg-indigo-400 text-slate-950 border-indigo-300 shadow-md shadow-indigo-500/30'
                   : 'bg-indigo-950/70 hover:bg-indigo-900/70 border-indigo-500/45 text-indigo-200'
               }`}
-              title="0.85x 柔聲語速、關閉叮咚提示音、播完今日 1 篇（約 2–3 分鐘）自動靜音停止"
+              title="0.68x 柔聲語速、關閉叮咚提示音、播完今日 1 篇（約 2–3 分鐘）自動靜音停止"
             >
               <Moon className="w-3.5 h-3.5 shrink-0" />
-              <span>{isBedtimeMode ? '睡前模式中 (0.85x·1篇即停)' : '睡前 3 分鐘'}</span>
+              <span>{isBedtimeMode ? '睡前模式中 (0.68x·1篇即停)' : '睡前 3 分鐘'}</span>
             </button>
           </div>
         </div>
@@ -490,8 +509,8 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                 }`}
               >
                 {activeRound === 1
-                  ? `說書 · 第 ${activeSceneIndex + 1}/4 幕`
-                  : `過電影 · 第 ${activeSceneIndex + 1}/4 幕`}
+                  ? `說書 · ${formatStorySceneBadge(activeSceneIndex, getStorySceneCount(activeStory))}`
+                  : `過電影 · ${formatStorySceneBadge(activeSceneIndex, getStorySceneCount(activeStory))}`}
               </span>
               <span className="text-xs font-mono text-slate-400">
                 {activeStory.durationLabel}{isBedtimeMode ? ' · 靜音助眠' : ''}
@@ -513,20 +532,62 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             <Volume2 className={`w-4 h-4 shrink-0 ${isPlaying ? 'text-amber-300' : 'text-slate-400'}`} />
             <span>
               {isPlaying
-                ? `播音中 · 第 ${activeSceneIndex + 1}/4 幕`
+                ? `播音中 · ${formatStorySceneBadge(activeSceneIndex, getStorySceneCount(activeStory))}`
                 : '按下方「播放」開始'}
             </span>
           </div>
         </div>
 
-        {/* Active Scene Large Car-Readable Hero Spotlight (100% locked to current audio scene & protagonist) */}
+        {/* 故事 3 步驟流程條（隨播放進度自動亮起對應階段，把英文綁定動作記憶） */}
+        <StoryThreeStepBar
+          currentIndex={activeSceneIndex}
+          totalSteps={getStorySceneCount(activeStory)}
+          themeOrDomain={activeStory.theme}
+          onSelectStage={(stageIdx) => {
+            const total = getStorySceneCount(activeStory);
+            if (total <= 0) return;
+            playClickSound();
+            const targetScene =
+              stageIdx === 0 ? 0 : stageIdx === 2 ? Math.max(0, total - 1) : Math.min(1, total - 1);
+            onJumpToScene(targetScene);
+          }}
+        />
+
+        {/* Active Scene Large Car-Readable Hero Spotlight (Karaoke Bilingual Sync + 5 Interactive Learning Modes) */}
         {!isKeywordRetellMode && !isFluencyMode && activeScene && (() => {
           const heroAdapted = getAdaptedSceneDetails(activeScene, protagonist);
+          const storyDomain: SentenceDomain =
+            activeStory.theme === 'cleanroom' || activeStory.theme === 'workplace'
+              ? 'fab'
+              : activeStory.theme === 'moto'
+              ? 'hobby'
+              : 'life';
+          const nextScene =
+            activeStory.scenes[activeSceneIndex + 1] || activeStory.scenes[0];
+          const nextAdapted = nextScene ? getAdaptedSceneDetails(nextScene, protagonist) : null;
+          const dialoguePair =
+            nextAdapted && nextScene !== activeScene
+              ? [
+                  {
+                    speaker: 'A' as const,
+                    speakerLabel: `第 ${activeSceneIndex + 1} 幕（系統朗讀 A）`,
+                    en: heroAdapted.english,
+                    zh: heroAdapted.chinese,
+                  },
+                  {
+                    speaker: 'B' as const,
+                    speakerLabel: `第 ${((activeSceneIndex + 1) % activeStory.scenes.length) + 1} 幕（換你接力 B）`,
+                    en: nextAdapted.english,
+                    zh: nextAdapted.chinese,
+                  },
+                ]
+              : undefined;
+
           return (
-            <div className="rounded-2xl bg-slate-950/90 border border-amber-400/40 p-4 sm:p-5 space-y-2.5">
+            <div className="rounded-2xl bg-slate-950/90 border border-amber-400/40 p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="px-2.5 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-xs sm:text-sm font-black font-mono">
-                  現在播放 · 第 {activeSceneIndex + 1}/4 幕
+                  現在播放 · {formatStorySceneBadge(activeSceneIndex, getStorySceneCount(activeStory))}
                 </span>
                 <span className="text-xs sm:text-sm text-slate-300 font-bold">
                   {activeScene.speakerRole === 'partner' ? '搭檔聲線' : '主角聲線'}
@@ -537,18 +598,15 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   {activeScene.narrationZh}
                 </p>
               )}
-              <div className="font-en text-3xl sm:text-4xl font-black text-white leading-snug">
-                {heroAdapted.english}
-              </div>
-              <div className="text-xl sm:text-2xl font-bold text-amber-300 leading-snug">
-                {heroAdapted.chinese}
-              </div>
-              {(heroAdapted.kk || heroAdapted.phonetic) && (
-                <div className="text-sm sm:text-base font-mono text-slate-200 flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
-                  {heroAdapted.kk && <span className="text-cyan-300 font-bold">{heroAdapted.kk}</span>}
-                  {heroAdapted.phonetic && <span>{heroAdapted.phonetic}</span>}
-                </div>
-              )}
+              <InteractiveLearningModePanel
+                english={heroAdapted.english}
+                chinese={heroAdapted.chinese}
+                kk={heroAdapted.kk}
+                phonetic={heroAdapted.phonetic}
+                domain={storyDomain}
+                dialogueLines={dialoguePair}
+                isParentPlaying={isPlaying}
+              />
             </div>
           );
         })()}
@@ -597,7 +655,10 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                           onChangeProtagonist(opt.id);
                           const previewEn = getAdaptedSceneDetails(activeScene, opt.id).english;
                           if (!isPlaying && previewEn) {
-                            speakEnglish(previewEn, isBedtimeMode ? 0.85 : 0.92);
+                            speakEnglish(
+                              previewEn,
+                              isBedtimeMode ? SPEECH_RATE_CONFIG.BEDTIME : SPEECH_RATE_CONFIG.COMFORT_DRIVE
+                            );
                           }
                         }}
                         className={`px-3 py-1 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
@@ -646,7 +707,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                   ? 'bg-cyan-400 text-slate-950 border-cyan-300 shadow-sm shadow-cyan-500/25'
                   : 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 border-cyan-400/50'
               }`}
-              title="3 步驟沉浸式實戰對話：15秒故事開場 → A/B 雙人示範 → 換我演主角開口對練（支援 0.85x 慢速與重練）"
+              title="3 步驟沉浸式實戰對話：15秒故事開場 → A/B 雙人示範 → 換我演主角開口對練（支援 0.65x 超慢與重練）"
             >
               <Mic className="w-3.5 h-3.5 shrink-0" />
               <span>{isDialogueRolePlayMode ? '收合實戰對話' : '換我演主角對練'}</span>
@@ -782,7 +843,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             )}
             <span className="truncate">
               {activeRound === 2 && isPlaying
-                ? '閉眼過電影，你一定全聽得懂 — 4 句純英連播中'
+                ? `閉眼過電影，你一定全聽得懂 — ${getStorySceneCount(activeStory)} 句純英連播中`
                 : (stepPrompt || '').replace(/^(?:📻|🔊|📖|🎧|🎙️|🎬|⚡)\s*/, '')}
             </span>
           </span>
@@ -866,7 +927,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                       20 → 15 → 10 秒流利度三輪過關！
                     </h4>
                     <p className="text-xs text-slate-300">
-                      你剛剛用 3 輪加速把《{activeStory.title}》自然講完，這 4 句英文已經轉成口語反射！
+                      你剛剛用 3 輪加速把《{activeStory.title}》自然講完，這 {getStorySceneCount(activeStory)} 句英文已經轉成口語反射！
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1052,6 +1113,9 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
             return (
               <div
                 key={`${activeStory.id}-scene-${scene.sceneIndex}`}
+                ref={(el) => {
+                  sceneCardRefs.current[sIdx] = el;
+                }}
                 onClick={() => {
                   if (!isKeywordRetellMode) {
                     playClickSound();
@@ -1092,7 +1156,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                         e.stopPropagation();
                         playClickSound();
                         setRevealedSceneMap((prev) => ({ ...prev, [sIdx]: true }));
-                        speakEnglish(adapted.english, isBedtimeMode ? 0.85 : 0.9);
+                        speakEnglish(adapted.english, isBedtimeMode ? 0.68 : 0.75);
                       }}
                       className={`px-2.5 py-1 rounded-lg border text-xs font-black flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors ${
                         revealedSceneMap[sIdx]
@@ -1109,7 +1173,7 @@ export const DriveMiniStoryPanel: React.FC<DriveMiniStoryPanelProps> = ({
                       onClick={(e) => {
                         e.stopPropagation();
                         playClickSound();
-                        speakEnglish(adapted.english, isBedtimeMode ? 0.85 : 0.85);
+                        speakEnglish(adapted.english, isBedtimeMode ? 0.68 : 0.75);
                       }}
                       className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 cursor-pointer shrink-0"
                       title="單獨聽這句英文"

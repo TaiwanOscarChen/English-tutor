@@ -89,7 +89,7 @@ export function collectLocalSyncPayload() {
     const pronunciationAnalytics = loadPronunciationAnalytics();
     const weaknessVocabList = loadWeaknessVocabList();
     const noteTimestamps = safeParseJson<Record<string, number>>(localStorage.getItem('fse_note_timestamps_v1'), {});
-    const speechSpeed = getStoredGlobalSpeechSpeed(0.85);
+    const speechSpeed = getStoredGlobalSpeechSpeed(0.75);
     const speechSpeedUpdatedAt = Number(localStorage.getItem('fse_speech_speed_updated_at')) || 0;
 
     return {

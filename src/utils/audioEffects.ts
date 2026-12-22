@@ -1,7 +1,37 @@
 // Web Audio API Sound Effects Synthesizer for High-Tech Cleanroom Interactive UI
 import { getCarAudioOutputNode, isDriveModeAudioActive } from './carAudioBooster';
+import { AUDIO_CUE_POLICY } from '../data/ssotAppConfig';
 
 export type AmbientSoundType = 'fan' | 'alarm' | 'silent';
+
+/**
+ * 全站提示音統一柔化包絡線：
+ * - 音量嚴格鎖定 <= AUDIO_CUE_POLICY.MAX_GAIN (0.095 < 0.1)
+ * - 固定 30ms 淡入 + 30ms 淡出，消除爆音與車機刺耳感
+ */
+function applyGentleCueEnvelope(
+  gainNode: GainNode,
+  startTime: number,
+  totalDurationSec: number,
+  requestedPeakGain: number
+): number {
+  const safePeak = Math.max(
+    AUDIO_CUE_POLICY.MIN_ENVELOPE_GAIN * 2,
+    Math.min(AUDIO_CUE_POLICY.MAX_GAIN, requestedPeakGain)
+  );
+  const fade = AUDIO_CUE_POLICY.FADE_SEC; // 0.03s = 30ms
+  const safeDur = Math.max(fade * 2 + 0.012, totalDurationSec);
+  const fadeOutStart = Math.max(startTime + fade, startTime + safeDur - fade);
+  const endTime = startTime + safeDur;
+
+  gainNode.gain.setValueAtTime(AUDIO_CUE_POLICY.MIN_ENVELOPE_GAIN, startTime);
+  gainNode.gain.linearRampToValueAtTime(safePeak, startTime + fade);
+  if (fadeOutStart > startTime + fade + 0.002) {
+    gainNode.gain.setValueAtTime(safePeak, fadeOutStart);
+  }
+  gainNode.gain.linearRampToValueAtTime(AUDIO_CUE_POLICY.MIN_ENVELOPE_GAIN, endTime);
+  return endTime;
+}
 
 let audioCtx: AudioContext | null = null;
 let masterGainNode: GainNode | null = null;
@@ -52,7 +82,7 @@ export function getAudioContext(): AudioContext | null {
         masterCompressorNode.release.setValueAtTime(0.2, createdCtx.currentTime);
 
         masterGainNode = createdCtx.createGain();
-        masterGainNode.gain.setValueAtTime(1.45, createdCtx.currentTime); // 145% 響度深度放大
+        masterGainNode.gain.setValueAtTime(1.0, createdCtx.currentTime); // 溫和標準增益，配合 0.1 上限防車機刺耳
 
         masterCompressorNode.connect(masterGainNode);
         masterGainNode.connect(createdCtx.destination);
@@ -224,21 +254,21 @@ export function playClickSound(): void {
   if (!ctx) return;
 
   try {
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    
+
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(520, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(260, ctx.currentTime + 0.018);
-    
-    gain.gain.setValueAtTime(0.05, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.018);
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(300, now + 0.072);
+
+    const endTime = applyGentleCueEnvelope(gain, now, 0.075, 0.045);
 
     osc.connect(gain);
     gain.connect(getMasterAudioDestination(ctx));
 
-    osc.start();
-    osc.stop(ctx.currentTime + 0.018);
+    osc.start(now);
+    osc.stop(endTime + 0.005);
   } catch (e) {}
 }
 
@@ -249,21 +279,21 @@ export function playWaferSnapSound(): void {
   if (!ctx) return;
 
   try {
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(460, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.045);
+    osc.frequency.setValueAtTime(460, now);
+    osc.frequency.exponentialRampToValueAtTime(840, now + 0.08);
 
-    gain.gain.setValueAtTime(0.1, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.045);
+    const endTime = applyGentleCueEnvelope(gain, now, 0.085, 0.075);
 
     osc.connect(gain);
     gain.connect(getMasterAudioDestination(ctx));
 
-    osc.start();
-    osc.stop(ctx.currentTime + 0.045);
+    osc.start(now);
+    osc.stop(endTime + 0.005);
   } catch (e) {}
 }
 
@@ -276,30 +306,28 @@ export function playSuccessChime(): void {
   try {
     const now = ctx.currentTime;
     const dest = getMasterAudioDestination(ctx);
-    
+
     // First note E5
     const osc1 = ctx.createOscillator();
     const gain1 = ctx.createGain();
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(659.25, now);
-    gain1.gain.setValueAtTime(0.14, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    const end1 = applyGentleCueEnvelope(gain1, now, 0.22, 0.08);
     osc1.connect(gain1);
     gain1.connect(dest);
     osc1.start(now);
-    osc1.stop(now + 0.24);
+    osc1.stop(end1 + 0.005);
 
     // Second note B5
     const osc2 = ctx.createOscillator();
     const gain2 = ctx.createGain();
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(987.77, now + 0.08);
-    gain2.gain.setValueAtTime(0.16, now + 0.08);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    const end2 = applyGentleCueEnvelope(gain2, now + 0.08, 0.26, 0.085);
     osc2.connect(gain2);
     gain2.connect(dest);
     osc2.start(now + 0.08);
-    osc2.stop(now + 0.36);
+    osc2.stop(end2 + 0.005);
   } catch (e) {}
 }
 
@@ -310,27 +338,27 @@ export function playLaserScanSound(): void {
   if (!ctx) return;
 
   try {
+    const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
 
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(640, ctx.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.035);
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(860, now + 0.075);
 
-    gain.gain.setValueAtTime(0.045, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.035);
+    const endTime = applyGentleCueEnvelope(gain, now, 0.08, 0.045);
 
     osc.connect(gain);
     gain.connect(getMasterAudioDestination(ctx));
 
-    osc.start();
-    osc.stop(ctx.currentTime + 0.035);
+    osc.start(now);
+    osc.stop(endTime + 0.005);
   } catch (e) {}
 }
 
 /**
  * 晶圓半導體無塵室專屬過渡確認音效 (Cleanroom Acoustic Transition & Confirmation Cue)
- * 用於句子朗讀結束時的極短柔和聲學音標，自然區隔語句、提升聽覺專注度並防止連續播放時的聽覺疲勞
+ * 30ms 柔化淡入淡出且音量 <= 0.095，車機播放溫和不刺耳
  */
 export function playCleanroomConfirmationCue(): void {
   triggerHapticFeedback(12);
@@ -341,38 +369,34 @@ export function playCleanroomConfirmationCue(): void {
   try {
     const now = ctx.currentTime;
     const dest = getMasterAudioDestination(ctx);
-    
-    // 主音頻：柔和純淨的正弦波 880Hz (A5) 柔順滑落至 587.33Hz (D5)
+
     const osc1 = ctx.createOscillator();
     const gain1 = ctx.createGain();
-    
+
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(880, now);
-    osc1.frequency.exponentialRampToValueAtTime(587.33, now + 0.075);
+    osc1.frequency.exponentialRampToValueAtTime(587.33, now + 0.095);
 
-    gain1.gain.setValueAtTime(0.12, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    const end1 = applyGentleCueEnvelope(gain1, now, 0.1, 0.075);
 
     osc1.connect(gain1);
     gain1.connect(dest);
 
     osc1.start(now);
-    osc1.stop(now + 0.075);
+    osc1.stop(end1 + 0.005);
 
-    // 晶圓高階和聲微晶泛音 (1760Hz 晶瑩感)
     const osc2 = ctx.createOscillator();
     const gain2 = ctx.createGain();
 
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(1760, now);
-    gain2.gain.setValueAtTime(0.05, now);
-    gain2.gain.exponentialRampToValueAtTime(0.0008, now + 0.045);
+    const end2 = applyGentleCueEnvelope(gain2, now, 0.08, 0.03);
 
     osc2.connect(gain2);
     gain2.connect(dest);
 
     osc2.start(now);
-    osc2.stop(now + 0.045);
+    osc2.stop(end2 + 0.005);
   } catch (e) {}
 }
 
@@ -434,17 +458,17 @@ export function playMachineryAlertPulse(customVol?: number, routeToAmbientBus: b
       osc2.type = 'triangle';
       osc2.frequency.setValueAtTime(1318.5, now + timeOffset);
 
-      toneGain.gain.setValueAtTime(vol, now + timeOffset);
-      toneGain.gain.exponentialRampToValueAtTime(0.0005, now + timeOffset + 0.11);
+      const startAt = now + timeOffset;
+      const endAt = applyGentleCueEnvelope(toneGain, startAt, 0.11, Math.min(vol, AUDIO_CUE_POLICY.MAX_GAIN));
 
       osc1.connect(toneGain);
       osc2.connect(toneGain);
       toneGain.connect(destination);
 
-      osc1.start(now + timeOffset);
-      osc2.start(now + timeOffset);
-      osc1.stop(now + timeOffset + 0.11);
-      osc2.stop(now + timeOffset + 0.11);
+      osc1.start(startAt);
+      osc2.start(startAt);
+      osc1.stop(endAt + 0.005);
+      osc2.stop(endAt + 0.005);
     };
 
     playTone(0);
@@ -734,21 +758,19 @@ export function playCleanroomAlarmChime(): void {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, startTime);
 
-      gain.gain.setValueAtTime(0.0001, startTime);
-      gain.gain.linearRampToValueAtTime(0.18, startTime + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.45);
+      const endTime = applyGentleCueEnvelope(gain, startTime, 0.32, 0.08);
 
       osc.connect(gain);
       gain.connect(getMasterAudioDestination(ctx));
 
       osc.start(startTime);
-      osc.stop(startTime + 0.46);
+      osc.stop(endTime + 0.005);
     });
   } catch (e) {}
 }
 
 /**
- * SVO 積木卡榫吸附成功機械卡扣音效 (Robotic Mechanical Lock Chime)
+ * SVO 積木卡榫吸附成功機械卡扣音效 (30ms 柔化，音量 <= 0.085)
  */
 export function playSvoAssembleChime(): void {
   triggerHapticFeedback(14);
@@ -763,22 +785,20 @@ export function playSvoAssembleChime(): void {
 
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(440, now);
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.08);
+    osc.frequency.exponentialRampToValueAtTime(840, now + 0.12);
 
-    gain.gain.setValueAtTime(0.2, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    const endTime = applyGentleCueEnvelope(gain, now, 0.14, 0.08);
 
     osc.connect(gain);
     gain.connect(getMasterAudioDestination(ctx));
 
     osc.start(now);
-    osc.stop(now + 0.16);
+    osc.stop(endTime + 0.005);
   } catch (e) {}
 }
 
 /**
- * 駕車隨身聽「準備開口唸（停頓開始）」輕脆高音「叮」（Web Audio API 合成，極輕柔不刺耳）
- * 讓駕駛免看螢幕即知「現在輪到我講，不是藍牙斷線」
+ * 駕車隨身聽「準備開口唸（停頓開始）」輕脆柔和「叮」（30ms 淡入淡出，音量 <= 0.085）
  */
 export function playDriveSpeakStartCue(): void {
   triggerHapticFeedback(10);
@@ -789,40 +809,32 @@ export function playDriveSpeakStartCue(): void {
     const now = ctx.currentTime;
     const dest = getMasterAudioDestination(ctx);
 
-    // 主音：清亮柔和 C6 (1046.5Hz) 正弦波，平滑起音避免爆音
     const osc1 = ctx.createOscillator();
     const gain1 = ctx.createGain();
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(1046.5, now);
-
-    gain1.gain.setValueAtTime(0.0001, now);
-    gain1.gain.linearRampToValueAtTime(0.095, now + 0.012);
-    gain1.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    const end1 = applyGentleCueEnvelope(gain1, now, 0.24, 0.08);
 
     osc1.connect(gain1);
     gain1.connect(dest);
     osc1.start(now);
-    osc1.stop(now + 0.29);
+    osc1.stop(end1 + 0.005);
 
-    // 極輕微泛音 G6 (1567.98Hz) 增加通透質感但不刺耳
     const osc2 = ctx.createOscillator();
     const gain2 = ctx.createGain();
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(1567.98, now);
-
-    gain2.gain.setValueAtTime(0.0001, now);
-    gain2.gain.linearRampToValueAtTime(0.028, now + 0.01);
-    gain2.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+    const end2 = applyGentleCueEnvelope(gain2, now, 0.15, 0.024);
 
     osc2.connect(gain2);
     gain2.connect(dest);
     osc2.start(now);
-    osc2.stop(now + 0.17);
+    osc2.stop(end2 + 0.005);
   } catch (e) {}
 }
 
 /**
- * 駕車隨身聽「停頓結束／切換下一句」柔和低音「咚」（Web Audio API 合成）
+ * 駕車隨身聽「停頓結束／切換下一句」柔和低音「咚」（30ms 淡入淡出，音量 <= 0.08）
  */
 export function playDriveStepEndCue(): void {
   triggerHapticFeedback(8);
@@ -833,26 +845,23 @@ export function playDriveStepEndCue(): void {
     const now = ctx.currentTime;
     const dest = getMasterAudioDestination(ctx);
 
-    // 溫潤低音：A4 (440Hz) 柔滑落至 E4 (329.63Hz)
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(440, now);
     osc.frequency.exponentialRampToValueAtTime(329.63, now + 0.18);
 
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.09, now + 0.014);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    const endTime = applyGentleCueEnvelope(gain, now, 0.22, 0.075);
 
     osc.connect(gain);
     gain.connect(dest);
     osc.start(now);
-    osc.stop(now + 0.25);
+    osc.stop(endTime + 0.005);
   } catch (e) {}
 }
 
 /**
- * 駕車 HUD 盲操「標記待複習」溫和雙音確認提示
+ * 駕車 HUD 盲操「標記待複習」溫和雙音確認提示（30ms 淡入淡出，音量 <= 0.085）
  */
 export function playDriveMarkReviewCue(): void {
   triggerHapticFeedback([14, 30, 18]);
@@ -865,27 +874,24 @@ export function playDriveMarkReviewCue(): void {
     const notes = [659.25, 880.0]; // E5 -> A5
 
     notes.forEach((freq, idx) => {
-      const start = now + idx * 0.085;
+      const start = now + idx * 0.095;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, start);
 
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.095, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+      const endTime = applyGentleCueEnvelope(gain, start, 0.2, 0.08);
 
       osc.connect(gain);
       gain.connect(dest);
       osc.start(start);
-      osc.stop(start + 0.23);
+      osc.stop(endTime + 0.005);
     });
   } catch (e) {}
 }
 
 /**
- * 三段式聽力節奏跟讀留白前的「柔和低音量正弦波提示音（叮）」
- * 100% Web Audio API 原生合成，零外部音效檔、溫和不刺耳
+ * 三段式聽力節奏跟讀留白前的「柔和低音量正弦波提示音（叮）」（30ms 淡入淡出，音量 <= 0.06）
  */
 export function playSoftFollowDing(): void {
   const ctx = getAudioContext();
@@ -897,13 +903,11 @@ export function playSoftFollowDing(): void {
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(880, now);
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    const endTime = applyGentleCueEnvelope(gain, now, 0.22, 0.055);
     osc.connect(gain);
     gain.connect(dest);
     osc.start(now);
-    osc.stop(now + 0.26);
+    osc.stop(endTime + 0.005);
   } catch {}
 }
 

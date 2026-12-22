@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lesson } from '../types';
-import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, XCircle, AlertTriangle, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen, Gauge } from 'lucide-react';
+import { Volume2, Star, CheckCircle2, Copy, Sparkles, Mic, MicOff, HelpCircle, Check, X, XCircle, AlertTriangle, Award, Keyboard, ArrowRight, ArrowLeft, StickyNote, Save, Trash2, Play, Headphones, Zap, Square, SlidersHorizontal, RefreshCw, Cpu, LayoutGrid, Layers, Loader2, BookOpen, Gauge, Pencil, RotateCcw } from 'lucide-react';
 import { speakEnglish, speakChinese, speakSingleEnglishWord, speakBilingualLesson, speakEnhancedPronunciation, stopAllSpeech, listenSpeech, useSpeechQueue, cleanEnglishText, unlockAudioContext, getPreferredAccentMode, globalAudioScheduler, SpeechProgressPayload, predictAndCacheNextSentences, schedulePredictiveAudioCache, beginSpeechSession, isSpeechSessionActive } from '../utils/speech';
 import { playLaserScanSound, triggerHapticClick, triggerHapticPhraseComplete, triggerHapticWarning } from '../utils/audioEffects';
 import { playSnap, playSuccess, playError, getStoredAnnotationLevel, ANNOTATION_LEVEL_CHANGED_EVENT, recordTodayActivity } from '../utils/uiSound';
@@ -38,6 +38,8 @@ import {
 } from '../utils/sentencePolarityEngine';
 import { DialogueRolePlayStage } from './DialogueRolePlayStage';
 import { INTEREST_STORY_DIALOGUES } from '../data/interestDialoguesAndToeic';
+import { SelfRecordCompareButton } from './SelfRecordCompareButton';
+import { useCardCustomOverride } from '../utils/cardCustomOverrides';
 
 interface LessonCardProps {
   lesson: Lesson;
@@ -270,6 +272,20 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
 
   const allSentences = getLessonAllSentences(lesson);
   const currentSentence = allSentences[activeSentenceIndex] || allSentences[0];
+  const {
+    override: cardOverride,
+    saveOverride: saveCardOverride,
+    resetOverride: resetCardOverride,
+  } = useCardCustomOverride(currentSentence.english);
+  const [isEditingCardCopy, setIsEditingCardCopy] = useState(false);
+  const [draftCustomZh, setDraftCustomZh] = useState('');
+  const [draftCustomFabPhrase, setDraftCustomFabPhrase] = useState('');
+  const effectiveCardChinese = cardOverride?.customZh || currentSentence.chinese;
+
+  useEffect(() => {
+    setIsEditingCardCopy(false);
+  }, [lesson.id, activeSentenceIndex]);
+
   const activeComponents = getSentenceComponents(lesson, currentSentence);
   const activeMicroStory = getLessonMicroStory(lesson, currentSentence);
 
@@ -318,7 +334,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       await sleepWithCancel(260, isAborted);
       if (isAborted()) return;
       if (currentSentence?.english) {
-        await speakAsync(currentSentence.english, 'en-US', 0.85, isAborted, 180);
+        await speakAsync(currentSentence.english, 'en-US', 0.75, isAborted, 180);
       }
       if (!isAborted()) {
         recordTodayActivity();
@@ -670,9 +686,9 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
       drillSessionRef.current !== mySession || !isSpeechSessionActive(audioSessionId);
     const target = currentSentence.english;
     const stages: Array<{ stage: 1 | 2 | 3; rate: number }> = [
-      { stage: 1, rate: 0.75 },
-      { stage: 2, rate: 0.85 },
-      { stage: 3, rate: 1.0 },
+      { stage: 1, rate: 0.65 },
+      { stage: 2, rate: 0.75 },
+      { stage: 3, rate: 0.9 },
     ];
 
     try {
@@ -1718,7 +1734,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               <InteractiveSentenceViewer
                 ref={sentenceViewerRef}
                 sentence={currentSentence.english}
-                chinese={currentSentence.chinese}
+                chinese={effectiveCardChinese}
                 phonetic={currentSentence.phonetic}
                 mandarinPhonetic={currentSentence.mandarinPhonetic || getMandarinPhoneticFromSentence(currentSentence.english, currentSentence.phonetic)}
                 components={activeComponents}
@@ -1731,6 +1747,102 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 onFlipRevealSpeak={() => handleListenSpeech(undefined, undefined, true)}
                 showInlineChinese
               />
+
+              {/* 自訂廠區慣用說法顯示 + 極簡 3 秒自錄對比與角落微調工具列 */}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5">
+                <div className="min-w-0 flex-1">
+                  {cardOverride?.customFabPhrase && !isEditingCardCopy && (
+                    <span className="text-xs font-bold text-cyan-300">
+                      廠區慣用：{cardOverride.customFabPhrase}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 ml-auto">
+                  <SelfRecordCompareButton english={currentSentence.english} compact />
+                  <button
+                    type="button"
+                    data-testid="lesson-card-inline-edit-btn"
+                    onClick={() => {
+                      playSnap();
+                      setDraftCustomZh(cardOverride?.customZh || currentSentence.chinese);
+                      setDraftCustomFabPhrase(cardOverride?.customFabPhrase || '');
+                      setIsEditingCardCopy((prev) => !prev);
+                    }}
+                    title={cardOverride ? '編輯自訂微調（已覆蓋預設）' : '微調這句中文解釋或廠區慣用說法'}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                      cardOverride || isEditingCardCopy
+                        ? 'bg-amber-400/15 border-amber-400/50 text-amber-300'
+                        : 'bg-slate-900/90 hover:bg-slate-800 border-slate-700/80 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    <Pencil className="w-3 h-3 shrink-0" />
+                    <span>{cardOverride ? '已微調' : '微調'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {isEditingCardCopy && (
+                <div className="mt-2 rounded-xl bg-slate-950/95 border border-amber-400/45 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-amber-300">
+                      就地微調卡片（自動存本機並併入 JSON／同步碼備份）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingCardCopy(false)}
+                      aria-label="關閉卡片微調"
+                      className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={draftCustomZh}
+                    onChange={(e) => setDraftCustomZh(e.target.value)}
+                    placeholder="自訂中文解釋（留空則還原系統預設）"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs sm:text-sm text-white placeholder-slate-500 outline-none focus:border-amber-400"
+                  />
+                  <input
+                    type="text"
+                    value={draftCustomFabPhrase}
+                    onChange={(e) => setDraftCustomFabPhrase(e.target.value)}
+                    placeholder="自訂廠區慣用說法或個人備註（選填）"
+                    className="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-cyan-200 placeholder-slate-500 outline-none focus:border-cyan-400"
+                  />
+                  <div className="flex items-center justify-end gap-1.5">
+                    {cardOverride && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSnap();
+                          resetCardOverride();
+                          setIsEditingCardCopy(false);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3 shrink-0" />
+                        <span>還原預設</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSnap();
+                        saveCardOverride({
+                          customZh: draftCustomZh.trim() === currentSentence.chinese.trim() ? '' : draftCustomZh,
+                          customFabPhrase: draftCustomFabPhrase,
+                        });
+                        setIsEditingCardCopy(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>儲存覆蓋</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </motion.div>
 
             {/* Unified Pronunciation Phonetics Panel (Chinese translation is now pinned directly below the English Hero sentence above) */}
@@ -2005,7 +2117,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                         ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                         : 'bg-[#0B1120] hover:bg-slate-800 text-amber-300 border-amber-400/45'
                     }`}
-                    title="三段加速跟讀：0.75x 氣音 → 0.85x → 1.0x"
+                    title="三段加速跟讀：0.65x 超慢 → 0.75x 舒適 → 0.90x 自然"
                   >
                     <Zap className="w-3.5 h-3.5 shrink-0" />
                     <span>{isThreeSpeedPlaying ? `第 ${threeSpeedStage}/3 段` : '三段加速'}</span>
@@ -2030,7 +2142,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 </RippleButton>
               </div>
 
-              {/* 三段加速跟讀即時進度條（0.75x 氣音 → 0.85x → 1.0x） */}
+              {/* 三段加速跟讀即時進度條（0.65x 超慢 → 0.75x 舒適 → 0.90x 自然） */}
               {isThreeSpeedPlaying && threeSpeedStage > 0 && (
                 <div className="px-3 py-2 bg-[#0B1120] border-t border-amber-400/35 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-mono">
@@ -2043,10 +2155,10 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                           ? `用氣音動嘴型跟唸 (${threeSpeedCountdown}s)`
                           : `請輕鬆開口跟唸 (${threeSpeedCountdown}s)`
                         : threeSpeedStage === 1
-                        ? '0.75x 慢讀示範'
+                        ? '0.65x 超慢精聽示範'
                         : threeSpeedStage === 2
-                        ? '0.85x 順口連讀'
-                        : '1.0x 原速實戰'}
+                        ? '0.75x 舒適駕車連讀'
+                        : '0.90x 自然語速實戰'}
                     </span>
                   </div>
                   <div className="text-[10px] text-slate-400">
@@ -2054,9 +2166,9 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[
-                      { idx: 1, label: '1/3 · 0.75x' },
-                      { idx: 2, label: '2/3 · 0.85x' },
-                      { idx: 3, label: '3/3 · 1.0x' },
+                      { idx: 1, label: '1/3 · 0.65x' },
+                      { idx: 2, label: '2/3 · 0.75x' },
+                      { idx: 3, label: '3/3 · 0.90x' },
                     ].map((st) => (
                       <div
                         key={st.idx}
@@ -3722,7 +3834,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                             {
                               text: currentSentence.english,
                               lang: 'en-US',
-                              rate: 0.85,
+                              rate: 0.75,
                               bufferAfterMs: 150,
                               onStepStart: () => {
                                 if (drillSessionRef.current === mySession) setHighlightSvo(null);
@@ -4260,7 +4372,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         <div
           role="region"
           aria-label="手機版快速朗讀與換關底部操作列"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-2.5 py-2 shadow-2xl shadow-black/80"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-2xl shadow-black/80"
         >
           <div className="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
             <button
@@ -4271,7 +4383,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 playSnap();
                 onPrevLesson();
               }}
-              className="min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               title="上一關"
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
@@ -4285,7 +4397,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 playSnap();
                 sentenceViewerRef.current?.toggleStepReading();
               }}
-              className={`min-h-[44px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[48px] min-w-[48px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                 isSlowStepReading
                   ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-black'
                   : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200'
@@ -4300,7 +4412,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
               type="button"
               aria-pressed={isPlaying}
               onClick={() => handleListenSpeech()}
-              className="min-h-[44px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[48px] min-w-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               title="整句朗讀"
             >
               {isPlaying ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Volume2 className="w-3.5 h-3.5 shrink-0" />}
@@ -4315,7 +4427,7 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
                 playSnap();
                 onNextLesson();
               }}
-              className="min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
               title="下一關"
             >
               <span>下一關</span>

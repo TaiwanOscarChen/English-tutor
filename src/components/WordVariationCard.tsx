@@ -49,7 +49,7 @@ export function getRoleBadgeClass(role: WordVariationRole): string {
 export const WordVariationCard: React.FC<WordVariationCardProps> = ({
   word,
   entry: externalEntry,
-  speechSpeed = 0.85,
+  speechSpeed = 0.75,
   compact = false,
   activeVariationIndex = null,
   initialMode = 'variation',

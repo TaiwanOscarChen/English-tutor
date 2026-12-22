@@ -24,6 +24,7 @@ import {
 import { addCareerXp } from '../config/learnerProfile';
 import { recordWeeklyStoryFinished } from '../utils/weeklyGrowthAndFreeze';
 import { getTaiwanDateString } from '../utils/dailyEngine';
+import { StoryThreeStepBar } from './StoryThreeStepBar';
 
 export const DIALOGUE_COMPLETED_EVENT = 'fse-dialogue-roleplay-completed';
 
@@ -158,14 +159,14 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
     playClickSound();
     const token = ++runTokenRef.current;
     setIsPlayingDemo(true);
-    const baseRate = isSlowMode ? 0.85 : 0.96;
+    const baseRate = isSlowMode ? 0.65 : 0.75;
 
     for (let i = 0; i < scenes.length; i++) {
       if (runTokenRef.current !== token) return;
       const sc = scenes[i];
       setActiveTurnIdx(i);
       const isPartner = sc.speakerRole === 'partner';
-      const rate = isPartner ? Math.max(0.8, baseRate - 0.03) : baseRate;
+      const rate = isPartner ? Math.max(0.62, baseRate - 0.02) : baseRate;
       const ok = await speakAsync(sc.english, 'en-US', rate, token);
       if (!ok) return;
       const okPause = await sleep(520, token);
@@ -185,7 +186,7 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
       setStep(3);
       setIsPlayingDemo(true);
       setEncouragementText('');
-      const rate = isSlowMode ? 0.85 : 0.95;
+      const rate = isSlowMode ? 0.65 : 0.75;
 
       const endIdx = singleTurnOnly ? Math.min(startIdx + 1, scenes.length) : scenes.length;
 
@@ -262,7 +263,7 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
       id={`dialogue-roleplay-stage-${story.id}`}
       className="rounded-2xl bg-slate-950/95 border border-cyan-500/35 p-3 sm:p-4 space-y-3 min-w-0 max-w-full"
     >
-      {/* Top 3-Step Switcher + 0.85x Slow Toggle */}
+      {/* Top 3-Step Switcher + 0.65x Slow Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
@@ -299,7 +300,7 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
           })}
         </div>
 
-        {/* One-tap 0.85x Slow Toggle */}
+        {/* One-tap 0.65x Slow Toggle */}
         <button
           type="button"
           aria-pressed={isSlowMode}
@@ -312,12 +313,19 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
               ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/60'
               : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
           }`}
-          title="一鍵切換 0.85x 清晰慢速跟練"
+          title="一鍵切換 0.65x 超慢清晰跟練"
         >
           <Gauge className="w-3.5 h-3.5 shrink-0" />
-          <span>{isSlowMode ? '慢速 0.85x：開' : '語速 0.85x'}</span>
+          <span>{isSlowMode ? '超慢 0.65x：開' : '語速 0.75x'}</span>
         </button>
       </div>
+
+      {/* 實戰對話 3 步驟情境流程條（隨目前對話回合自動亮起） */}
+      <StoryThreeStepBar
+        currentIndex={step === 1 ? 0 : activeTurnIdx}
+        totalSteps={Math.max(1, scenes.length)}
+        themeOrDomain={story.theme}
+      />
 
       {/* STEP 1: 15 秒中文故事開場 + 幽默 Fun Fact */}
       {step === 1 && (
@@ -444,10 +452,15 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
               return (
                 <div
                   key={`${story.id}-turn-${idx}`}
+                  ref={(el) => {
+                    if (el && isCurr) {
+                      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                  }}
                   onClick={() => {
                     playClickSound();
                     setActiveTurnIdx(idx);
-                    speakEnglish(sc.english, isSlowMode ? 0.85 : 0.95);
+                    speakEnglish(sc.english, isSlowMode ? 0.65 : 0.75);
                   }}
                   className={`rounded-xl border p-3 cursor-pointer transition-all ${
                     isCurr
@@ -576,7 +589,7 @@ export const DialogueRolePlayStage: React.FC<DialogueRolePlayStageProps> = ({
                   太強了！你剛才完整演完《{story.title}》！
                 </div>
                 <p className="text-xs sm:text-sm text-emerald-200">
-                  這段對話已經自動計入「今日只要拿下 2 句或 1 段對話就達標」進度，隨時可以切 0.85x 再玩一次！
+                  這段對話已經自動計入「今日只要拿下 2 句或 1 段對話就達標」進度，隨時可以切 0.65x 超慢速再玩一次！
                 </p>
               </div>
             ) : (

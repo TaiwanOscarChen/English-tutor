@@ -73,7 +73,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
   highlightSvo,
   onSelectSvoRole,
   activeReadingWordIndex = null,
-  speechSpeed = 0.85,
+  speechSpeed = 0.75,
   className = '',
   annotationLevel = 'full',
   onStepReadingChange,

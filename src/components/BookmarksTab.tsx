@@ -95,7 +95,7 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
       setNewMeaningZh('');
       setNewExampleEn('');
       setShowCustomForm(false);
-      speakEnglish(card.exampleEn || card.en, 0.85);
+      speakEnglish(card.exampleEn || card.en, 0.75);
     }
   };
 
@@ -466,9 +466,9 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                       type="button"
                       onClick={() => {
                         playClickSound();
-                        speakEnglish(card.exampleEn || card.en, 0.85);
+                        speakEnglish(card.exampleEn || card.en, 0.75);
                       }}
-                      title="0.85x 朗讀"
+                      title="0.75x 舒適朗讀"
                       className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 cursor-pointer"
                     >
                       <Volume2 className="w-3.5 h-3.5" />
@@ -477,12 +477,12 @@ export const BookmarksTab: React.FC<BookmarksTabProps> = ({
                       type="button"
                       onClick={() => {
                         playClickSound();
-                        speakEnglish(card.exampleEn || card.en, 0.75);
+                        speakEnglish(card.exampleEn || card.en, 0.65);
                       }}
-                      title="0.75x 慢速朗讀"
+                      title="0.65x 超慢朗讀"
                       className="px-1.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-mono font-bold text-cyan-300 cursor-pointer"
                     >
-                      0.75x
+                      0.65x
                     </button>
                     <button
                       type="button"

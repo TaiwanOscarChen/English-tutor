@@ -326,7 +326,7 @@ export const FabVendorEquipmentHub: React.FC = () => {
     };
   }, []);
 
-  const handleSpeakLine = (text: string, idx: number, speed: number = 0.85) => {
+  const handleSpeakLine = (text: string, idx: number, speed: number = 0.75) => {
     playClickSound();
     isStartingSpeechRef.current = true;
     try {
@@ -378,7 +378,7 @@ export const FabVendorEquipmentHub: React.FC = () => {
         setPlayingLineIdx(idx);
         isStartingSpeechRef.current = true;
         try {
-          speakEnglish(dialogues[idx].english, 0.85, () => {
+          speakEnglish(dialogues[idx].english, 0.75, () => {
             if (playAllSessionRef.current !== sessionId) return;
             idx++;
             playAllTimerRef.current = window.setTimeout(() => {
@@ -564,7 +564,7 @@ export const FabVendorEquipmentHub: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleSpeakLine(dlg.english, dIdx, 0.85)}
+                          onClick={() => handleSpeakLine(dlg.english, dIdx, 0.75)}
                           className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                             playingLineIdx === dIdx
                               ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400'
@@ -577,11 +577,11 @@ export const FabVendorEquipmentHub: React.FC = () => {
 
                         <button
                           type="button"
-                          onClick={() => handleSpeakLine(dlg.english, dIdx, 0.7)}
+                          onClick={() => handleSpeakLine(dlg.english, dIdx, 0.65)}
                           className="px-2 py-1 rounded-lg border border-amber-500/35 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[10px] font-mono font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap"
-                          title="0.7x 慢速清晰跟讀"
+                          title="0.65x 超慢清晰跟讀"
                         >
-                          0.7x
+                          0.65x
                         </button>
 
                         <button
@@ -607,15 +607,15 @@ export const FabVendorEquipmentHub: React.FC = () => {
                         <InteractiveSentenceViewer
                           sentence={dlg.english}
                           chinese={dlg.chinese}
-                          speechSpeed={0.82}
+                          speechSpeed={0.75}
                         />
                         <div className="flex items-center justify-end gap-2">
                           <button
                             type="button"
-                            onClick={() => handleSpeakLine(dlg.english, dIdx, 0.7)}
+                            onClick={() => handleSpeakLine(dlg.english, dIdx, 0.65)}
                             className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold tabular-nums cursor-pointer"
                           >
-                            0.7x 慢讀
+                            0.65x 慢讀
                           </button>
                           <button
                             type="button"
@@ -698,7 +698,7 @@ export const FabVendorEquipmentHub: React.FC = () => {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleSpeakLine(alarm.englishSop, 100 + aIdx, 0.85)}
+                            onClick={() => handleSpeakLine(alarm.englishSop, 100 + aIdx, 0.75)}
                             className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[10px] font-mono font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                           >
                             <Volume2 className="w-3 h-3" />
@@ -706,11 +706,11 @@ export const FabVendorEquipmentHub: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleSpeakLine(alarm.englishSop, 100 + aIdx, 0.7)}
+                            onClick={() => handleSpeakLine(alarm.englishSop, 100 + aIdx, 0.65)}
                             className="px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold tabular-nums transition-colors cursor-pointer whitespace-nowrap"
-                            title="0.7x 慢速朗讀 SOP"
+                            title="0.65x 超慢朗讀 SOP"
                           >
-                            0.7x
+                            0.65x
                           </button>
                           <button
                             type="button"
@@ -767,10 +767,10 @@ export const FabVendorEquipmentHub: React.FC = () => {
                           <div className="flex items-center justify-end gap-2">
                             <button
                               type="button"
-                              onClick={() => handleSpeakLine(alarm.englishSop, 100 + aIdx, 0.7)}
+                              onClick={() => handleSpeakLine(alarm.englishSop, 100 + aIdx, 0.65)}
                               className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold tabular-nums cursor-pointer"
                             >
-                              0.7x 慢讀
+                              0.65x 慢讀
                             </button>
                             <button
                               type="button"
@@ -821,11 +821,11 @@ export const FabVendorEquipmentHub: React.FC = () => {
                     role="button"
                     tabIndex={0}
                     aria-label={`朗讀術語 ${term.term}`}
-                    onClick={() => handleSpeakLine(term.term, 200 + tIdx, 0.85)}
+                    onClick={() => handleSpeakLine(term.term, 200 + tIdx, 0.75)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        handleSpeakLine(term.term, 200 + tIdx, 0.85);
+                        handleSpeakLine(term.term, 200 + tIdx, 0.75);
                       }
                     }}
                     className="bg-slate-950/90 hover:border-cyan-500/50 p-3 rounded-xl border border-slate-800/80 space-y-2 transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
@@ -837,18 +837,18 @@ export const FabVendorEquipmentHub: React.FC = () => {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleSpeakLine(term.term, 200 + tIdx, 0.7);
+                            handleSpeakLine(term.term, 200 + tIdx, 0.65);
                           }}
                           className="px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold tabular-nums cursor-pointer transition-colors"
-                          title="0.7x 慢速發音"
+                          title="0.65x 超慢發音"
                         >
-                          0.7x
+                          0.65x
                         </button>
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleSpeakLine(term.term, 200 + tIdx, 0.85);
+                            handleSpeakLine(term.term, 200 + tIdx, 0.75);
                           }}
                           aria-label={`發音 ${term.term}`}
                           className="p-1 rounded-lg bg-slate-900 text-cyan-400 hover:bg-cyan-400 hover:text-slate-950 border border-slate-800 cursor-pointer transition-colors"

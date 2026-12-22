@@ -362,7 +362,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
       const saved = parseFloat(localStorage.getItem('fse_shadowing_speed_v1') || '');
       if (Number.isFinite(saved) && saved >= 0.6 && saved <= 1.4) return saved;
     } catch {}
-    return 0.85;
+    return 0.75;
   });
 
   const safeSelectedIdx = Math.min(Math.max(0, selectedIdx), Math.max(0, allScenarios.length - 1));
@@ -887,7 +887,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
   };
 
   // Play Reference Pronunciation (Single Global Audio Session Token guarded)
-  const handlePlayReference = (speed: number = 0.85) => {
+  const handlePlayReference = (speed: number = 0.75) => {
     playClickSound();
     const mySession = ++shadowSessionRef.current;
     const audioSessionId = beginSpeechSession();
@@ -1486,7 +1486,7 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                         type="button"
                         onClick={() => {
                           playSnap();
-                          const presets = [0.75, 0.85, 1.0];
+                          const presets = [0.65, 0.75, 0.9];
                           const idx = presets.findIndex((p) => Math.abs(p - shadowSpeed) < 0.03);
                           const next = presets[(idx + 1) % presets.length];
                           setShadowSpeed(next);
@@ -1505,18 +1505,18 @@ export const CleanroomSpeechShadowing: React.FC<CleanroomSpeechShadowingProps> =
                           } catch {}
                         }}
                         className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-bold text-amber-300 cursor-pointer whitespace-nowrap"
-                        title="點按切換全站統一朗讀語速（0.75x / 0.85x / 1.0x）"
+                        title="點按切換全站統一朗讀語速（0.65x / 0.75x / 0.90x）"
                       >
                         語速 {shadowSpeed}x
                       </button>
 
                       <RippleButton
                         type="button"
-                        onClick={() => handlePlayReference(0.75)}
+                        onClick={() => handlePlayReference(0.65)}
                         className="min-h-[36px] px-2.5 py-1.5 rounded-xl text-xs font-bold font-mono bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors cursor-pointer whitespace-nowrap tabular-nums"
-                        title="0.75x 慢速精聽"
+                        title="0.65x 超慢精聽"
                       >
-                        0.75x
+                        0.65x
                       </RippleButton>
 
                       <button

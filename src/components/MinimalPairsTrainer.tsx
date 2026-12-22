@@ -164,7 +164,7 @@ interface MinimalPairsTrainerProps {
   dailyPack?: DailyPack;
 }
 
-export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speechSpeed = 0.85, dailyPack }) => {
+export const MinimalPairsTrainer: React.FC<MinimalPairsTrainerProps> = ({ speechSpeed = 0.75, dailyPack }) => {
   const orderedPairs = useMemo(() => {
     if (!dailyPack || !dailyPack.minimalPairFocusIds || dailyPack.minimalPairFocusIds.length === 0) {
       return TAIWAN_FSE_MINIMAL_PAIRS;

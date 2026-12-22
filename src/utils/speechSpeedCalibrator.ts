@@ -112,14 +112,54 @@ export interface CalibrationResult {
 }
 
 export const GLOBAL_SPEECH_SPEED_STORAGE_KEY = 'fse_global_speech_speed';
+const SLOW_STABLE_MIGRATION_KEY = 'fse_speech_slow_stable_v1';
+export const DEFAULT_GLOBAL_SPEECH_SPEED = 0.75;
 
-export function getStoredGlobalSpeechSpeed(fallback: number = 0.85): number {
+function ensureSlowStableSpeedMigrated(): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    if (localStorage.getItem(SLOW_STABLE_MIGRATION_KEY) === '1') return;
+    localStorage.setItem(SLOW_STABLE_MIGRATION_KEY, '1');
+
+    const raw = localStorage.getItem(GLOBAL_SPEECH_SPEED_STORAGE_KEY);
+    const parsed = raw ? parseFloat(raw) : NaN;
+    if (!Number.isFinite(parsed) || parsed >= 0.84) {
+      localStorage.setItem(GLOBAL_SPEECH_SPEED_STORAGE_KEY, DEFAULT_GLOBAL_SPEECH_SPEED.toFixed(2));
+      try {
+        const v3Raw = localStorage.getItem('fse_drive_prefs_v3');
+        if (v3Raw) {
+          const v3 = JSON.parse(v3Raw);
+          if (v3 && typeof v3 === 'object' && (!Number.isFinite(v3.speedMultiplier) || v3.speedMultiplier >= 0.84)) {
+            localStorage.setItem(
+              'fse_drive_prefs_v3',
+              JSON.stringify({ ...v3, speedMultiplier: DEFAULT_GLOBAL_SPEECH_SPEED })
+            );
+          }
+        }
+        const v1Raw = localStorage.getItem('fse_drive_prefs_v1');
+        if (v1Raw) {
+          const v1 = JSON.parse(v1Raw);
+          if (v1 && typeof v1 === 'object' && (!Number.isFinite(v1.speed) || v1.speed >= 0.84)) {
+            localStorage.setItem(
+              'fse_drive_prefs_v1',
+              JSON.stringify({ ...v1, speed: DEFAULT_GLOBAL_SPEECH_SPEED })
+            );
+          }
+        }
+        localStorage.setItem('fse_shadowing_speed_v1', DEFAULT_GLOBAL_SPEECH_SPEED.toFixed(2));
+      } catch {}
+    }
+  } catch {}
+}
+
+export function getStoredGlobalSpeechSpeed(fallback: number = DEFAULT_GLOBAL_SPEECH_SPEED): number {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return fallback;
+  ensureSlowStableSpeedMigrated();
   try {
     const raw = localStorage.getItem(GLOBAL_SPEECH_SPEED_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = parseFloat(raw);
-    if (Number.isFinite(parsed) && parsed >= 0.65 && parsed <= 1.25) {
+    if (Number.isFinite(parsed) && parsed >= 0.6 && parsed <= 1.25) {
       return Number(parsed.toFixed(2));
     }
   } catch {}
@@ -127,9 +167,10 @@ export function getStoredGlobalSpeechSpeed(fallback: number = 0.85): number {
 }
 
 export function saveGlobalSpeechSpeed(speed: number): number {
-  const clamped = Math.max(0.65, Math.min(1.25, Number(speed.toFixed(2))));
+  const clamped = Math.max(0.6, Math.min(1.25, Number(speed.toFixed(2))));
   if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
     try {
+      localStorage.setItem(SLOW_STABLE_MIGRATION_KEY, '1');
       localStorage.setItem(GLOBAL_SPEECH_SPEED_STORAGE_KEY, clamped.toFixed(2));
     } catch {}
   }

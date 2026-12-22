@@ -22,7 +22,9 @@ import {
   Brain,
   MessageSquare,
   BookOpen,
-  Trophy
+  Trophy,
+  Maximize2,
+  AlertCircle
 } from 'lucide-react';
 import { FAB_VOCAB } from '../data/fabVocab';
 import { getWordVariations } from '../data/wordVariations';
@@ -31,6 +33,11 @@ import { PRESET_ARTICLES } from '../data/presetArticles';
 import { PRESET_LESSONS } from '../data/presetLessons';
 import { INTEREST_STORY_DIALOGUES, TOEIC_STARTER_QA_BANK } from '../data/interestDialoguesAndToeic';
 import { FIELD_3SEC_LOOKUP_BANK } from '../data/fieldUpgradesData';
+import {
+  EMERGENCY_FIELD_15_PHRASES,
+  EmergencyFieldPhrase,
+  SPEECH_RATE_CONFIG,
+} from '../data/ssotAppConfig';
 import { Article, Lesson, VocabItem } from '../types';
 import { speakEnglish } from '../utils/speech';
 import { playClickSound, playLaserScanSound } from '../utils/audioEffects';
@@ -89,21 +96,44 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFlatIndex, setActiveFlatIndex] = useState<number>(0);
+  const [activePaletteView, setActivePaletteView] = useState<'all' | 'emergency15'>('all');
+  const [emergencyCategoryFilter, setEmergencyCategoryFilter] = useState<'all' | 'fab' | 'daily'>('all');
+  const [fullscreenPhrase, setFullscreenPhrase] = useState<EmergencyFieldPhrase | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const backdropPointerDownRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (!isOpen) {
       backdropPointerDownRef.current = false;
+      setFullscreenPhrase(null);
       return;
     }
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 50);
     setSearchQuery('');
     setActiveFlatIndex(0);
+    setActivePaletteView('all');
+    setEmergencyCategoryFilter('all');
+    setFullscreenPhrase(null);
     return () => window.clearTimeout(focusTimer);
   }, [isOpen]);
 
   const query = safeLower(searchQuery).trim();
+
+  // 0. 現場急救 15 句（SSOT，支援關鍵字篩選與廠區/日常分類）
+  const matchedEmergency15 = useMemo(() => {
+    const base =
+      emergencyCategoryFilter === 'all'
+        ? EMERGENCY_FIELD_15_PHRASES
+        : EMERGENCY_FIELD_15_PHRASES.filter((p) => p.category === emergencyCategoryFilter);
+    if (!query) return base;
+    return base.filter(
+      (p) =>
+        safeLower(p.zhTitle).includes(query) ||
+        safeLower(p.en).includes(query) ||
+        safeLower(p.categoryLabel).includes(query) ||
+        p.keywords.some((kw) => safeLower(kw).includes(query) || query.includes(safeLower(kw)))
+    );
+  }, [emergencyCategoryFilter, query]);
 
   // Merge and deduplicate vocab across preset, imported, and 3-day bundle
   const mergedVocab = useMemo(() => {
@@ -542,14 +572,20 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (fullscreenPhrase) {
+          setFullscreenPhrase(null);
+        } else {
+          onClose();
+        }
         return;
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setFullscreenPhrase(null);
         onClose();
         return;
       }
+      if (fullscreenPhrase) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (flatHandlers.length > 0) {
@@ -571,7 +607,7 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, activeFlatIndex, flatHandlers]);
+  }, [isOpen, onClose, activeFlatIndex, flatHandlers, fullscreenPhrase]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 
@@ -655,14 +691,141 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
           </button>
         </div>
 
+        {/* 模式切換列：全部搜尋 vs 現場急救 15 句 */}
+        <div className="px-3.5 sm:px-4 py-2 bg-slate-950/90 border-b border-slate-800 flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-slate-900 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                setActivePaletteView('all');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors cursor-pointer ${
+                activePaletteView === 'all'
+                  ? 'bg-cyan-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              全部快搜
+            </button>
+            <button
+              type="button"
+              data-testid="palette-emergency-15-tab"
+              onClick={() => {
+                playClickSound();
+                setActivePaletteView('emergency15');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-colors cursor-pointer ${
+                activePaletteView === 'emergency15'
+                  ? 'bg-rose-500 text-white'
+                  : 'text-rose-300 hover:text-white hover:bg-slate-800'
+              }`}
+            >
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>現場急救 15 句</span>
+            </button>
+          </div>
+
+          {activePaletteView === 'emergency15' && (
+            <div className="inline-flex items-center gap-1">
+              {(
+                [
+                  { id: 'all', label: '全部 15' },
+                  { id: 'fab', label: '廠區 10' },
+                  { id: 'daily', label: '日常 5' },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setEmergencyCategoryFilter(cat.id);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer ${
+                    emergencyCategoryFilter === cat.id
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {/* Results List */}
-        <div role="listbox" aria-label="搜尋結果" className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
-          {totalResultsCount === 0 && matchedFieldLookup.length === 0 ? (
+        <div role="listbox" aria-label="搜尋結果" className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          {activePaletteView === 'emergency15' ? (
+            <div data-testid="emergency-15-full-list" className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <span className="text-xs font-black text-rose-300">
+                  現場急救 15 句（支援一鍵代唸＋全螢幕放大英文卡給外國人看）
+                </span>
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                  {matchedEmergency15.length} / {EMERGENCY_FIELD_15_PHRASES.length} 句
+                </span>
+              </div>
+              {matchedEmergency15.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  查無符合「{searchQuery}」的急救句，清空關鍵字即可顯示全部 15 句。
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {matchedEmergency15.map((phrase, idx) => (
+                    <div
+                      key={phrase.id}
+                      className="p-3.5 rounded-2xl bg-slate-950/95 border border-rose-500/30 hover:border-amber-400/60 flex flex-col justify-between gap-3 transition-colors"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-rose-300">
+                            #{String(idx + 1).padStart(2, '0')} · {phrase.categoryLabel}
+                          </span>
+                        </div>
+                        <div className="text-xs font-black text-amber-200">{phrase.zhTitle}</div>
+                        <div className="font-en text-sm sm:text-base font-black text-white leading-snug">
+                          {phrase.en}
+                        </div>
+                        <div className="text-[11px] font-mono text-cyan-300/90">{phrase.kk}</div>
+                        <div className="text-[11px] text-slate-400">{phrase.phonetic}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playClickSound();
+                            speakEnglish(phrase.en, speechSpeed);
+                          }}
+                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Volume2 className="w-4 h-4 shrink-0" />
+                          <span>一鍵代唸</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playClickSound();
+                            setFullscreenPhrase(phrase);
+                          }}
+                          className="flex-1 min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-cyan-400 hover:text-slate-950 text-cyan-200 border border-cyan-500/40 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Maximize2 className="w-4 h-4 shrink-0" />
+                          <span>全螢幕給看</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : totalResultsCount === 0 && matchedFieldLookup.length === 0 && matchedEmergency15.length === 0 ? (
             <div className="py-12 text-center text-slate-400 text-xs space-y-2">
               <Search className="w-8 h-8 mx-auto text-slate-600 opacity-50" />
               <p>查無符合 "{searchQuery}" 的晶圓廠術語或工具</p>
               <p className="text-[11px] text-slate-500">
-                試試輸入「左下」、「板彎」、「簡報結束」、「已確認」、「Chamber」或「AOI」
+                試試輸入「稍等」、「停機」、「慢一點」、「左下」、「板彎」或切換上方「現場急救 15 句」
               </p>
               {onOpenDecomposerModal && (
                 <button
@@ -681,6 +844,66 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
             </div>
           ) : (
             <>
+              {/* 現場急救 15 句精選入口（一鍵代唸＋全螢幕放大英文卡） */}
+              {matchedEmergency15.length > 0 && (
+                <div data-testid="emergency-15-quick-preview" className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-2">
+                    <span className="text-[11px] font-mono font-bold text-rose-300 uppercase tracking-wider">
+                      現場急救 15 句（一鍵代唸 · 全螢幕放大給外國人看）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playClickSound();
+                        setActivePaletteView('emergency15');
+                      }}
+                      className="text-[11px] font-black text-amber-300 hover:text-amber-200 underline underline-offset-2 cursor-pointer"
+                    >
+                      查看全部 15 句
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {matchedEmergency15.slice(0, query ? 6 : 4).map((phrase) => (
+                      <div
+                        key={phrase.id}
+                        className="p-3 rounded-2xl bg-slate-950/95 border border-rose-500/35 flex flex-col justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-rose-300">{phrase.zhTitle}</div>
+                          <div className="font-en text-sm font-black text-white mt-0.5 leading-snug">
+                            {phrase.en}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClickSound();
+                              speakEnglish(phrase.en, speechSpeed);
+                            }}
+                            className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>一鍵代唸</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClickSound();
+                              setFullscreenPhrase(phrase);
+                            }}
+                            className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-cyan-400 hover:text-slate-950 text-cyan-200 text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>全螢幕給看</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* 現場 3 秒開口速查（中搜秒出：最自然 1 句口語 + 廠區精準詞 + 一鍵播音） */}
               {matchedFieldLookup.length > 0 && (
                 <div data-testid="field-3sec-lookup-section" className="space-y-2">
@@ -874,16 +1097,16 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              aria-label={`以 0.7x 慢速播放 ${vocab.word}`}
+                              aria-label={`以 0.65x 慢速播放 ${vocab.word}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 playClickSound();
-                                speakEnglish(vocab.word, 0.7);
+                                speakEnglish(vocab.word, SPEECH_RATE_CONFIG.ULTRA_SLOW);
                               }}
                               className="px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-cyan-400 hover:text-slate-950 text-cyan-300 text-[10px] font-mono font-bold transition-all cursor-pointer tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                              title="0.7x 慢速播放"
+                              title="0.65x 超慢精聽"
                             >
-                              0.7x
+                              0.65x
                             </button>
                             <button
                               type="button"
@@ -1023,16 +1246,16 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              aria-label="以 0.7x 慢速試聽句型"
+                              aria-label="以 0.65x 慢速試聽句型"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 playClickSound();
-                                speakEnglish(lesson.english_sentence, 0.7);
+                                speakEnglish(lesson.english_sentence, SPEECH_RATE_CONFIG.ULTRA_SLOW);
                               }}
                               className="px-1.5 py-1 rounded-lg bg-slate-900 hover:bg-cyan-400 hover:text-slate-950 text-cyan-300 text-[10px] font-mono font-bold transition-all cursor-pointer tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-                              title="0.7x 慢速試聽"
+                              title="0.65x 超慢試聽"
                             >
-                              0.7x
+                              0.65x
                             </button>
                             <button
                               type="button"
@@ -1176,9 +1399,88 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
               ⌘K
             </kbd>
           </div>
-          <span className="tabular-nums">共 {totalResultsCount} 筆結果 · 科技英文 · 國小拆解法</span>
+          <span className="tabular-nums">共 {totalResultsCount} 筆結果 · 現場急救 15 句隨時待命</span>
         </div>
       </motion.div>
+
+      {/* 全螢幕放大英文卡（直接舉起手機給外國人看，100dvh＋安全區＋下半部大按鈕） */}
+      {fullscreenPhrase && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="全螢幕英文急救卡"
+          data-testid="emergency-fullscreen-card"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[10010] h-dvh w-screen bg-slate-950 text-white flex flex-col justify-between p-6 sm:p-10 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs sm:text-sm font-black text-amber-300 tracking-wide">
+              {fullscreenPhrase.categoryLabel} · {fullscreenPhrase.zhTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                setFullscreenPhrase(null);
+              }}
+              aria-label="關閉全螢幕英文卡"
+              className="min-h-[48px] min-w-[48px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <X className="w-5 h-5 shrink-0" />
+              <span>關閉</span>
+            </button>
+          </div>
+
+          <div className="flex-1 flex flex-col items-center justify-center text-center px-2 sm:px-8 gap-5">
+            <p className="font-en text-3xl sm:text-5xl md:text-6xl font-black text-white leading-tight tracking-tight text-balance max-w-4xl">
+              {fullscreenPhrase.en}
+            </p>
+            <p className="text-sm sm:text-lg font-mono text-cyan-300/90">
+              {fullscreenPhrase.kk}
+            </p>
+            <p className="text-sm sm:text-base font-bold text-slate-400">
+              {fullscreenPhrase.zhTitle}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-w-2xl w-full mx-auto">
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                speakEnglish(fullscreenPhrase.en, speechSpeed);
+              }}
+              className="col-span-2 sm:col-span-1 min-h-[56px] px-4 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm sm:text-base font-black inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-transform"
+            >
+              <Volume2 className="w-5 h-5 shrink-0" />
+              <span>大聲代唸</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                speakEnglish(fullscreenPhrase.en, SPEECH_RATE_CONFIG.ULTRA_SLOW);
+              }}
+              className="min-h-[56px] px-4 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 text-cyan-200 text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
+            >
+              <Volume2 className="w-4 h-4 shrink-0" />
+              <span>0.65x 慢念</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                setFullscreenPhrase(null);
+              }}
+              className="min-h-[56px] px-4 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
+            >
+              <X className="w-4 h-4 shrink-0" />
+              <span>返回清單</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );

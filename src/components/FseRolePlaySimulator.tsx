@@ -214,7 +214,7 @@ interface FseRolePlaySimulatorProps {
   speechSpeed?: number;
 }
 
-export const FseRolePlaySimulator: React.FC<FseRolePlaySimulatorProps> = ({ speechSpeed = 0.85 }) => {
+export const FseRolePlaySimulator: React.FC<FseRolePlaySimulatorProps> = ({ speechSpeed = 0.75 }) => {
   const [selectedThemeId, setSelectedThemeId] = useState<string>(ROLE_PLAY_THEMES[0].id);
   const [roundIdx, setRoundIdx] = useState<number>(0);
   const [logs, setLogs] = useState<TurnLog[]>([]);

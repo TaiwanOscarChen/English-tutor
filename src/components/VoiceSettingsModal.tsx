@@ -36,9 +36,9 @@ interface VoiceSettingsModalProps {
 }
 
 const UNIFIED_SPEEDS = [
-  { value: 0.75, label: '0.75x（慢速跟讀）' },
-  { value: 0.85, label: '0.85x（駕車預設）' },
-  { value: 1.0, label: '1.0x（正常語速）' },
+  { value: 0.65, label: '0.65x（超慢精聽）' },
+  { value: 0.75, label: '0.75x（舒適駕車預設）' },
+  { value: 0.9, label: '0.90x（自然語速）' },
 ] as const;
 
 export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({

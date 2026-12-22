@@ -94,6 +94,8 @@
     overflow-x: hidden;
     max-width: 100%;
     min-width: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
 
   body {
@@ -103,6 +105,7 @@
     color: #f8fafc;
     background-color: var(--bg-main);
     min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: hidden;
     max-width: 100%;
     scroll-padding-top: 5rem;

@@ -245,9 +245,9 @@ export const DailyDrillModeToolbar: React.FC<DailyDrillModeToolbarProps> = ({
             <div className="flex items-center gap-1 bg-slate-950/80 p-1 rounded-xl border border-slate-800 tabular-nums">
               <span className="text-[10px] text-slate-400 px-1.5 font-bold">語速:</span>
               {[
-                { val: 0.7, label: '0.7x' },
-                { val: 0.85, label: '0.85x' },
-                { val: 1.0, label: '1.0x' }
+                { val: 0.65, label: '0.65x' },
+                { val: 0.75, label: '0.75x' },
+                { val: 0.9, label: '0.90x' }
               ].map((s) => (
                 <button
                   key={s.val}

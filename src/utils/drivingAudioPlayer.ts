@@ -16,7 +16,7 @@ export type AudioPlaybackMode =
   | 'story_mode'      // 情境拆解故事聽（預設）：自然情境導入 ➔ 慢速完整句 ➔ 逐塊字義與發音拆解 ➔ 禮貌實用句延伸 ➔ 開口跟讀 + 原速定型
   | 'pimsleur_recall' // Pimsleur 車用主動回想：中文情境提示 ➔ 「叮」停頓自主回想 ➔ 標準英文正解 ➔ 「叮」停頓跟唸定型
   | 'backchain_drive' // 隨車倒推連讀：從句尾一步步往前疊加帶讀（例：chamber ➔ the chamber ➔ Purge the chamber）➔ 原速整句
-  | 'dual_speed_shock'// 雙速聽力衝擊：1.2x 快速原音刺激 ➔ 停 0.8s ➔ 0.85x 清晰慢讀拆音 ➔ 「叮」3s 跟唸 ➔ 1.0x 原速定型
+  | 'dual_speed_shock'// 雙速聽力衝擊：0.90x 自然原音刺激 ➔ 停 0.8s ➔ 0.65x 超慢拆音 ➔ 「叮」3s 跟唸 ➔ 0.75x 舒適定型
   | 'full_flow'       // 英學五步精聽：慢速拆解 ➔ 核心字彙重點 ➔ 簡潔中文理解 ➔ 節奏跟讀留白 ➔ 原速美語強化
   | 'follow_repeat'   // 開口跟讀特訓：慢速示範 ➔ 中文輔助 ➔ 原速示範 ➔ 靜音跟讀 ➔ 原速確認
   | 'bilingual'       // 英➔中➔英 三明治：清晰英文 ➔ 簡潔中文釋義 ➔ 母語原速強化（結尾留在英文）
@@ -71,8 +71,8 @@ export const DRIVE_PLAYBACK_MODES: PlaybackModeMeta[] = [
     id: 'dual_speed_shock',
     label: '雙速聽力衝擊',
     shortLabel: '雙速衝擊',
-    desc: '1.2x 快速原音刺激 → 停 0.8 秒 → 0.85x 清晰慢讀拆音 → 「叮」停頓 3 秒跟唸 → 1.0x 原速定型',
-    steps: ['1.2x 衝擊', '0.85x 慢拆', '跟唸 3s', '1.0x 定型'],
+    desc: '0.90x 自然原音刺激 → 停 0.8 秒 → 0.65x 超慢清晰拆音 → 「叮」停頓 3 秒跟唸 → 0.75x 舒適定型',
+    steps: ['0.90x 刺激', '0.65x 慢拆', '跟唸 3s', '0.75x 定型'],
   },
   {
     id: 'full_flow',
@@ -1377,9 +1377,9 @@ export function getCleanSpeechSegments(item: PlaylistItem) {
 export function speakAsync(
   text: string,
   lang: 'en-US' | 'en-GB' | 'zh-TW',
-  speed: number = 0.85,
+  speed: number = 0.75,
   isCancelled?: () => boolean,
-  bufferAfterMs: number = 400,
+  bufferAfterMs: number = 420,
   pitch?: number
 ): Promise<void> {
   return globalAudioScheduler.enqueue(text, lang, speed, bufferAfterMs, isCancelled, pitch);

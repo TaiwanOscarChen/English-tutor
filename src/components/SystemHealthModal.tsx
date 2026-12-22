@@ -103,7 +103,7 @@ export const SystemHealthModal: React.FC<SystemHealthModalProps> = ({
   const handleTestSpeech = () => {
     playClickSound();
     setTestSpeechActive(true);
-    speakEnglish("System status normal. Chamber pressure and laser calibrated.", 0.85, () => {
+    speakEnglish("System status normal. Chamber pressure and laser calibrated.", 0.75, () => {
       setTestSpeechActive(false);
       playSuccessChime();
     });

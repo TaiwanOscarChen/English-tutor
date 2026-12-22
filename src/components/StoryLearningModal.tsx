@@ -130,10 +130,10 @@ function clampSpeed(val: number, min = 0.55, max = 1.2): number {
 }
 
 function getDefaultSegmentSpeeds(baseSpeed: number): StorySegmentSpeeds {
-  const safeBase = clampSpeed(baseSpeed >= 0.55 && baseSpeed <= 1.2 ? baseSpeed : 0.85);
+  const safeBase = clampSpeed(baseSpeed >= 0.55 && baseSpeed <= 1.2 ? baseSpeed : 0.75);
   return {
-    seg1Narration: 0.95,
-    seg1English: clampSpeed(Math.min(safeBase, safeBase * 0.88), 0.55, 1.2),
+    seg1Narration: 0.9,
+    seg1English: clampSpeed(Math.min(safeBase, safeBase * 0.9), 0.55, 1.2),
     seg2Extension: safeBase,
     challengeAudio: safeBase,
   };
@@ -289,28 +289,28 @@ export const StoryLearningModal: React.FC<StoryLearningModalProps> = ({
       let presetName = '';
       if (preset === 'ultra_slow') {
         nextSpeeds = {
-          seg1Narration: 0.85,
+          seg1Narration: 0.8,
           seg1English: 0.65,
-          seg2Extension: 0.7,
+          seg2Extension: 0.65,
           challengeAudio: 0.65,
         };
-        presetName = '超慢清聽模式 (英文 0.65x~0.70x)';
+        presetName = '超慢清聽模式 (英文 0.65x)';
       } else if (preset === 'native') {
         nextSpeeds = {
-          seg1Narration: 1.0,
-          seg1English: 1.0,
-          seg2Extension: 1.0,
-          challengeAudio: 1.0,
+          seg1Narration: 0.95,
+          seg1English: 0.9,
+          seg2Extension: 0.9,
+          challengeAudio: 0.9,
         };
-        presetName = '自然原速模式 (全段 1.00x)';
+        presetName = '自然語速模式 (英文 0.90x)';
       } else {
         nextSpeeds = {
-          seg1Narration: 0.95,
+          seg1Narration: 0.9,
           seg1English: 0.75,
-          seg2Extension: 0.85,
-          challengeAudio: 0.85,
+          seg2Extension: 0.75,
+          challengeAudio: 0.75,
         };
-        presetName = '聽力強化推薦配速';
+        presetName = '舒適駕車推薦配速 (英文 0.75x)';
       }
       segmentSpeedsRef.current = nextSpeeds;
       setSegmentSpeeds(nextSpeeds);

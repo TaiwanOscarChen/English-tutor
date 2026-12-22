@@ -1,6 +1,6 @@
 // FSE Semiconductor English PWA Service Worker
-const STATIC_CACHE_NAME = 'fse-semiconductor-static-v23';
-const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v23';
+const STATIC_CACHE_NAME = 'fse-semiconductor-static-v24';
+const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v24';
 const MAX_RUNTIME_CACHE_ENTRIES = 120;
 
 const STATIC_ASSETS = [

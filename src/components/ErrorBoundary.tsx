@@ -42,6 +42,23 @@ export class ErrorBoundary extends Component<Props, State> {
     );
   }
 
+  private flushCachesAndReload = () => {
+    try {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_CACHES' });
+      }
+      if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+        caches
+          .keys()
+          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+          .catch(() => {})
+          .finally(() => window.location.reload());
+        return;
+      }
+    } catch {}
+    window.location.reload();
+  };
+
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Unhandled runtime error caught by ErrorBoundary:', error, errorInfo);
     if (this.isStaleBundleOrHookError(error)) {
@@ -49,7 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
         const lastReload = Number(sessionStorage.getItem('fse_auto_reload_ts') || '0');
         if (Date.now() - lastReload > 15000) {
           sessionStorage.setItem('fse_auto_reload_ts', String(Date.now()));
-          window.location.reload();
+          this.flushCachesAndReload();
         }
       } catch {}
     }

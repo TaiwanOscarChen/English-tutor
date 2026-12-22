@@ -57,7 +57,7 @@ export const TappableEnglishSentence: React.FC<TappableEnglishSentenceProps> = (
     const kk = dict?.kkPhonetic || dict?.ipa || getWordKKPhonetic(cleanWord) || '';
     const rawMeaning = dict?.translation || '';
     const meaningZh =
-      rawMeaning && rawMeaning !== '工程術語' ? rawMeaning : '點按已以 0.75x 慢速發音';
+      rawMeaning && rawMeaning !== '工程術語' ? rawMeaning : '點按已以 0.65x 超慢發音';
 
     setBubble({
       word: cleanWord,
@@ -66,8 +66,8 @@ export const TappableEnglishSentence: React.FC<TappableEnglishSentenceProps> = (
       tokenIndex,
     });
 
-    // 嚴格以 0.75x 慢速清晰朗讀單字
-    speakSingleEnglishWord(cleanWord, 0.75);
+    // 嚴格以 0.65x 超慢清晰朗讀單字（走廣播級引擎含藍牙預喚醒）
+    speakSingleEnglishWord(cleanWord, 0.65);
   };
 
   return (
@@ -87,7 +87,7 @@ export const TappableEnglishSentence: React.FC<TappableEnglishSentenceProps> = (
               key={idx}
               type="button"
               onClick={(e) => handleWordClick(e, tok, idx)}
-              title="點擊以 0.75x 慢速聽單字發音與中文意思"
+              title="點擊以 0.65x 超慢速聽單字發音與中文意思"
               className={`inline p-0 m-0 bg-transparent border-0 font-inherit text-inherit rounded-md transition-colors cursor-pointer underline-offset-4 hover:underline hover:decoration-amber-400/70 ${
                 isSelected ? 'bg-amber-400/20 text-amber-200 px-1 -mx-0.5' : ''
               } ${wordClassName}`}
@@ -114,13 +114,13 @@ export const TappableEnglishSentence: React.FC<TappableEnglishSentenceProps> = (
             onClick={(e) => {
               e.stopPropagation();
               playClickSound();
-              speakSingleEnglishWord(bubble.word, 0.75);
+              speakSingleEnglishWord(bubble.word, 0.65);
             }}
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer hover:bg-amber-300 transition-colors"
-            title="再次以 0.75x 慢速發音"
+            title="再次以 0.65x 超慢速發音"
           >
             <Volume2 className="w-3 h-3 shrink-0" />
-            <span>0.75x</span>
+            <span>0.65x</span>
           </button>
           <button
             type="button"

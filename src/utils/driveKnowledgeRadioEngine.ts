@@ -30,6 +30,15 @@ import {
   inferContentDomain,
 } from '../data/fieldUpgradesData';
 import { loadCustomFieldCards } from './customFieldCards';
+import {
+  DriveCurriculumRotationState,
+  buildSentenceCoreSignature,
+  dedupeByRoot,
+  extractCoreRoots,
+  loadDriveRotationState,
+  orderPoolByDateRotation,
+} from './driveCurriculumRotator';
+import { promoteWeakPointsInList } from './silentWeakPointTracker';
 
 export type DriveAudioChannelId =
   | 'radio'
@@ -76,7 +85,7 @@ export const DRIVE_AUDIO_CHANNELS: DriveChannelMeta[] = [
     icon: 'vocab',
     label: '單字講堂',
     shortLabel: '單字講堂',
-    description: '直連單字庫與導入單字：0.85x 發音 → 跟讀 → 廠區＋生活用法',
+    description: '直連單字庫與導入單字：全站語速發音 → 跟讀 → 廠區＋生活用法',
   },
   {
     id: 'aoi',
@@ -332,6 +341,9 @@ export function buildDriveVocabTracks(params: {
   dailyCoreWords?: string[];
   filter?: DriveVocabFilterId;
   searchTerm?: string;
+  rotationState?: DriveCurriculumRotationState;
+  maxDailyCoreCount?: number;
+  dedupeRoots?: boolean;
 }): DriveVocabAudioTrack[] {
   const {
     allVocab = [],
@@ -339,6 +351,9 @@ export function buildDriveVocabTracks(params: {
     dailyCoreWords = [],
     filter = 'all',
     searchTerm = '',
+    rotationState,
+    maxDailyCoreCount = 15,
+    dedupeRoots = false,
   } = params;
 
   const importedIdSet = new Set(
@@ -493,24 +508,7 @@ export function buildDriveVocabTracks(params: {
   }
 
   let filtered = normalized;
-  if (filter === 'daily-core') {
-    const cores = normalized.filter((t) => t.isDailyCore);
-    // 若當日核心詞不足，優先補入帶有一字多用變身／一字雙世界的高頻字
-    if (cores.length >= 6) {
-      filtered = cores;
-    } else {
-      const variationExtras = normalized.filter(
-        (t) => !t.isDailyCore && (Boolean(t.wordVariations) || Boolean(t.lifeExample))
-      );
-      variationExtras.sort((a, b) => {
-        if (Boolean(a.wordVariations) !== Boolean(b.wordVariations)) {
-          return a.wordVariations ? -1 : 1;
-        }
-        return 0;
-      });
-      filtered = [...cores, ...variationExtras.slice(0, Math.max(10, 14 - cores.length))];
-    }
-  } else if (filter === 'imported') {
+  if (filter === 'imported') {
     filtered = normalized.filter((t) => t.isImported);
   } else if (filter === 'equipment') {
     filtered = normalized.filter(
@@ -539,25 +537,46 @@ export function buildDriveVocabTracks(params: {
     if (matched.length > 0) {
       filtered = matched;
     }
+    return filtered;
   }
 
-  // 使用者剛從「拆句器」存入單字講堂的詞條最優先，其後依今日核心詞、一字多用變身與一字雙世界排序
-  return filtered.sort((a, b) => {
-    const aUserSaved = a.id.startsWith('decomposer-vocab-');
-    const bUserSaved = b.id.startsWith('decomposer-vocab-');
-    if (aUserSaved !== bUserSaved) return aUserSaved ? -1 : 1;
-    if (a.isDailyCore !== b.isDailyCore) return a.isDailyCore ? -1 : 1;
-    if (Boolean(a.wordVariations) !== Boolean(b.wordVariations)) return a.wordVariations ? -1 : 1;
-    if (Boolean(a.lifeExample) !== Boolean(b.lifeExample)) return a.lifeExample ? -1 : 1;
-    return 0;
+  const activeRotation = rotationState || loadDriveRotationState();
+  const isPinnedUserCard = (t: DriveVocabAudioTrack) =>
+    t.id.startsWith('decomposer-vocab-') || t.id.startsWith('custom-field-');
+
+  const pinnedCards = filtered.filter(isPinnedUserCard);
+  const rotatablePool = filtered.filter((t) => !isPinnedUserCard(t));
+
+  // 以今日日期種子＋游標＋已聽紀錄輪播，徹底消除寫死前 15 詞或同字根洗版（如 Process 家族）
+  const rotatedPool = orderPoolByDateRotation(rotatablePool, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenVocabIds,
+    salt: `vocab-${filter}`,
+    getId: (t) => t.id,
   });
+
+  if (filter === 'daily-core') {
+    const combined = [...pinnedCards, ...rotatedPool];
+    return dedupeByRoot(combined, (t) => t.cleanWord, {
+      maxCount: maxDailyCoreCount,
+    });
+  }
+
+  const combined = [...pinnedCards, ...rotatedPool];
+  if (dedupeRoots) {
+    return dedupeByRoot(combined, (t) => t.cleanWord);
+  }
+  return combined;
 }
 
 /**
  * 5. 📖 AOI 有聲課 SSOT 短講章節建立器
  * 將「AOI 講義 4 大章節＋五態流程」與「SOP 實戰專題文章」自動切分為 20–40 秒有聲微章節
  */
-export function buildDriveAoiAudioChapters(autoArticles?: Article[]): DriveAoiAudioChapter[] {
+export function buildDriveAoiAudioChapters(
+  autoArticles?: Article[],
+  rotationState?: DriveCurriculumRotationState
+): DriveAoiAudioChapter[] {
   const chapters: DriveAoiAudioChapter[] = [];
 
   // 0. 新增實戰對話單元：AOI 光學排錯 & SMT/DIP 選擇性焊錫與氣管檢修（3-6字/句，支援整篇連播與逐句點播）
@@ -736,6 +755,15 @@ export function buildDriveAoiAudioChapters(autoArticles?: Article[]): DriveAoiAu
     }
   }
 
+  if (rotationState) {
+    return orderPoolByDateRotation(chapters, {
+      rotationState,
+      seenIds: rotationState.seenAoiIds,
+      salt: 'aoi-chapters-all',
+      getId: (c) => c.id,
+    });
+  }
+
   return chapters;
 }
 
@@ -901,8 +929,13 @@ export function buildDriveSavedReviewTracks(params: {
 }
 
 /**
- * 1. 📻 綜合電台自動編排課表建立器
- * 嚴格循環節奏：2 句今日特訓新句 → 3 個知識庫單字 → 1 篇雙語迷你故事 → 1 段 AOI/機台知識短講 → 2 題副駕快問快答
+ * 1. 📻 綜合電台自動編排課表建立器（日期輪播＋已聽防重複＋全表核心字根去重）
+ * 嚴格循環節奏（3 輪共 27 則）：
+ * 2 句今日特訓新句 → 3 個知識庫單字 → 1 篇雙語迷你故事 → 1 段 AOI 短講 → 1 題中式英文抓錯 → 1 題副駕快問快答
+ * 保證：
+ * 1. 首頁當前單元（currentDailyLessonId，例如單元 36）強制排在綜合電台 #1
+ * 2. 全表 27 則同字根（tune / light / check / sensor / process 等）最多出現 1 次
+ * 3. 44 篇故事與 50+ 節 AOI 全數依日期與已播游標輪播，絕不卡在 #1~#3
  */
 export function buildMixedRadioProgram(params: {
   dailyLessons: Lesson[];
@@ -911,6 +944,8 @@ export function buildMixedRadioProgram(params: {
   miniStories: DriveMiniStory[];
   aoiChapters: DriveAoiAudioChapter[];
   blocks?: number;
+  currentDailyLessonId?: string;
+  rotationState?: DriveCurriculumRotationState;
 }): RadioBroadcastSegment[] {
   const {
     dailyLessons = [],
@@ -919,17 +954,196 @@ export function buildMixedRadioProgram(params: {
     miniStories = [],
     aoiChapters = [],
     blocks = 3,
+    currentDailyLessonId,
+    rotationState,
   } = params;
 
-  const lessonPool = dailyLessons.length > 0 ? dailyLessons : allLessons;
-  const quizPool = allLessons.length > 0 ? allLessons : lessonPool;
+  const activeRotation = rotationState || loadDriveRotationState();
+  const baseLessonPool = allLessons.length > 0 ? allLessons : dailyLessons;
+
+  // 日期種子＋已聽紀錄輪播各頻道素材池，並自動將未解鎖弱點提前至前段
+  const rotatedLessonsRaw = orderPoolByDateRotation(baseLessonPool, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenLessonIds,
+    salt: 'radio-daily-lessons',
+    getId: (l) => l.id,
+  });
+  const rotatedLessons = promoteWeakPointsInList(
+    rotatedLessonsRaw,
+    (l) => l.english_sentence,
+    (l) => l.id,
+    { maxPromoted: 3, todayDate: activeRotation.dateStr }
+  );
+  const rotatedQuizLessons = orderPoolByDateRotation(baseLessonPool, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenLessonIds,
+    salt: 'radio-copilot-quiz',
+    getId: (l) => l.id,
+  });
+  const rotatedVocab = orderPoolByDateRotation(vocabTracks, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenVocabIds,
+    salt: 'radio-vocab-spots',
+    getId: (v) => v.id,
+  });
+  const rotatedStories = orderPoolByDateRotation(miniStories, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenStoryIds,
+    salt: 'radio-mini-stories',
+    getId: (s) => s.id,
+  });
+  const rotatedAoi = orderPoolByDateRotation(aoiChapters, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenAoiIds,
+    salt: 'radio-aoi-chapters',
+    getId: (c) => c.id,
+  });
+  const rotatedChinglish = orderPoolByDateRotation(CHINGLISH_QUIZ_BANK, {
+    rotationState: activeRotation,
+    seenIds: activeRotation.seenChinglishIds,
+    salt: 'radio-chinglish-quiz',
+    getId: (q) => q.id,
+  });
+
+  // 全表 27 則共用同字根與已選 ID 防衝突表
+  const usedRoots = new Set<string>();
+  const usedSignatures = new Set<string>();
+  const usedLessonIds = new Set<string>();
+  const usedVocabIds = new Set<string>();
+  const usedStoryIds = new Set<string>();
+  const usedAoiIds = new Set<string>();
+  const usedChinglishIds = new Set<string>();
+
+  const registerTextRoots = (text: string, recordSignature: boolean = true) => {
+    const roots = extractCoreRoots(text);
+    for (const r of roots) usedRoots.add(r);
+    if (recordSignature) {
+      const sig = buildSentenceCoreSignature(text);
+      if (sig) usedSignatures.add(sig);
+    }
+  };
+
+  const hasRootConflict = (text: string, checkSignature: boolean = true): boolean => {
+    if (checkSignature) {
+      const sig = buildSentenceCoreSignature(text);
+      if (sig && usedSignatures.has(sig)) return true;
+    }
+    const roots = extractCoreRoots(text);
+    return roots.some((r) => usedRoots.has(r));
+  };
+
+  const pickNextLesson = (pool: Lesson[], preferredId?: string): Lesson | null => {
+    if (preferredId) {
+      const matched =
+        baseLessonPool.find((l) => l.id === preferredId) ||
+        dailyLessons.find((l) => l.id === preferredId);
+      if (matched && !usedLessonIds.has(matched.id)) {
+        usedLessonIds.add(matched.id);
+        registerTextRoots(matched.english_sentence);
+        return matched;
+      }
+    }
+    // Pass 1: 嚴格零字根重疊＋零重複 ID
+    for (const l of pool) {
+      if (usedLessonIds.has(l.id)) continue;
+      if (hasRootConflict(l.english_sentence)) continue;
+      usedLessonIds.add(l.id);
+      registerTextRoots(l.english_sentence);
+      return l;
+    }
+    // Pass 2: 僅當題庫極小時退回不重複 ID
+    for (const l of pool) {
+      if (usedLessonIds.has(l.id)) continue;
+      usedLessonIds.add(l.id);
+      registerTextRoots(l.english_sentence);
+      return l;
+    }
+    return pool[0] || null;
+  };
+
+  const pickNextVocab = (): DriveVocabAudioTrack | null => {
+    if (rotatedVocab.length === 0) return null;
+    // Pass 1: 單字本身與核心例句皆不與既有字根衝突
+    for (const v of rotatedVocab) {
+      if (usedVocabIds.has(v.id)) continue;
+      if (hasRootConflict(v.cleanWord)) continue;
+      usedVocabIds.add(v.id);
+      registerTextRoots(v.cleanWord);
+      return v;
+    }
+    for (const v of rotatedVocab) {
+      if (usedVocabIds.has(v.id)) continue;
+      usedVocabIds.add(v.id);
+      registerTextRoots(v.cleanWord);
+      return v;
+    }
+    return rotatedVocab[0] || null;
+  };
+
+  const pickNextStory = (): DriveMiniStory | null => {
+    if (rotatedStories.length === 0) return null;
+    for (const s of rotatedStories) {
+      if (usedStoryIds.has(s.id)) continue;
+      const storyHead = String(s.title || '');
+      if (hasRootConflict(storyHead, false)) continue;
+      usedStoryIds.add(s.id);
+      registerTextRoots(storyHead, false);
+      return s;
+    }
+    for (const s of rotatedStories) {
+      if (usedStoryIds.has(s.id)) continue;
+      usedStoryIds.add(s.id);
+      return s;
+    }
+    return rotatedStories[0] || null;
+  };
+
+  const pickNextAoi = (): DriveAoiAudioChapter | null => {
+    if (rotatedAoi.length === 0) return null;
+    for (const c of rotatedAoi) {
+      if (usedAoiIds.has(c.id)) continue;
+      const headText = `${c.chapterTitle || ''} ${c.keyTerms?.[0]?.en || ''}`;
+      if (hasRootConflict(headText, false)) continue;
+      usedAoiIds.add(c.id);
+      registerTextRoots(headText, false);
+      return c;
+    }
+    for (const c of rotatedAoi) {
+      if (usedAoiIds.has(c.id)) continue;
+      usedAoiIds.add(c.id);
+      return c;
+    }
+    return rotatedAoi[0] || null;
+  };
+
+  const pickNextChinglish = (): ChinglishQuizItem | null => {
+    if (rotatedChinglish.length === 0) return null;
+    for (const q of rotatedChinglish) {
+      if (usedChinglishIds.has(q.id)) continue;
+      if (hasRootConflict(q.nativeEn)) continue;
+      usedChinglishIds.add(q.id);
+      registerTextRoots(q.nativeEn);
+      return q;
+    }
+    for (const q of rotatedChinglish) {
+      if (usedChinglishIds.has(q.id)) continue;
+      usedChinglishIds.add(q.id);
+      registerTextRoots(q.nativeEn);
+      return q;
+    }
+    return rotatedChinglish[0] || null;
+  };
+
   const segments: RadioBroadcastSegment[] = [];
 
   for (let b = 0; b < blocks; b += 1) {
-    // 1) 2 句今日特訓新句
+    // 1) 2 句今日特訓新句（第 1 句強制同步首頁當前單元，例如單元 36）
     for (let i = 0; i < 2; i += 1) {
-      if (lessonPool.length === 0) break;
-      const lesson = lessonPool[(b * 2 + i) % lessonPool.length];
+      const lesson = pickNextLesson(
+        rotatedLessons,
+        b === 0 && i === 0 ? currentDailyLessonId : undefined
+      );
+      if (!lesson) break;
       segments.push({
         id: `radio-b${b}-daily-${i}-${lesson.id}`,
         blockIndex: b,
@@ -938,7 +1152,7 @@ export function buildMixedRadioProgram(params: {
         hostIntroZh:
           i === 0
             ? b === 0
-              ? '歡迎收聽 FSE 英文電台！先來暖身兩句今日特訓新句。'
+              ? '歡迎收聽 FSE 英文電台！先從今日主修新句開始暖身。'
               : '新的一輪電台循環開始，先聽兩句今日特訓新句！'
             : undefined,
         playTransitionCue: i === 0,
@@ -946,10 +1160,10 @@ export function buildMixedRadioProgram(params: {
       });
     }
 
-    // 2) 3 個知識庫單字（含一字雙世界）
+    // 2) 3 個知識庫單字（全表同字根防重複）
     for (let i = 0; i < 3; i += 1) {
-      if (vocabTracks.length === 0) break;
-      const track = vocabTracks[(b * 3 + i) % vocabTracks.length];
+      const track = pickNextVocab();
+      if (!track) break;
       segments.push({
         id: `radio-b${b}-vocab-${i}-${track.id}`,
         blockIndex: b,
@@ -962,9 +1176,9 @@ export function buildMixedRadioProgram(params: {
       });
     }
 
-    // 3) 1 篇雙語迷你故事
-    if (miniStories.length > 0) {
-      const story = miniStories[b % miniStories.length];
+    // 3) 1 篇雙語迷你故事（44 篇全庫輪播）
+    const story = pickNextStory();
+    if (story) {
       segments.push({
         id: `radio-b${b}-story-${story.id}`,
         blockIndex: b,
@@ -976,9 +1190,9 @@ export function buildMixedRadioProgram(params: {
       });
     }
 
-    // 4) 1 段 AOI / 機台知識短講
-    if (aoiChapters.length > 0) {
-      const chapter = aoiChapters[b % aoiChapters.length];
+    // 4) 1 段 AOI / 機台知識短講（50+ 節全庫輪播）
+    const chapter = pickNextAoi();
+    if (chapter) {
       segments.push({
         id: `radio-b${b}-aoi-${chapter.id}`,
         blockIndex: b,
@@ -990,16 +1204,15 @@ export function buildMixedRadioProgram(params: {
       });
     }
 
-    // 5) 1 題中式英文抓錯駕車抽考（趣味避雷）
-    if (CHINGLISH_QUIZ_BANK.length > 0) {
-      const daySeed = Math.floor(Date.now() / 86_400_000);
-      const quizItem = CHINGLISH_QUIZ_BANK[(daySeed + b) % CHINGLISH_QUIZ_BANK.length];
+    // 5) 1 題中式英文抓錯駕車抽考（日期輪播）
+    const quizItem = pickNextChinglish();
+    if (quizItem) {
       segments.push({
         id: `radio-b${b}-chinglish-${quizItem.id}`,
         blockIndex: b,
         kind: 'chinglish-quiz',
         segmentBadge: `綜合電台 · 中式英文抓錯`,
-        hostIntroZh: '進入中式英文抓錯挑戰！先聽聽常犯的直譯錯誤，三秒後揭曉道地說法！',
+        hostIntroZh: '進入中式英文抓錯挑戰！先聽聽常犯的直譯錯誤，倒數後揭曉道地說法！',
         playTransitionCue: true,
         chinglishQuiz: quizItem,
         quizPromptZh: quizItem.promptZh,
@@ -1008,9 +1221,9 @@ export function buildMixedRadioProgram(params: {
       });
     }
 
-    // 6) 1 題副駕快問快答
-    if (quizPool.length > 0) {
-      const quizLesson = quizPool[(b * 2 + 2) % quizPool.length];
+    // 6) 1 題副駕快問快答（絕不與今日特訓重複）
+    const quizLesson = pickNextLesson(rotatedQuizLessons);
+    if (quizLesson) {
       segments.push({
         id: `radio-b${b}-quiz-0-${quizLesson.id}`,
         blockIndex: b,

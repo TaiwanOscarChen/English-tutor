@@ -76,7 +76,7 @@ const KK_BATCH_3_NEW = [
 export const BeginnerGuideModal: React.FC<BeginnerGuideModalProps> = ({
   isOpen,
   onClose,
-  speechSpeed = 0.85,
+  speechSpeed = 0.75,
 }) => {
   const [activeSection, setActiveSection] = useState<'method' | 'kk'>('method');
   const [playingSym, setPlayingSym] = useState<string | null>(null);

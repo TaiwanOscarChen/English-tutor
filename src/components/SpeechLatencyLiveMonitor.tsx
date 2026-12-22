@@ -250,7 +250,7 @@ export const SpeechLatencyLiveMonitor: React.FC<SpeechLatencyLiveMonitorProps> =
     ];
     const picked = probeSentences[Math.floor(Math.random() * probeSentences.length)];
 
-    speakEnglish(picked, speechSpeed || 0.85, () => {
+    speakEnglish(picked, speechSpeed || 0.75, () => {
       refreshTelemetry();
       setIsProbing(false);
     });

@@ -319,7 +319,7 @@ export default function App() {
       }
     };
   }, [activeTab]);
-  const [speechSpeed, setSpeechSpeedState] = useState<number>(() => getStoredGlobalSpeechSpeed(0.85));
+  const [speechSpeed, setSpeechSpeedState] = useState<number>(() => getStoredGlobalSpeechSpeed(0.75));
   const setSpeechSpeed = (nextSpeed: number) => {
     const saved = saveGlobalSpeechSpeed(nextSpeed);
     setSpeechSpeedState(saved);
@@ -617,6 +617,8 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [showActivityPopover]);
 
+  const lessonCardSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const handleToggleReducedMotion = useCallback(() => {
     setIsReducedMotion((prev) => {
       const next = !prev;
@@ -829,7 +831,7 @@ export default function App() {
           const idx = currentDailyIndexRef.current % activeList.length;
           const targetSentence = activeList[idx]?.english_sentence;
           if (targetSentence) {
-            speakEnglish(targetSentence, getStoredGlobalSpeechSpeed(0.85));
+            speakEnglish(targetSentence, getStoredGlobalSpeechSpeed(0.75));
           }
         }
         return;
@@ -1118,7 +1120,7 @@ export default function App() {
         setSrsMap(loadSrsMap());
         setCareerXp(loadCareerXp());
         setWeeklyGrowthSummary(getWeeklyGrowthSummary(getTaiwanDateString()));
-        const restoredSpeed = getStoredGlobalSpeechSpeed(0.85);
+        const restoredSpeed = getStoredGlobalSpeechSpeed(0.75);
         setSpeechSpeedState(restoredSpeed);
         globalOfflineSpeechPlaylist.updateConfig({ speechSpeed: restoredSpeed });
       } catch {}
@@ -2332,10 +2334,10 @@ export default function App() {
             ref={mainContainerRef}
             className={`flex-1 max-w-6xl w-full mx-auto min-w-0 px-3 sm:px-4 ${
               activeTab === 'drive'
-                ? 'pt-1.5 pb-[calc(72px+env(safe-area-inset-bottom))] md:pb-3 min-h-0 overflow-hidden flex flex-col'
+                ? 'pt-1.5 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-3 min-h-0 overflow-hidden flex flex-col'
                 : viewportFitMode
-                ? 'pt-1.5 pb-20 lg:pb-2 lg:min-h-0 lg:overflow-hidden flex flex-col'
-                : 'pt-2 pb-24 space-y-2.5'
+                ? 'pt-1.5 pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-2 lg:min-h-0 lg:overflow-hidden flex flex-col'
+                : 'pt-2 pb-[calc(92px+env(safe-area-inset-bottom))] space-y-2.5'
             }`}
           >
             <motion.div
@@ -2995,42 +2997,70 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
-                    /* Lesson Card */
-                    <LessonCard
-                      lesson={
-                        currentDailyLesson && !currentDailyLesson.dailyTag && dailyPack.newLessonIds.includes(currentDailyLesson.id)
-                          ? { ...currentDailyLesson, dailyTag: `今日新句 (${dailyPack.mmdd})` }
-                          : currentDailyLesson
-                      }
-                      speechSpeed={speechSpeed}
-                      isBookmarked={isDailyBookmarked}
-                      onToggleBookmark={handleToggleBookmark}
-                      isVisited={isDailyVisited}
-                      onMarkVisited={handleMarkVisited}
-                      onNextLesson={() => setCurrentDailyIndex((prev) => (prev + 1) % displayedLessons.length)}
-                      onPrevLesson={() => setCurrentDailyIndex((prev) => (prev - 1 + displayedLessons.length) % displayedLessons.length)}
-                      currentIndex={currentDailyIndex % Math.max(1, displayedLessons.length)}
-                      totalLessons={displayedLessons.length}
-                      allLessons={displayedLessons}
-                      visitedLessonIds={visitedLessonIds}
-                      onSelectLessonIndex={(idx) => setCurrentDailyIndex(idx)}
-                      onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-                      cycleNumber={cycleNumber}
-                      daysLeft={daysLeft}
-                      hoursLeft={hoursLeft}
-                      minutesLeft={minutesLeft}
-                      onRefreshQuestions={triggerManualUpdate}
-                      disableGlobalShortcuts={anyModalOpen}
-                      srsState={currentDailyLesson ? srsMap[currentDailyLesson.id] : undefined}
-                      onRateMemory={handleRateMemory}
-                      onOpenBeginnerGuide={() => setIsBeginnerGuideOpen(true)}
-                      viewportFitMode={viewportFitMode}
-                      onGenerateDailyUnit={() => handleManualGenerateDailyUnit({ jumpToUnit: true })}
-                      isGeneratingDailyUnit={isGeneratingDailyUnit}
-                      dailyGenerateCooldownSec={dailyGenerateCooldownSec}
-                      isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
-                      dailyGenerateMessage={dailyGenerateMessage}
-                    />
+                    /* Lesson Card (支援手機左右滑動 Swipe 切換上／下一句) */
+                    <div
+                      className="w-full min-w-0"
+                      onTouchStart={(e) => {
+                        if (e.touches.length !== 1) return;
+                        const target = e.target as HTMLElement | null;
+                        if (target && target.closest('input, textarea, select, [data-no-swipe="true"]')) return;
+                        lessonCardSwipeStartRef.current = {
+                          x: e.touches[0].clientX,
+                          y: e.touches[0].clientY,
+                        };
+                      }}
+                      onTouchEnd={(e) => {
+                        const start = lessonCardSwipeStartRef.current;
+                        lessonCardSwipeStartRef.current = null;
+                        if (!start || e.changedTouches.length === 0 || displayedLessons.length <= 1) return;
+                        const dx = e.changedTouches[0].clientX - start.x;
+                        const dy = e.changedTouches[0].clientY - start.y;
+                        if (Math.abs(dx) >= 64 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+                          playClickSound();
+                          if (dx < 0) {
+                            setCurrentDailyIndex((prev) => (prev + 1) % displayedLessons.length);
+                          } else {
+                            setCurrentDailyIndex((prev) => (prev - 1 + displayedLessons.length) % displayedLessons.length);
+                          }
+                        }
+                      }}
+                    >
+                      <LessonCard
+                        lesson={
+                          currentDailyLesson && !currentDailyLesson.dailyTag && dailyPack.newLessonIds.includes(currentDailyLesson.id)
+                            ? { ...currentDailyLesson, dailyTag: `今日新句 (${dailyPack.mmdd})` }
+                            : currentDailyLesson
+                        }
+                        speechSpeed={speechSpeed}
+                        isBookmarked={isDailyBookmarked}
+                        onToggleBookmark={handleToggleBookmark}
+                        isVisited={isDailyVisited}
+                        onMarkVisited={handleMarkVisited}
+                        onNextLesson={() => setCurrentDailyIndex((prev) => (prev + 1) % displayedLessons.length)}
+                        onPrevLesson={() => setCurrentDailyIndex((prev) => (prev - 1 + displayedLessons.length) % displayedLessons.length)}
+                        currentIndex={currentDailyIndex % Math.max(1, displayedLessons.length)}
+                        totalLessons={displayedLessons.length}
+                        allLessons={displayedLessons}
+                        visitedLessonIds={visitedLessonIds}
+                        onSelectLessonIndex={(idx) => setCurrentDailyIndex(idx)}
+                        onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
+                        cycleNumber={cycleNumber}
+                        daysLeft={daysLeft}
+                        hoursLeft={hoursLeft}
+                        minutesLeft={minutesLeft}
+                        onRefreshQuestions={triggerManualUpdate}
+                        disableGlobalShortcuts={anyModalOpen}
+                        srsState={currentDailyLesson ? srsMap[currentDailyLesson.id] : undefined}
+                        onRateMemory={handleRateMemory}
+                        onOpenBeginnerGuide={() => setIsBeginnerGuideOpen(true)}
+                        viewportFitMode={viewportFitMode}
+                        onGenerateDailyUnit={() => handleManualGenerateDailyUnit({ jumpToUnit: true })}
+                        isGeneratingDailyUnit={isGeneratingDailyUnit}
+                        dailyGenerateCooldownSec={dailyGenerateCooldownSec}
+                        isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
+                        dailyGenerateMessage={dailyGenerateMessage}
+                      />
+                    </div>
                   )}
 
                 {/* Active Mode Bar — Only renders when Auto-Pilot or a Filter is toggled ON from the Hamburger Menu */}

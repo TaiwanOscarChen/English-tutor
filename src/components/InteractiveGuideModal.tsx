@@ -201,10 +201,10 @@ export const InteractiveGuideModal: React.FC<InteractiveGuideModalProps> = ({ is
                 <div className="p-3 rounded-xl bg-blue-950/60 border border-blue-500/40 space-y-1">
                   <div className="flex items-center gap-1.5 text-blue-300 font-black text-xs">
                     <CheckCircle2 className="w-4 h-4 text-blue-400" />
-                    鐵則二：語速維持 0.7x ~ 0.85x
+                    鐵則二：語速維持 0.65x ~ 0.75x
                   </div>
                   <p className="text-[11px] text-blue-200/90">
-                    無塵室風車聲（FFU）與對講機雜訊大，清晰穩定的 0.8x 語速勝過含糊不清的快口！
+                    無塵室風車聲（FFU）與對講機雜訊大，清晰穩定的 0.75x 語速勝過含糊不清的快口！
                   </p>
                 </div>
 

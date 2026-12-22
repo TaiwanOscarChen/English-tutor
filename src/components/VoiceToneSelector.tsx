@@ -96,7 +96,7 @@ const EMOTION_AUDITION_SAMPLES = [
 
 export const VoiceToneSelector: React.FC<VoiceToneSelectorProps> = ({
   variant = 'compact',
-  speechSpeed = 0.85,
+  speechSpeed = 0.75,
   previewText,
   showPreviewButton = true,
   onToneChange,
