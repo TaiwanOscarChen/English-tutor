@@ -160,7 +160,7 @@ export const SentenceMethodTrainer: React.FC<SentenceMethodTrainerProps> = ({
         if (isCancelled()) return;
         setActiveBackStepIdx(i);
         setIsBackchainPausing(false);
-        const rate = i === backchainSteps.length - 1 ? Math.max(0.85, speechSpeed) : 0.75;
+        const rate = i === backchainSteps.length - 1 ? speechSpeed : Math.max(0.65, Number((speechSpeed - 0.1).toFixed(2)));
         await globalAudioScheduler.enqueue(backchainSteps[i].fullText, 'en-US', rate, 120, isCancelled);
         if (isCancelled()) return;
 

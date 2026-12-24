@@ -1,80 +1,90 @@
 import React from 'react';
-import { Sparkles, BookOpen, Mic, Car } from 'lucide-react';
-import { motion } from 'motion/react';
-import { playClickSound } from '../utils/audioEffects';
+import { Sparkles, Car, Headphones, BookOpen } from 'lucide-react';
+import { playSnap } from '../utils/uiSound';
 
 interface MobileBottomNavProps {
   activeTab: 'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge';
-  setActiveTab: (tab: any, subTab?: string) => void;
+  setActiveTab: (tab: 'daily' | 'shadowing' | 'drive' | 'vendors' | 'knowledge', subTab?: string) => void;
   bookmarkCount: number;
-  onOpenCheatSheet?: () => void;
-  onOpenVoiceSettings?: () => void;
-  onOpenSearchModal?: () => void;
-  onOpenSpeechPractice?: () => void;
-  onQuickReplaySentence?: () => void;
+  isStoryChannel?: boolean;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   activeTab,
   setActiveTab,
+  bookmarkCount,
+  isStoryChannel = false,
 }) => {
-  const tabs = [
-    { id: 'daily', label: '每日特訓', icon: Sparkles },
-    { id: 'drive', label: '隨身聽', icon: Car },
-    { id: 'shadowing', label: '跟讀', icon: Mic },
-    { id: 'knowledge', label: '知識庫', icon: BookOpen },
+  const navItems = [
+    {
+      id: 'daily',
+      label: '今日',
+      icon: Sparkles,
+      isActive: activeTab === 'daily',
+      onSelect: () => setActiveTab('daily'),
+    },
+    {
+      id: 'drive',
+      label: '隨身聽',
+      icon: Car,
+      isActive: activeTab === 'drive' && !isStoryChannel,
+      onSelect: () => setActiveTab('drive'),
+    },
+    {
+      id: 'stories',
+      label: '故事',
+      icon: Headphones,
+      isActive: activeTab === 'drive' && isStoryChannel,
+      onSelect: () => setActiveTab('drive', 'stories'),
+    },
+    {
+      id: 'bookmarks',
+      label: '收藏',
+      icon: BookOpen,
+      isActive: activeTab === 'knowledge',
+      badge: bookmarkCount > 0 ? bookmarkCount : undefined,
+      onSelect: () => setActiveTab('knowledge', 'bookmarks'),
+    },
   ];
 
   return (
     <nav
-      aria-label="行動端主分頁導覽列"
-      className="fixed bottom-0 left-0 right-0 z-40 md:hidden pointer-events-auto"
+      aria-label="手機版主導覽列"
+      className="sm:hidden shrink-0 z-30 w-full bg-[#0B0F17] border-t border-slate-800/90"
     >
-      <div className="bg-slate-950/95 backdrop-blur-2xl border-t border-slate-800/90 shadow-2xl pb-[env(safe-area-inset-bottom,4px)] pt-1.5 px-2">
-        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
-          {tabs.map((tab) => {
-            const isActive =
-              activeTab === tab.id || (activeTab === 'vendors' && tab.id === 'knowledge');
-            const Icon = tab.icon;
-
-            return (
-              <button
-                key={tab.id}
-                id={`mobile-tab-${tab.id}`}
-                type="button"
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => {
-                  playClickSound();
-                  setActiveTab(tab.id as any);
-                }}
-                className={`relative flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-colors duration-150 cursor-pointer min-w-0 select-none min-h-[50px] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-                  isActive
-                    ? 'bg-amber-400/15 border border-amber-400/35 text-amber-300 font-black'
-                    : 'border border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <div className="relative z-10 flex flex-col items-center gap-0.5">
-                  <div
-                    className={`p-1 rounded-lg transition-all ${
-                      isActive
-                        ? 'bg-amber-400 text-slate-950 shadow-sm shadow-amber-400/30'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 ${isActive ? 'stroke-[2.4]' : 'stroke-[1.9]'}`} />
-                  </div>
-                  <span
-                    className={`text-[11px] tracking-tight leading-none whitespace-nowrap ${
-                      isActive ? 'font-black text-amber-300' : 'font-semibold text-slate-400'
-                    }`}
-                  >
-                    {tab.label}
+      <div className="grid grid-cols-4 h-[56px] max-w-lg mx-auto px-1">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                playSnap();
+                item.onSelect();
+              }}
+              aria-current={item.isActive ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 cursor-pointer select-none min-h-[48px] ${
+                item.isActive ? 'text-amber-400' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {item.isActive && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-amber-400" />
+              )}
+              <div className="relative">
+                <Icon className={`w-5 h-5 ${item.isActive ? 'stroke-[2.5]' : 'stroke-[2]'}`} />
+                {item.badge !== undefined && (
+                  <span className="absolute -top-1.5 -right-2.5 bg-amber-400 text-slate-950 text-[9px] font-black font-mono px-1 rounded-full min-w-[15px] text-center leading-tight tabular-nums">
+                    {item.badge}
                   </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                )}
+              </div>
+              <span className={`text-[11px] leading-tight whitespace-nowrap ${item.isActive ? 'font-black' : 'font-semibold'}`}>
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </nav>
   );

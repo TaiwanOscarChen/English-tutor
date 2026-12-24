@@ -213,6 +213,53 @@ const STRESS_PATTERN_MAP: Record<string, string> = {
   handling: '*han-dling',
   cleaning: '*clean-ing',
   matching: '*match-ing',
+  // 日常、生活與進階多音節詞彙
+  rehearsal: 're-*hear-sal',
+  selective: 'se-*lec-tive',
+  fishing: '*fish-ing',
+  coffee: '*cof-fee',
+  motorcycle: '*mo-tor-cy-cle',
+  weekend: '*week-end',
+  tomorrow: 'to-*mor-row',
+  breakfast: '*break-fast',
+  relaxing: 're-*lax-ing',
+  afternoon: 'af-ter-*noon',
+  together: 'to-*ge-ther',
+  delicious: 'de-*li-cious',
+  favorite: '*fa-vo-rite',
+  important: 'im-*por-tant',
+  remember: 're-*mem-ber',
+  practice: '*prac-tice',
+  sentence: '*sen-tence',
+  careful: '*care-ful',
+  different: '*dif-fer-ent',
+  morning: '*morn-ing',
+  evening: '*eve-ning',
+  problem: '*prob-lem',
+  battery: '*bat-ter-y',
+  engine: '*en-gine',
+  throttle: '*throt-tle',
+  tighten: '*tigh-ten',
+  loosen: '*loo-sen',
+  socket: '*sock-et',
+  market: '*mar-ket',
+  noodles: '*noo-dles',
+  crispy: '*cris-py',
+  pepper: '*pep-per',
+  weather: '*wea-ther',
+  helmet: '*hel-met',
+  harbor: '*har-bor',
+  bucket: '*buck-et',
+  already: 'al-*read-y',
+  minutes: '*min-utes',
+  seconds: '*sec-onds',
+  parking: '*park-ing',
+  traffic: '*traf-fic',
+  highway: '*high-way',
+  stationery: '*sta-tion-er-y',
+  customer: '*cus-to-mer',
+  schedule: '*sched-ule',
+  tomorrowing: 'to-*mor-row',
 };
 
 function parseStressPattern(pattern: string): SyllableSegment[] | null {
@@ -277,4 +324,45 @@ export function getStressedSyllableParts(
   }
 
   return null;
+}
+
+/**
+ * 將多音節單字轉為純文字重音標示（如 rehearsal -> 're-HEAR-sal'、selective -> 'se-LEC-tive'）
+ */
+export function formatStressedSyllableString(
+  rawWord: string,
+  syllablesHint?: string,
+  kkPhonetic?: string
+): string | null {
+  const parts = getStressedSyllableParts(rawWord, syllablesHint, kkPhonetic);
+  if (!parts) return null;
+  return parts.map((p) => p.text).join('-');
+}
+
+/**
+ * 掃描整句英文，抽出所有具備重音拆解的多音節重點字
+ */
+export function extractSentenceStressHighlights(
+  sentence: string
+): Array<{ word: string; segments: SyllableSegment[]; formatted: string }> {
+  if (!sentence) return [];
+  const seen = new Set<string>();
+  const results: Array<{ word: string; segments: SyllableSegment[]; formatted: string }> = [];
+  const tokens = sentence.split(/\s+/);
+  for (const token of tokens) {
+    const clean = token.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    const segments = getStressedSyllableParts(clean);
+    if (segments) {
+      seen.add(key);
+      results.push({
+        word: clean,
+        segments,
+        formatted: segments.map((s) => s.text).join('-'),
+      });
+    }
+  }
+  return results;
 }

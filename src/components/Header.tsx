@@ -22,6 +22,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Radar,
+  Ear,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { playSnap } from '../utils/uiSound';
@@ -77,6 +78,7 @@ interface HeaderProps {
   onOpenErrorCodeModal?: () => void;
   onOpenMatchGameModal?: () => void;
   onOpenSpeedDrill?: () => void;
+  onOpenEarGym?: () => void;
   onOpenPreferences?: () => void;
   dailyPack?: DailyPack;
   dailyPackLessons?: Lesson[];
@@ -113,10 +115,12 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenErrorCodeModal,
   onOpenMatchGameModal,
   onOpenSpeedDrill,
+  onOpenEarGym,
   onOpenPreferences,
 }) => {
   const [isHamburgerOpen, setIsHamburgerOpen] = useState(false);
   const [isMoreToolsOpen, setIsMoreToolsOpen] = useState(false);
+  const [isStoryChannelActive, setIsStoryChannelActive] = useState(false);
   const [driveStats, setDriveStats] = useState(() => loadDriveListeningStats());
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -231,6 +235,14 @@ export const Header: React.FC<HeaderProps> = ({
   ].filter(Boolean) as UtilityItem[];
 
   const moreToolItems: UtilityItem[] = [
+    onOpenEarGym && {
+      id: 'ear-gym',
+      label: '10 秒混淆音耳朵體操',
+      desc: 'light/right、heat/hit 對比聽辨',
+      icon: Ear,
+      accent: 'text-amber-300',
+      onClick: () => onOpenEarGym(),
+    },
     onOpenSpeedDrill && {
       id: 'speed-drill',
       label: '30 秒搶答',
@@ -290,105 +302,123 @@ export const Header: React.FC<HeaderProps> = ({
   const menuBadgeCount = activeFiltersCount > 0 ? activeFiltersCount : bookmarkCount > 0 ? bookmarkCount : 0;
   const microGoalReached = todayMicroDoneCount >= dailyMicroGoal;
 
+  const topFourTabs = [
+    {
+      id: 'daily',
+      label: '今日',
+      icon: Sparkles,
+      isActive: activeTab === 'daily',
+      onClick: () => {
+        playSnap();
+        setIsHamburgerOpen(false);
+        setActiveTab('daily');
+      },
+    },
+    {
+      id: 'drive',
+      label: '隨身聽',
+      icon: Car,
+      isActive: activeTab === 'drive' && !isStoryChannelActive,
+      onClick: () => {
+        playSnap();
+        setIsHamburgerOpen(false);
+        setIsStoryChannelActive(false);
+        setActiveTab('drive');
+      },
+    },
+    {
+      id: 'stories',
+      label: '故事',
+      icon: Headphones,
+      isActive: activeTab === 'drive' && isStoryChannelActive,
+      onClick: () => {
+        playSnap();
+        setIsHamburgerOpen(false);
+        setIsStoryChannelActive(true);
+        setActiveTab('drive', 'stories');
+      },
+    },
+    {
+      id: 'bookmarks',
+      label: '收藏',
+      icon: BookOpen,
+      isActive: activeTab === 'knowledge',
+      onClick: () => {
+        playSnap();
+        setIsHamburgerOpen(false);
+        setIsStoryChannelActive(false);
+        setActiveTab('knowledge', 'bookmarks');
+      },
+    },
+  ];
+
   return (
     <header
-      className="bg-slate-950/95 backdrop-blur-md text-white border-b border-slate-800/80 sticky top-0 z-40 shadow-md shadow-black/25 w-full max-w-full shrink-0"
+      className="bg-[#0B0F17] text-white border-b border-slate-800/90 z-40 w-full max-w-full shrink-0"
       ref={drawerRef}
     >
       <div className="max-w-6xl mx-auto px-3 sm:px-4 w-full min-w-0 relative">
-        <div className="flex items-center justify-between h-11 gap-2 sm:gap-3">
-          {/* Left: Brand + Core Progress (今日 0/2, 連勝天數) */}
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                playSnap();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="flex items-center gap-2 shrink-0 cursor-pointer select-none text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg py-0.5 pr-1 whitespace-nowrap"
-              title="FSE Studio"
-            >
-              <FseLogo size="sm" glow={false} className="shrink-0" />
-              <span className="font-black tracking-tight text-amber-300 text-xs sm:text-sm font-sans whitespace-nowrap">
-                FSE Studio
-              </span>
-            </button>
+        <div className="flex items-center justify-between h-[52px] sm:h-[56px] gap-2 flex-nowrap overflow-hidden">
+          {/* Left: Brand Logo + FSE Studio */}
+          <button
+            type="button"
+            onClick={() => {
+              playSnap();
+              setIsStoryChannelActive(false);
+              setActiveTab('daily');
+            }}
+            className="flex items-center gap-2 shrink-0 cursor-pointer select-none text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg py-1 pr-1 whitespace-nowrap"
+            title="FSE Studio 首頁"
+          >
+            <FseLogo size="sm" glow={false} className="shrink-0" />
+            <span className="font-black tracking-tight text-amber-300 text-sm font-sans whitespace-nowrap">
+              FSE Studio
+            </span>
+          </button>
 
-            <div
-              id="header-core-progress"
-              className="hidden sm:flex items-center gap-1.5 text-[11px] font-bold tabular-nums shrink-0"
-            >
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border whitespace-nowrap ${
-                  microGoalReached
-                    ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-200'
-                    : 'bg-slate-900 border-slate-800 text-cyan-200'
-                }`}
-                title="每日微目標：每天只要拿下 2 句或 1 段對話就達標"
-              >
-                <CheckCircle2 className={`w-3 h-3 shrink-0 ${microGoalReached ? 'text-emerald-300' : 'text-cyan-400'}`} />
-                <span>今日 {todayMicroDoneCount}/{dailyMicroGoal}</span>
-              </span>
-              <span
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-800 text-amber-300 whitespace-nowrap"
-                title={`零中斷懲罰累積進度：已聽 ${driveStats.totalSentencesHeard} 句、駕車聆聽 ${getTotalDriveMinutes(driveStats)} 分鐘`}
-              >
-                <Headphones className="w-3 h-3 text-amber-400 shrink-0" />
-                <span>
-                  已聽 {driveStats.totalSentencesHeard} 句 · {getTotalDriveMinutes(driveStats)} 分
-                </span>
-              </span>
-            </div>
-          </div>
+          {/* Center: 4 Clean Single-Row Tabs (今日 / 隨身聽 / 故事 / 收藏) */}
+          <nav
+            aria-label="主導覽分頁"
+            className="hidden sm:flex items-center gap-1 bg-slate-900/90 border border-slate-800 rounded-xl p-1 shrink-0"
+          >
+            {topFourTabs.map((tab) => {
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-current={tab.isActive ? 'page' : undefined}
+                  onClick={tab.onClick}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    tab.isActive
+                      ? 'bg-amber-400 text-slate-950 font-black'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-          {/* Center: Main Tab Switcher */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            {activeTab !== 'daily' && (
-              <button
-                type="button"
-                onClick={() => {
-                  playSnap();
-                  setIsHamburgerOpen(false);
-                  setActiveTab('daily');
-                }}
-                className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-slate-400 hover:text-amber-300 hover:bg-slate-900 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="返回每日特訓"
-              >
-                <ArrowLeft className="w-3 h-3 shrink-0" />
-                <span>回特訓</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                playSnap();
-                setIsHamburgerOpen((prev) => !prev);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold text-slate-200 hover:text-amber-300 hover:bg-slate-900 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-              title="切換學習分頁"
-            >
-              <CurrentTabIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="tracking-tight">{currentTabInfo.label}</span>
-            </button>
-          </div>
-
-          {/* Right Action Bar: Compact Preferences (⚙) + Hamburger Menu (選單) */}
+          {/* Right: Strictly 2 Icon Buttons (Search Ctrl+K, Menu/Settings) */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenPreferences && (
+            {onOpenSearchModal && (
               <button
-                id="header-btn-preferences"
+                id="header-btn-search"
                 type="button"
-                aria-label="開啟偏好設定"
+                aria-label="全站快搜 (Ctrl+K)"
                 onClick={() => {
                   playSnap();
                   setIsHamburgerOpen(false);
-                  onOpenPreferences();
+                  onOpenSearchModal();
                 }}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-amber-300 border border-slate-700/80 hover:border-amber-400/50 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                title="偏好設定（統一語速、音量與跟讀停頓、資料備份）"
+                className="min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-amber-300 border border-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                title="全站快搜與現場急救 15 句 (Ctrl+K)"
               >
-                <Settings className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="hidden md:inline">偏好</span>
+                <Search className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="hidden md:inline text-[11px] font-mono text-slate-400">Ctrl+K</span>
               </button>
             )}
 
@@ -401,35 +431,27 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               aria-expanded={isHamburgerOpen}
               aria-haspopup="menu"
-              aria-label="開啟功能選單"
-              className={`min-h-[32px] px-2.5 sm:px-3 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 relative ${
+              aria-label="開啟選單與設定"
+              className={`min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                 isHamburgerOpen
                   ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
-                  : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-slate-700/80 hover:border-amber-400/50'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-slate-800 hover:border-amber-400/50'
               }`}
+              title="選單、語音與偏好設定"
             >
               {isHamburgerOpen ? (
-                <X className="w-3.5 h-3.5 shrink-0" />
+                <X className="w-4 h-4 shrink-0" />
               ) : (
-                <Menu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Menu className="w-4 h-4 text-amber-400 shrink-0" />
               )}
-              <span>選單</span>
               {isOffline && !isHamburgerOpen && (
-                <WifiOff
-                  className="w-3.5 h-3.5 text-rose-400 shrink-0"
-                  aria-label="目前為離線狀態"
-                />
-              )}
-              {menuBadgeCount > 0 && !isHamburgerOpen && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-mono font-black leading-none tabular-nums">
-                  {menuBadgeCount}
-                </span>
+                <WifiOff className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-label="目前離線" />
               )}
             </button>
           </div>
         </div>
 
-        {/* Unified Hamburger Slide-Down Drawer (Solid opaque bg-slate-950) */}
+        {/* Unified Hamburger Slide-Down Drawer (Solid opaque #0B0F17, max-h-[85dvh] scrollable) */}
         <AnimatePresence>
           {isHamburgerOpen && (
             <motion.div
@@ -438,29 +460,51 @@ export const Header: React.FC<HeaderProps> = ({
               animate={{ y: 0 }}
               exit={{ y: -4 }}
               transition={{ duration: 0.12 }}
-              className="absolute right-3 sm:right-5 top-12 w-[calc(100vw-24px)] sm:w-96 bg-slate-950 border border-slate-700 rounded-2xl shadow-2xl shadow-black/95 p-3 z-40"
+              className="absolute right-3 sm:right-4 top-[56px] w-[calc(100vw-24px)] sm:w-96 max-h-[80dvh] overflow-y-auto bg-[#0B0F17] border border-slate-700 rounded-2xl shadow-2xl shadow-black p-3 z-50"
             >
-              {/* Top Quiet Status Header */}
-              <div className="px-2 pb-2 mb-2 border-b border-slate-800/80 flex items-center justify-between gap-2 text-[11px] font-mono">
-                <div className="flex items-center gap-2 text-slate-300 tabular-nums min-w-0 truncate">
-                  <span className="inline-flex items-center gap-1 text-cyan-300 font-bold">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                    今日 {todayMicroDoneCount}/{dailyMicroGoal}
+              {/* Quick Preferences Entry inside Menu */}
+              {onOpenPreferences && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playSnap();
+                    setIsHamburgerOpen(false);
+                    onOpenPreferences();
+                  }}
+                  className="w-full mb-2.5 min-h-[42px] px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Settings className="w-4 h-4 shrink-0" />
+                    <span>語音、語速與偏好設定（含 QR 同步）</span>
                   </span>
-                  <span className="text-slate-600">·</span>
+                  <ChevronDown className="w-4 h-4 -rotate-90 shrink-0" />
+                </button>
+              )}
+
+              {/* Quiet Learning Record Summary (Moved from Home top strip) */}
+              <div className="px-2.5 py-2 mb-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2 text-[11px] font-mono">
+                <div className="flex items-center gap-2 text-slate-300 tabular-nums min-w-0 truncate">
                   <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                    <Headphones className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    已聽 {driveStats.totalSentencesHeard} 句 · {getTotalDriveMinutes(driveStats)} 分
+                    <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    連勝 {streakCount} 天 · 今日 {todayMicroDoneCount}/{dailyMicroGoal}
                   </span>
                 </div>
                 {totalLessonsCount > 0 && (
                   <span className="text-slate-400 shrink-0 tabular-nums">
-                    {visitedCount}/{totalLessonsCount}
+                    已練 {visitedCount}/{totalLessonsCount}
                   </span>
                 )}
               </div>
 
-              <div className="space-y-3 max-h-[74vh] overflow-y-auto pr-0.5">
+              <div className="px-2 pb-1.5 mb-2 border-b border-slate-800/80 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+                <span className="inline-flex items-center gap-1.5">
+                  <Headphones className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  隨身聽累積 {driveStats.totalSentencesHeard} 句 · {getTotalDriveMinutes(driveStats)} 分鐘
+                </span>
+                {bookmarkCount > 0 && <span>收藏 {bookmarkCount}</span>}
+              </div>
+
+              <div className="space-y-3">
                 {/* Group 1: Main Navigation Tabs */}
                 <div className="space-y-1.5">
                   <div className="px-2 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">

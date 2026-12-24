@@ -1,13 +1,19 @@
-// Web Audio API Sound Effects Synthesizer for High-Tech Cleanroom Interactive UI
-import { getCarAudioOutputNode, isDriveModeAudioActive } from './carAudioBooster';
+// Web Audio API Sound Effects Synthesizer for High-Tech Cleanroom & Car-Cabin Interactive UI
+import {
+  getCarAudioOutputNode,
+  getCarBoostGain,
+  isCarLoudnessBoostActive,
+  isDriveModeAudioActive,
+} from './carAudioBooster';
 import { AUDIO_CUE_POLICY } from '../data/ssotAppConfig';
 
 export type AmbientSoundType = 'fan' | 'alarm' | 'silent';
 
 /**
- * 全站提示音統一柔化包絡線：
- * - 音量嚴格鎖定 <= AUDIO_CUE_POLICY.MAX_GAIN (0.095 < 0.1)
- * - 固定 30ms 淡入 + 30ms 淡出，消除爆音與車機刺耳感
+ * 全站提示音統一柔化與車載抗噪包絡線：
+ * - 固定 30ms 淡入 + 30ms 淡出，消除爆音與喀擦聲
+ * - 室內標準模式適度清晰（<= 0.22）；車載宏亮 / 高速抗噪模式自動增強穿透力（<= 0.42）
+ *   並經由 DynamicsCompressor 柔和限幅，行車中聽得清楚且絕不刺耳破音
  */
 function applyGentleCueEnvelope(
   gainNode: GainNode,
@@ -15,9 +21,16 @@ function applyGentleCueEnvelope(
   totalDurationSec: number,
   requestedPeakGain: number
 ): number {
+  const carBoostActive = isCarLoudnessBoostActive() || isDriveModeAudioActive();
+  const boostGain = getCarBoostGain();
+  const cueScale = carBoostActive ? (boostGain >= 2.0 ? 3.2 : 2.35) : 1.55;
+  const maxCeiling = carBoostActive
+    ? AUDIO_CUE_POLICY.CAR_CABIN_MAX_GAIN
+    : AUDIO_CUE_POLICY.MAX_GAIN;
+
   const safePeak = Math.max(
     AUDIO_CUE_POLICY.MIN_ENVELOPE_GAIN * 2,
-    Math.min(AUDIO_CUE_POLICY.MAX_GAIN, requestedPeakGain)
+    Math.min(maxCeiling, requestedPeakGain * cueScale)
   );
   const fade = AUDIO_CUE_POLICY.FADE_SEC; // 0.03s = 30ms
   const safeDur = Math.max(fade * 2 + 0.012, totalDurationSec);
@@ -82,7 +95,7 @@ export function getAudioContext(): AudioContext | null {
         masterCompressorNode.release.setValueAtTime(0.2, createdCtx.currentTime);
 
         masterGainNode = createdCtx.createGain();
-        masterGainNode.gain.setValueAtTime(1.0, createdCtx.currentTime); // 溫和標準增益，配合 0.1 上限防車機刺耳
+        masterGainNode.gain.setValueAtTime(1.25, createdCtx.currentTime); // 飽滿清晰主輸出增益，配合柔和壓縮器防破音
 
         masterCompressorNode.connect(masterGainNode);
         masterGainNode.connect(createdCtx.destination);
@@ -127,7 +140,7 @@ export async function ensureSharedAudioContextRunning(timeoutMs: number = 900): 
 export const getSharedAudioContext = getAudioContext;
 
 function getMasterAudioDestination(ctx: AudioContext): AudioNode {
-  if (isDriveModeAudioActive()) {
+  if (isDriveModeAudioActive() || isCarLoudnessBoostActive()) {
     return getCarAudioOutputNode(ctx);
   }
   if (masterCompressorNode && masterCompressorNode.context === ctx) return masterCompressorNode;

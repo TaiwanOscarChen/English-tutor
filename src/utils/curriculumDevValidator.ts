@@ -10,6 +10,12 @@ import {
   CHINGLISH_QUIZ_BANK,
   FIELD_3SEC_LOOKUP_BANK,
 } from '../data/fieldUpgradesData';
+import {
+  EPISODIC_MINI_SERIALS,
+  PARALLEL_UNIVERSE_STORIES,
+} from '../data/miniSerialStories';
+import { lookupWordDefinition } from './wordDictionary';
+import { convertPhoneticToZhuyin } from './zhuyinHelper';
 
 export interface CurriculumValidationReport {
   warnings: string[];
@@ -172,6 +178,53 @@ export function runCurriculumDevValidator(silent = false): CurriculumValidationR
     else lookupIds.add(f.id);
     if (!f.naturalSpokenEn?.trim() || !f.fabTermEn?.trim() || f.keywords.length === 0) {
       warnings.push(`[FieldLookup ${f.id}] Incomplete fields`);
+    }
+  }
+
+  // 11. Zero '實用詞彙' placeholder & required real Traditional Chinese definitions
+  const requiredWords = ['end', 'floor', 'office', 'computer', 'scrap', 'bin', 'no', 'english', 'ask', 'pe', 'check'];
+  for (const rw of requiredWords) {
+    const def = lookupWordDefinition(rw);
+    if (!def.translation || def.translation === '實用詞彙' || def.translation === '日常常用詞') {
+      warnings.push(`[Dictionary] Missing real Chinese translation for "${rw}" (got "${def.translation}")`);
+    }
+  }
+  for (const v of FAB_VOCAB) {
+    if (v.translation?.includes('實用詞彙')) {
+      warnings.push(`[Vocab ${v.id}] Contains forbidden placeholder '實用詞彙'`);
+    }
+    if (v.mandarinPhonetic?.includes('柴克') || v.taiwanPhonetic?.includes('柴克')) {
+      warnings.push(`[Vocab ${v.id}] Contains deprecated phonetic '柴克' (must be '切-克')`);
+    }
+  }
+
+  // 12. Pure Zhuyin sanity check (zero Hanzi leaks for core words)
+  const coreZhuyinSamples = ['切-克', '得-絲', 'ㄜ˙'];
+  for (const sample of coreZhuyinSamples) {
+    const converted = convertPhoneticToZhuyin(sample);
+    if (HANZI_REGEX.test(converted)) {
+      warnings.push(`[Zhuyin] Hanzi leaked in "${sample}" -> "${converted}"`);
+    }
+  }
+
+  // 13. Parallel Universe Multi-Story Matrix & Episodic Mini-Serials
+  const puIds = new Set<string>();
+  for (const pu of PARALLEL_UNIVERSE_STORIES) {
+    if (puIds.has(pu.id)) warnings.push(`[ParallelStory] Duplicate id: ${pu.id}`);
+    else puIds.add(pu.id);
+    if (!pu.domain) warnings.push(`[ParallelStory ${pu.id}] Missing domain`);
+    for (const ln of pu.lines) {
+      const wc = countEnglishWords(ln.en);
+      if (wc > 7) warnings.push(`[ParallelStory ${pu.id}] Line exceeds 7 words (${wc}): "${ln.en}"`);
+    }
+  }
+  for (const ser of EPISODIC_MINI_SERIALS) {
+    if (!ser.domain) warnings.push(`[MiniSerial ${ser.id}] Missing domain`);
+    for (const ep of ser.episodes) {
+      for (const ln of ep.lines) {
+        const wc = countEnglishWords(ln.en);
+        if (wc > 7) warnings.push(`[MiniSerial ${ser.id} ep${ep.episodeNumber}] Line exceeds 7 words (${wc}): "${ln.en}"`);
+      }
     }
   }
 

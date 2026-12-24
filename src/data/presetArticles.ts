@@ -13,7 +13,7 @@ export const PRESET_ARTICLES: Article[] = [
         id: 'sec-aoi-1',
         englishText: 'Check the alarm log and position log.',
         chineseTranslation: '檢查警報紀錄與 XYZ 軸向位置紀錄（搭配 Auto Focus Log、Motion Roller Log、Jump Die Log 快速定位異常）。',
-        phonetic: '【 柴克 ｜ 惹 ｜ 額拉姆 洛格 ｜ 安德 ｜ 珀姿宣 洛格 】',
+        phonetic: '【 切-克 ｜ 惹 ｜ 額拉姆 洛格 ｜ 安德 ｜ 珀姿宣 洛格 】',
         svoBreakdown: 'Check (動) + the alarm log and position log (查修日誌)'
       },
       {
@@ -34,7 +34,7 @@ export const PRESET_ARTICLES: Article[] = [
         id: 'sec-aoi-4',
         englishText: 'Set remote state and check result map.',
         chineseTranslation: '切回遠端連線模式（Control State Remote），確認載具在席（PRESENT）與到位（PLACEMENT），並檢視整片基板 OK/NG 檢測結果圖（Insp Result Map）。',
-        phonetic: '【 賽特 ｜ 瑞莫特 斯泰特 ｜ 安德 ｜ 柴克 瑞造特 麥普 】',
+        phonetic: '【 賽特 ｜ 瑞莫特 斯泰特 ｜ 安德 ｜ 切-克 瑞造特 麥普 】',
         svoBreakdown: 'Set (動) + remote state (遠端模式) + check result map (檢測結果圖)'
       },
       {
@@ -48,7 +48,7 @@ export const PRESET_ARTICLES: Article[] = [
         id: 'sec-aoi-6',
         englishText: 'Tune light and check bump, die, underfill, and OCR.',
         chineseTranslation: '調整光源（Tuning Light）與定位（Align）後，依站別完成基板（Substrate）、錫球（C4 Bump）、單／複數晶粒（Die / Couple Die）、底膠（Underfill）、被動元件（PC）、散熱片（Lid）、字元檢測辨識（OCV/OCR）與銅墊（Cu Pad）檢測。',
-        phonetic: '【 圖恩 賴特 ｜ 安德 ｜ 柴克 棒普、戴、安德菲爾、歐西阿 】',
+        phonetic: '【 圖恩 賴特 ｜ 安德 ｜ 切-克 棒普、戴、安德菲爾、歐西阿 】',
         svoBreakdown: 'Tune (動) + light (光源) + check optical inspection items (各站光學檢測)'
       }
     ],
@@ -105,7 +105,7 @@ export const PRESET_ARTICLES: Article[] = [
         id: 'sec-aoilog-1',
         englishText: 'Check the alarm log and auto focus log.',
         chineseTranslation: '機台跳機或影像失焦時，第一步看 Alarm Log（跳機時間點與錯誤碼），影像模糊則追 Auto Focus Log（自動對焦高度變化）與 AOI Analysis（瑕疵判定數據）。',
-        phonetic: '【 柴克 ｜ 惹 ｜ 額拉姆 洛格 ｜ 安德 ｜ 歐托 佛克斯 洛格 】',
+        phonetic: '【 切-克 ｜ 惹 ｜ 額拉姆 洛格 ｜ 安德 ｜ 歐托 佛克斯 洛格 】',
         svoBreakdown: 'Check (動) + alarm log and auto focus log (異常與對焦日誌)'
       },
       {
@@ -179,7 +179,7 @@ export const PRESET_ARTICLES: Article[] = [
         id: 'sec-aoiui-4',
         englishText: 'Check present, placement, and remote state.',
         chineseTranslation: '自動化上線前必查：PRESENT（在席）與 PLACEMENT（到位）、Insp Result Map（整片 OK/NG 結果圖）、EC Count BGA（封裝元件計數）、Super User / Tool Sign Off（簽核驗收），並確認 Control State 為 Remote（遠端派工模式）。',
-        phonetic: '【 柴克 ｜ 普瑞森特、普雷斯門特 ｜ 瑞莫特 斯泰特 】',
+        phonetic: '【 切-克 ｜ 普瑞森特、普雷斯門特 ｜ 瑞莫特 斯泰特 】',
         svoBreakdown: 'Check (動) + handover signals and remote state (在席到位與遠端連線)'
       }
     ],
@@ -225,7 +225,7 @@ export const PRESET_ARTICLES: Article[] = [
         id: 'sec-aoiopt-3',
         englishText: 'Check substrate, C4 bump, die, and underfill.',
         chineseTranslation: '前段載板與晶片檢測：Substrate（載板刮傷髒污線路）、C4 Bump（覆晶錫球有無大小共面度）、Die（單晶粒崩角 Chipping 與裂痕 Crack）、Couple Die（多晶粒相對位置）以及 Underfill（底膠溢膠、爬膠與氣泡）。',
-        phonetic: '【 柴克 ｜ 薩布斯吹特、西佛棒普、戴、安德菲爾 】',
+        phonetic: '【 切-克 ｜ 薩布斯吹特、西佛棒普、戴、安德菲爾 】',
         svoBreakdown: 'Check (動) + substrate, bump, die, and underfill (載板錫球晶粒底膠)'
       },
       {

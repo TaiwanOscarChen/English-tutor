@@ -19,6 +19,18 @@ import {
   saveGlobalSpeechSpeed,
 } from './speechSpeedCalibrator';
 import { SPEECH_RATE_CONFIG } from '../data/ssotAppConfig';
+import {
+  claimCarMediaSessionFocus,
+  getEffectiveSpeechSynthesisVolume,
+  isDriveLoudModeEnabled,
+} from './carAudioBooster';
+import {
+  humanizeTextForTTS,
+  shapeHumanProsodyChunks,
+  type ProsodyChunk,
+} from './humanProsodyEngine';
+
+export { humanizeTextForTTS };
 
 export type SpeechEngineLang = 'en-US' | 'en-GB' | 'zh-TW';
 
@@ -53,9 +65,10 @@ export const DEFAULT_SPEECH_RATE = SPEECH_RATE_CONFIG.COMFORT_DRIVE; // 0.75x
 export const TAP_WORD_SLOW_RATE = SPEECH_RATE_CONFIG.TAP_WORD; // 0.65x
 export const CANCEL_COOLDOWN_MS = 80;
 export const BLUETOOTH_PREWAKE_MS = 150;
-export const BLUETOOTH_PREWAKE_GAIN = 0.001;
-export const EN_TO_ZH_BREATHING_GAP_MS = 400;
-export const ITEM_TRANSITION_BREATHING_GAP_MS = 600;
+export const BLUETOOTH_PREWAKE_GAIN = 0.0012;
+export const EN_TO_ZH_BREATHING_GAP_MS = 450;
+export const ITEM_TRANSITION_BREATHING_GAP_MS = 700;
+export const DIALOGUE_TURN_BREATHING_GAP_MS = 450;
 export const MAX_CHUNK_CHARS_EN = 100;
 export const MAX_CHUNK_CHARS_ZH = 50;
 
@@ -239,8 +252,31 @@ function isRoboticVoiceName(lowerName: string): boolean {
 }
 
 /**
- * en-US 嚴格優先序：
- * Google US English → Microsoft Aria / Microsoft Jenny → Samantha → 第一個本機 en-US → 其他最佳 en-US/en
+ * 判斷聲線是否屬於高階真人級免費聲線（Natural / Neural / Online / Enhanced / Premium / Studio / Siri / Google）
+ */
+export function isHighQualityHumanVoice(v: SpeechSynthesisVoice | null | undefined): boolean {
+  if (!v) return false;
+  const name = (v.name || '').toLowerCase();
+  if (isRoboticVoiceName(name)) return false;
+  return (
+    name.includes('natural') ||
+    name.includes('neural') ||
+    name.includes('online') ||
+    name.includes('enhanced') ||
+    name.includes('premium') ||
+    name.includes('studio') ||
+    name.includes('siri') ||
+    name.includes('google us english') ||
+    (name.includes('google') && (name.includes('國語') || name.includes('taiwan') || name.includes('臺灣')))
+  );
+}
+
+/**
+ * en-US 真人級免費聲線優先榜：
+ * 1. Microsoft Aria Online (Natural) → Microsoft Jenny Online (Natural) → 其他 Natural/Neural/Studio
+ * 2. Google US English
+ * 3. Ava (Enhanced) / Zoe (Enhanced) / Samantha (Enhanced) / Siri
+ * 4. Samantha / Alex → 其他 en-US（大幅降權舊式機械音）
  */
 export function rankLockedEnglishVoice(v: SpeechSynthesisVoice): number {
   const name = (v.name || '').toLowerCase();
@@ -250,41 +286,73 @@ export function rankLockedEnglishVoice(v: SpeechSynthesisVoice): number {
     return -1000;
   }
 
+  const isNeuralOrNatural =
+    name.includes('natural') || name.includes('neural') || name.includes('online') || name.includes('studio');
+  const isAppleEnhanced =
+    name.includes('enhanced') || name.includes('premium') || name.includes('siri');
+
   let score = 0;
-  if (name.includes('google us english')) {
-    score += 500;
+  if (isNeuralOrNatural && name.includes('aria')) {
+    score += 740;
+  } else if (isNeuralOrNatural && name.includes('jenny')) {
+    score += 720;
   } else if (
-    (name.includes('microsoft') || name.includes('natural') || name.includes('neural')) &&
-    (name.includes('aria') || name.includes('jenny'))
+    isNeuralOrNatural &&
+    (name.includes('ava') ||
+      name.includes('andrew') ||
+      name.includes('emma') ||
+      name.includes('brian') ||
+      name.includes('guy') ||
+      name.includes('steffan') ||
+      name.includes('christopher'))
   ) {
-    score += 460;
-  } else if (name.includes('samantha')) {
-    score += 420;
+    score += 680;
+  } else if (name.includes('google us english')) {
+    score += 640;
+  } else if (isAppleEnhanced && (name.includes('ava') || name.includes('zoe'))) {
+    score += 600;
+  } else if (isAppleEnhanced && (name.includes('samantha') || name.includes('alex') || name.includes('siri'))) {
+    score += 585;
+  } else if (isNeuralOrNatural && /^(en[-_]us)$/i.test(v.lang || '')) {
+    score += 560;
+  } else if (name.includes('samantha') || name.includes('alex')) {
+    score += 510;
   } else if (v.localService && /^(en[-_]us)$/i.test(v.lang || '')) {
-    score += 360;
+    score += 370;
   } else if (/^(en[-_]us)$/i.test(v.lang || '')) {
-    score += 260;
+    score += 270;
   } else if (v.localService) {
     score += 200;
   } else {
     score += 100;
   }
 
-  if (name.includes('natural') || name.includes('neural')) score += 35;
-  if (name.includes('enhanced') || name.includes('premium')) score += 25;
-  if (name.includes('guy') || name.includes('alex') || name.includes('ava') || name.includes('andrew')) {
-    score += 20;
-  }
-  if (isRoboticVoiceName(name)) score -= 350;
-  if ((name.includes('zira') || name.includes('david') || name.includes('mark')) && !name.includes('natural')) {
-    score -= 120;
+  // 關鍵字加權：Natural / Neural / Online / Enhanced / Premium / Studio / Siri
+  if (name.includes('natural')) score += 50;
+  if (name.includes('neural')) score += 45;
+  if (name.includes('online')) score += 30;
+  if (name.includes('studio')) score += 40;
+  if (name.includes('enhanced')) score += 40;
+  if (name.includes('premium')) score += 40;
+  if (name.includes('siri')) score += 35;
+  if (/^(en[-_]us)$/i.test(v.lang || '') || name.includes('united states')) score += 30;
+
+  if (isRoboticVoiceName(name)) score -= 450;
+  if (
+    (name.includes('zira') || name.includes('david') || name.includes('mark')) &&
+    !name.includes('natural') &&
+    !name.includes('neural')
+  ) {
+    score -= 180;
   }
   return score;
 }
 
 /**
- * zh-TW 嚴格優先序：
- * Google 國語（臺灣） → Microsoft HsiaoChen → Meijia → 第一個本機 zh-TW → 其他 zh
+ * zh-TW 真人級免費聲線優先榜：
+ * 1. Microsoft HsiaoChen Online (Natural) → Microsoft YunJhe Online (Natural) → 其他 Natural/Neural
+ * 2. Google 國語（臺灣）
+ * 3. Meijia (Enhanced) / Siri → Meijia → 其他 zh-TW
  */
 export function rankLockedTaiwanVoice(v: SpeechSynthesisVoice): number {
   const name = (v.name || '').toLowerCase();
@@ -299,30 +367,144 @@ export function rankLockedTaiwanVoice(v: SpeechSynthesisVoice): number {
     name.includes('meijia') ||
     name.includes('mei-jia') ||
     name.includes('hsiaochen') ||
-    name.includes('yunjhe');
+    name.includes('yunjhe') ||
+    name.includes('hsiaoyu');
   if (!isTw && !lang.startsWith('zh')) return -1000;
 
+  const isNeuralOrNatural =
+    name.includes('natural') || name.includes('neural') || name.includes('online') || name.includes('studio');
+  const isAppleEnhanced =
+    name.includes('enhanced') || name.includes('premium') || name.includes('siri');
+
   let score = 0;
-  if (name.includes('google') && (name.includes('國語') || isTw)) {
-    score += 500;
-  } else if (name.includes('hsiaochen')) {
-    score += 460;
+  if (isNeuralOrNatural && name.includes('hsiaochen')) {
+    score += 740;
+  } else if (isNeuralOrNatural && name.includes('yunjhe')) {
+    score += 720;
+  } else if (isNeuralOrNatural && name.includes('hsiaoyu')) {
+    score += 680;
+  } else if (name.includes('google') && (name.includes('國語') || isTw)) {
+    score += 640;
+  } else if (isAppleEnhanced && (name.includes('meijia') || name.includes('mei-jia') || name.includes('siri'))) {
+    score += 600;
+  } else if (name.includes('hsiaochen') || name.includes('yunjhe')) {
+    score += 540;
   } else if (name.includes('meijia') || name.includes('mei-jia')) {
-    score += 420;
+    score += 500;
   } else if (v.localService && (lang.includes('tw') || isTw)) {
-    score += 360;
+    score += 370;
   } else if (isTw) {
-    score += 260;
+    score += 270;
   } else if (v.localService) {
     score += 180;
   } else {
     score += 100;
   }
 
-  if (name.includes('natural') || name.includes('neural')) score += 35;
-  if (name.includes('yunjhe')) score += 25;
-  if (isRoboticVoiceName(name)) score -= 300;
+  if (name.includes('natural')) score += 50;
+  if (name.includes('neural')) score += 45;
+  if (name.includes('online')) score += 30;
+  if (name.includes('studio')) score += 40;
+  if (name.includes('enhanced')) score += 40;
+  if (name.includes('premium')) score += 40;
+  if (name.includes('siri')) score += 35;
+  if (isTw) score += 30;
+
+  if (isRoboticVoiceName(name)) score -= 420;
+  if ((name.includes('hanhan') || name.includes('yating') || name.includes('zhiwei')) && !name.includes('natural')) {
+    score -= 160;
+  }
   return score;
+}
+
+/**
+ * 智慧選取最強真人級免費聲線 (Neural / Natural / Google / Enhanced 優先)
+ */
+export function pickBestHumanVoice(
+  lang: SpeechEngineLang,
+  explicitVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  const pool =
+    explicitVoices && explicitVoices.length > 0
+      ? explicitVoices
+      : typeof window !== 'undefined' && 'speechSynthesis' in window
+      ? window.speechSynthesis.getVoices() || []
+      : [];
+  if (pool.length === 0) return null;
+
+  const ranker = lang === 'zh-TW' ? rankLockedTaiwanVoice : rankLockedEnglishVoice;
+  const sorted = pool
+    .filter((v) => ranker(v) > -500)
+    .sort((a, b) => ranker(b) - ranker(a));
+  return sorted[0] || null;
+}
+
+/**
+ * 取得指定語言高評分聲線清單（最多回傳 limit 個，預設 5 個，供極簡下拉試聽選單使用）
+ */
+export function getTopHumanVoices(
+  lang: SpeechEngineLang,
+  limit: number = 5,
+  explicitVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice[] {
+  const pool =
+    explicitVoices && explicitVoices.length > 0
+      ? explicitVoices
+      : typeof window !== 'undefined' && 'speechSynthesis' in window
+      ? window.speechSynthesis.getVoices() || []
+      : [];
+  if (pool.length === 0) return [];
+
+  const ranker = lang === 'zh-TW' ? rankLockedTaiwanVoice : rankLockedEnglishVoice;
+  const seen = new Set<string>();
+  return pool
+    .filter((v) => ranker(v) > -500)
+    .sort((a, b) => ranker(b) - ranker(a))
+    .filter((v) => {
+      const key = `${v.voiceURI || ''}::${v.name || ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, Math.max(1, limit));
+}
+
+export function getManualPreferredVoiceURI(lang: SpeechEngineLang): string {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return '';
+  try {
+    const key = lang === 'zh-TW' ? PREFERRED_ZH_URI_KEY : PREFERRED_EN_URI_KEY;
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setManualPreferredVoiceURI(lang: SpeechEngineLang, voiceURI: string): void {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    const key = lang === 'zh-TW' ? PREFERRED_ZH_URI_KEY : PREFERRED_EN_URI_KEY;
+    if (voiceURI) {
+      localStorage.setItem(key, voiceURI);
+    } else {
+      localStorage.removeItem(key);
+    }
+    window.dispatchEvent(new CustomEvent('fse-voice-changed', { detail: { lang, voiceURI } }));
+  } catch {}
+}
+
+/**
+ * 偵測目前裝置是否僅有低階機械聲線（用於在設定頁最下方顯示溫和可關閉的免費真人音質引導）
+ */
+export function isDeviceUsingLowQualityVoices(explicitVoices?: SpeechSynthesisVoice[]): boolean {
+  const pool =
+    explicitVoices && explicitVoices.length > 0
+      ? explicitVoices
+      : typeof window !== 'undefined' && 'speechSynthesis' in window
+      ? window.speechSynthesis.getVoices() || []
+      : [];
+  if (pool.length === 0) return false;
+  const bestEn = pickBestHumanVoice('en-US', pool);
+  return Boolean(bestEn && !isHighQualityHumanVoice(bestEn));
 }
 
 // ============================================================================
@@ -832,7 +1014,12 @@ class BroadcastSpeechEngine {
     await this.ensureVoicesReady(750);
     if (isAborted()) return false;
 
-    // 4. 每段英文開始發音前，先播放 150ms、gain = 0.001 藍牙防吃字預喚醒訊號
+    // 若啟用「一鍵行車聲音開關」，自動透過 MediaSession 取得焦點避免背景音樂蓋過英語
+    if (isDriveLoudModeEnabled()) {
+      claimCarMediaSessionFocus(lang === 'zh-TW' ? '中文解說朗讀' : '英語真人語音跟讀');
+    }
+
+    // 4. 每段英文開始發音前，先播放 150ms 微弱底噪暖機訊號（防藍牙休眠吃掉第一個字）
     if (lang === 'en-US' || lang === 'en-GB') {
       const okWake = await this.preWakeBluetoothAudio(
         BLUETOOTH_PREWAKE_MS,
@@ -842,29 +1029,37 @@ class BroadcastSpeechEngine {
       if (!okWake || isAborted()) return false;
     }
 
-    const chunks = splitSafeSpeechChunks(cleaned, lang);
-    if (chunks.length === 0) {
+    const snapshot = this.getLockedVoicesSnapshot();
+    // 套用口語化前處理與人性化自然語調引擎（自動清除視覺標記、展開縮寫、切分連接詞呼吸點、賦予自然語氣）
+    const prosodyChunks: ProsodyChunk[] = shapeHumanProsodyChunks(cleaned, lang, {
+      speakerRole: options.speakerRole,
+      hasDistinctRoleVoices: snapshot.hasDistinctDialogueVoices,
+      explicitPitch: options.pitch,
+      maxChars: lang === 'zh-TW' ? MAX_CHUNK_CHARS_ZH : MAX_CHUNK_CHARS_EN,
+    });
+    if (prosodyChunks.length === 0) {
       options.onEnd?.();
       return true;
     }
 
     this.startPauseWatchdog();
     let totalOffset = 0;
-    const totalLength = chunks.reduce((acc, c) => acc + c.length, 0) || 1;
+    const totalLength = prosodyChunks.reduce((acc, c) => acc + c.text.length, 0) || 1;
     let notifiedStart = false;
 
     try {
-      for (let i = 0; i < chunks.length; i++) {
+      for (let i = 0; i < prosodyChunks.length; i++) {
         if (isAborted()) return false;
-        const chunkText = chunks[i];
+        const chunkMeta = prosodyChunks[i];
         const primaryVoice = this.getLockedVoice(lang, { speakerRole: options.speakerRole });
 
         const ok = await this.speakSingleChunk(
-          chunkText,
+          chunkMeta.text,
           lang,
           primaryVoice,
           sessionId,
           options,
+          chunkMeta,
           true,
           () => {
             if (!notifiedStart) {
@@ -878,10 +1073,11 @@ class BroadcastSpeechEngine {
         );
 
         if (!ok || isAborted()) return false;
-        totalOffset += chunkText.length + 1;
+        totalOffset += chunkMeta.text.length + 1;
 
-        if (i < chunks.length - 1) {
-          await this.cancellableSleep(90, sessionId, options.isCancelled);
+        if (i < prosodyChunks.length - 1) {
+          const naturalPause = Math.max(120, Math.min(250, chunkMeta.pauseAfterMs || 145));
+          await this.cancellableSleep(naturalPause, sessionId, options.isCancelled);
         }
       }
 
@@ -907,6 +1103,7 @@ class BroadcastSpeechEngine {
     voice: SpeechSynthesisVoice | null,
     sessionId: number,
     options: SpeakEngineOptions,
+    prosodyMeta: ProsodyChunk,
     allowLocalFallback: boolean,
     onChunkStart: () => void,
     onChunkBoundary: (charIndex: number) => void
@@ -932,7 +1129,7 @@ class BroadcastSpeechEngine {
           utt.lang = lang;
         }
 
-        // 動態在每次 speak() 前寫入最新 speechRateRef.current，徹底杜絕閉包舊值
+        // 動態在每次 speak() 前寫入最新 speechRateRef.current，並疊加極輕微的人性呼吸語速起伏
         const liveBaseRate = this.speechRateRef.current;
         const resolvedRate = options.lockRate && typeof options.rate === 'number'
           ? options.rate
@@ -944,10 +1141,12 @@ class BroadcastSpeechEngine {
           ? options.rate
           : liveBaseRate;
 
-        const finalRate = Math.max(0.55, Math.min(1.15, Number(resolvedRate.toFixed(2))));
+        const prosodyRateDelta = options.lockRate ? 0 : prosodyMeta.rateDelta;
+        const finalRate = Math.max(0.55, Math.min(1.15, Number((resolvedRate + prosodyRateDelta).toFixed(2))));
         utt.rate = finalRate;
-        utt.pitch = Math.max(0.95, Math.min(1.05, options.pitch ?? 1.0));
-        utt.volume = Math.max(0.15, Math.min(1.0, options.volume ?? 1.0));
+        utt.pitch = Math.max(0.94, Math.min(1.08, prosodyMeta.pitch));
+        // 全站強制最大音量輸出 (1.0)，杜絕任何頁面被設成 0.7/0.8 導致行車聽不清楚
+        utt.volume = getEffectiveSpeechSynthesisVolume(1.0);
 
         let settled = false;
         let started = false;
@@ -1056,6 +1255,7 @@ class BroadcastSpeechEngine {
               localVoice,
               sessionId,
               options,
+              prosodyMeta,
               false,
               onChunkStart,
               onChunkBoundary
@@ -1199,6 +1399,28 @@ class BroadcastSpeechEngine {
       interrupt: true,
       pauseAfterMs: 100,
       onEnd,
+    });
+  }
+
+  /**
+   * 8. 行車音量一鍵測試（以 volume = 1.0 播放清晰英文＋中文並附柔和提示音，方便駕駛上路前確認車機音量）
+   */
+  public async playCarVolumeTest(onCue?: () => void): Promise<boolean> {
+    this.cancel();
+    try {
+      onCue?.();
+    } catch {}
+    const okEn = await this.speak('Check the safety interlock now. Are you ready to drive?', {
+      lang: 'en-US',
+      volume: 1.0,
+      interrupt: false,
+      pauseAfterMs: EN_TO_ZH_BREATHING_GAP_MS,
+    });
+    if (!okEn) return false;
+    return this.speak('行車音量測試正常，聲音清晰宏亮。', {
+      lang: 'zh-TW',
+      volume: 1.0,
+      interrupt: false,
     });
   }
 }

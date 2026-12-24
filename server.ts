@@ -117,6 +117,10 @@ app.use(
     "/api/daily-generate-unit",
     "/api/daily-generate-story",
     "/api/daily-generate-story-batch",
+    "/api/ai/generate-story",
+    "/api/ai/companion-chat",
+    "/api/ai/plain-explain",
+    "/api/ai/weak-words-story",
   ],
   aiRateLimiter
 );
@@ -5627,6 +5631,361 @@ ${existingSentences.length > 0 ? `【盡量避開以下既有英文句型】：$
       theme,
       fallback: true,
       stories: defaultPack,
+    });
+  }
+});
+
+// ============================================================================
+// FSE Studio Modern AI Companion Endpoints (gemini-helium + Interactions API)
+// Strict JSON Schema Output · Low Latency · Zero API Key Exposure
+// ============================================================================
+
+const AI_COMPANION_MODEL = "gemini-helium";
+
+const AI_STORY_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    theme: { type: "string" },
+    hookLine: { type: "string" },
+    coreWord: { type: "string" },
+    steps: {
+      type: "array",
+      items: { type: "string" },
+    },
+    lines: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          speaker: { type: "string", enum: ["A", "B"] },
+          en: { type: "string" },
+          zh: { type: "string" },
+          linkingTip: { type: "string" },
+        },
+        required: ["speaker", "en", "zh"],
+      },
+    },
+    funNote: { type: "string" },
+    cliffhanger: { type: "string" },
+  },
+  required: ["title", "theme", "hookLine", "coreWord", "steps", "lines", "funNote", "cliffhanger"],
+};
+
+const AI_COMPANION_CHAT_SCHEMA = {
+  type: "object",
+  properties: {
+    encouragementZh: { type: "string" },
+    naturalFixEn: { type: "string" },
+    naturalFixZh: { type: "string" },
+    aiReplyEn: { type: "string" },
+    aiReplyZh: { type: "string" },
+    suggestedReplies: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          en: { type: "string" },
+          zh: { type: "string" },
+        },
+        required: ["en", "zh"],
+      },
+    },
+  },
+  required: ["encouragementZh", "aiReplyEn", "aiReplyZh", "suggestedReplies"],
+};
+
+const AI_PLAIN_EXPLAIN_SCHEMA = {
+  type: "object",
+  properties: {
+    friendExplainZh: { type: "string" },
+    lifeAnalogyZh: { type: "string" },
+    chunkFormula: { type: "string" },
+    taiwanPitfall: {
+      type: "object",
+      properties: {
+        wrongZh: { type: "string" },
+        rightZh: { type: "string" },
+        example: { type: "string" },
+      },
+      required: ["wrongZh", "rightZh", "example"],
+    },
+  },
+  required: ["friendExplainZh", "lifeAnalogyZh", "chunkFormula", "taiwanPitfall"],
+};
+
+app.post("/api/ai/generate-story", async (req, res) => {
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: "GEMINI_API_KEY is not configured",
+      });
+    }
+
+    const coreWord = String(req.body?.coreWord || "check").trim().slice(0, 60);
+    const baseSentence = String(req.body?.baseSentence || "").trim().slice(0, 140);
+    const style = String(req.body?.style || "funny").trim().slice(0, 30);
+    const ultraSimple = Boolean(req.body?.ultraSimple ?? true);
+
+    const styleMap: Record<string, string> = {
+      fishing: "海邊釣魚趣（台灣港邊釣魚、拉到大魚、捲線器、朋友互虧）",
+      moto_diy: "重機與汽車 DIY（車庫換機油、胎壓檢查、山路跑車、車友互助）",
+      food: "夜市與日常美食（台灣夜市鹹酥雞、點餐加辣、冰咖啡、日常點餐）",
+      funny: "日常搞笑小意外（找鑰匙、看錯門、忘記帶錢包、輕鬆幽默生活插曲）",
+      fab: "廠區 AOI / SMT 實戰（巡檢感測器、看螢幕燈號、跟外國工程師簡短交接）",
+    };
+    const styleDesc = styleMap[style] || styleMap.funny;
+
+    const systemInstruction = [
+      "你是台灣超受歡迎的英文初學者教練（CEFR A1-A2），專門把英文變成超有趣、零壓力的短對話故事。",
+      "嚴格規則：",
+      "1. 每句英文必須極短且口語（嚴格控制在 3 到 6 個英文單字；超簡單模式控制在 3 到 5 個字）。",
+      "2. 總共輸出 4 到 5 句 A/B 雙人輪流對話。",
+      "3. 至少 2 句自然用上指定的核心單字或句型。",
+      "4. 繁體中文翻譯要像台灣人平常講話一樣自然口語，絕不可翻譯腔。",
+      "5. steps 陣列固定 3 個超短 4 字中文動作步驟（例如：發現異狀、動手確認、輕鬆搞定）。",
+      "6. 禁止出現任何文法術語（不可提分詞、子句、時態名詞）。",
+    ].join("\n");
+
+    const prompt = `請以「${styleDesc}」為主題，圍繞核心詞「${coreWord}」${
+      baseSentence ? `（參考例句：${baseSentence}）` : ""
+    }，寫一篇 ${ultraSimple ? "超簡單 3-5 字短句" : "3-6 字短句"} 的 4-5 句雙人對話迷你故事。theme 欄位請填 "${style}"。`;
+
+    const interaction = await withTimeout(
+      ai.interactions.create({
+        model: AI_COMPANION_MODEL,
+        input: prompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: AI_STORY_SCHEMA,
+        },
+        generation_config: {
+          thinking_level: "low",
+        },
+        store: false,
+      }),
+      18_000,
+      "ai-generate-story"
+    );
+
+    const parsed = safeParseJson<any>(interaction.output_text || "", null);
+    if (!parsed || !Array.isArray(parsed.lines) || parsed.lines.length < 3) {
+      return res.status(502).json({ success: false, error: "Invalid story JSON from model" });
+    }
+
+    return res.json({ success: true, data: parsed });
+  } catch (err: any) {
+    console.error("[/api/ai/generate-story] error:", err?.message || err);
+    return res.status(502).json({
+      success: false,
+      error: err?.message || "Story generation failed",
+    });
+  }
+});
+
+app.post("/api/ai/companion-chat", async (req, res) => {
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: "GEMINI_API_KEY is not configured",
+      });
+    }
+
+    const scenario = String(req.body?.scenario || "night_market").trim().slice(0, 60);
+    const userMessage = String(req.body?.userMessage || "Hello!").trim().slice(0, 200);
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-6) : [];
+
+    const scenarioMap: Record<string, string> = {
+      night_market: "台灣夜市／餐廳輕鬆點餐（點飲料、鹹酥雞、問價錢）",
+      fishing_shop: "海邊釣具店購物（買魚線、魚鉤、問大魚用什麼餌）",
+      directions: "旅遊路邊問路（問捷運站、洗手間、咖啡廳怎麼走）",
+      fab_engineer: "廠區跟外國工程師對機台（看感測器、等五分鐘、確認正常）",
+    };
+    const scenarioDesc = scenarioMap[scenario] || scenarioMap.night_market;
+
+    const systemInstruction = [
+      "你是超溫柔、耐心的英文初學者聊天夥伴（對象是 A1-A2 剛起步的台灣大人）。",
+      "嚴格規則：",
+      "1. 絕對不批評或指責錯誤！encouragementZh 一律先用台灣朋友語氣給一句具體鼓勵。",
+      "2. 如果使用者打錯字或不自然，naturalFixEn 給 1 句超短道地說法（3-6字），naturalFixZh 給繁中解釋；若使用者講得很好，這兩欄可留空字串。",
+      "3. aiReplyEn 必須是 1 句超短自然英文回覆（嚴格 3 到 6 個英文單字），aiReplyZh 是自然台灣繁中翻譯。",
+      "4. suggestedReplies 必須給 2 到 3 個讓新手「點一下就能接話」的選項，每個選項 en 嚴格 3 到 6 個單字、zh 清楚易懂。",
+      "5. 嚴禁任何艱深文法術語。",
+    ].join("\n");
+
+    const historyText = history
+      .map((m: any) => `${m?.role === "user" ? "User" : "Partner"}: ${String(m?.en || "")}`)
+      .join("\n");
+
+    const prompt = `情境：${scenarioDesc}\n${
+      historyText ? `先前對話：\n${historyText}\n` : ""
+    }使用者剛才說：「${userMessage}」\n請依 JSON 格式回傳鼓勵、道地建議（如需要）、你的下一句超短英文回覆，以及 3 顆讓新手一鍵點選的回覆氣泡。`;
+
+    const interaction = await withTimeout(
+      ai.interactions.create({
+        model: AI_COMPANION_MODEL,
+        input: prompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: AI_COMPANION_CHAT_SCHEMA,
+        },
+        generation_config: {
+          thinking_level: "low",
+        },
+        store: false,
+      }),
+      18_000,
+      "ai-companion-chat"
+    );
+
+    const parsed = safeParseJson<any>(interaction.output_text || "", null);
+    if (!parsed || !parsed.aiReplyEn || !Array.isArray(parsed.suggestedReplies)) {
+      return res.status(502).json({ success: false, error: "Invalid chat JSON from model" });
+    }
+
+    return res.json({ success: true, data: parsed });
+  } catch (err: any) {
+    console.error("[/api/ai/companion-chat] error:", err?.message || err);
+    return res.status(502).json({
+      success: false,
+      error: err?.message || "Companion chat failed",
+    });
+  }
+});
+
+app.post("/api/ai/plain-explain", async (req, res) => {
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: "GEMINI_API_KEY is not configured",
+      });
+    }
+
+    const sentence = String(req.body?.sentence || "").trim().slice(0, 180);
+    const zh = String(req.body?.zh || "").trim().slice(0, 180);
+    const coreWord = String(req.body?.coreWord || "").trim().slice(0, 60);
+
+    if (!sentence) {
+      return res.status(400).json({ success: false, error: "sentence is required" });
+    }
+
+    const systemInstruction = [
+      "你是跟台灣工程師喝咖啡聊天的英語好友，專門用「100% 白話生活比喻」解釋英文短句。",
+      "絕對禁止出現以下任何文法術語：現在分詞、過去分詞、動名詞、關係代名詞、假設語氣、過去完成式、不定詞、受詞補語、限定用法、非限定用法、主詞動詞一致。",
+      "規則：",
+      "1. friendExplainZh：用 2 句超白話台灣口吻直接說這句英文在現場什麼時候拿出來用、聽起來什麼感覺。",
+      "2. lifeAnalogyZh：給一個秒懂的生活比喻（例如點飲料、修車、釣魚或按開關）。",
+      "3. chunkFormula：把句子拆成超好套用的積木公式（例如：[動作] + [東西] = 叫對方看哪裡）。",
+      "4. taiwanPitfall：舉出 1 個台灣人最常直翻踩雷的誤解（wrongZh 誤會意思、rightZh 真正道地意思、example 超短對照例句）。",
+    ].join("\n");
+
+    const prompt = `英文句子：${sentence}${zh ? `\n參考中文：${zh}` : ""}${
+      coreWord ? `\n核心單字：${coreWord}` : ""
+    }\n請用完全零文法術語的台灣朋友口吻白話解釋。`;
+
+    const interaction = await withTimeout(
+      ai.interactions.create({
+        model: AI_COMPANION_MODEL,
+        input: prompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: AI_PLAIN_EXPLAIN_SCHEMA,
+        },
+        generation_config: {
+          thinking_level: "low",
+        },
+        store: false,
+      }),
+      18_000,
+      "ai-plain-explain"
+    );
+
+    const parsed = safeParseJson<any>(interaction.output_text || "", null);
+    if (!parsed || !parsed.friendExplainZh || !parsed.taiwanPitfall) {
+      return res.status(502).json({ success: false, error: "Invalid explain JSON from model" });
+    }
+
+    return res.json({ success: true, data: parsed });
+  } catch (err: any) {
+    console.error("[/api/ai/plain-explain] error:", err?.message || err);
+    return res.status(502).json({
+      success: false,
+      error: err?.message || "Plain explain failed",
+    });
+  }
+});
+
+app.post("/api/ai/weak-words-story", async (req, res) => {
+  try {
+    const ai = getGenAIClient();
+    if (!ai) {
+      return res.status(503).json({
+        success: false,
+        error: "GEMINI_API_KEY is not configured",
+      });
+    }
+
+    const rawWords = Array.isArray(req.body?.words) ? req.body.words : [];
+    const words = rawWords
+      .map((w: any) => String(w || "").trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 3);
+    const targetWords = words.length > 0 ? words : ["check", "wait", "fix"];
+
+    const systemInstruction = [
+      "你是超幽默的台灣英文故事編劇，專門把初學者最常忘記的 1~3 個英文詞，自然串進一篇爆笑又超好記的 5 句短對話！",
+      "嚴格規則：",
+      "1. 固定 5 句 A/B 雙人對話，每句英文嚴格 3 到 6 個單字（A1-A2 初學者一秒聽懂）。",
+      "2. 必須把指定弱點單字全部自然放進對話裡。",
+      "3. 故事要有台灣生活幽默感（夜市、釣魚、修車或廠區小插曲皆可）。",
+      "4. steps 陣列固定 3 個超短中文動作標籤。",
+      "5. 禁止文法術語。",
+    ].join("\n");
+
+    const prompt = `請把這幾個我最近常忘的字詞全部編進一篇 5 句超幽默短對話：${targetWords.join("、")}。coreWord 請填 "${targetWords.join(" / ")}"，theme 請填 "funny"。`;
+
+    const interaction = await withTimeout(
+      ai.interactions.create({
+        model: AI_COMPANION_MODEL,
+        input: prompt,
+        system_instruction: systemInstruction,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: AI_STORY_SCHEMA,
+        },
+        generation_config: {
+          thinking_level: "low",
+        },
+        store: false,
+      }),
+      18_000,
+      "ai-weak-words-story"
+    );
+
+    const parsed = safeParseJson<any>(interaction.output_text || "", null);
+    if (!parsed || !Array.isArray(parsed.lines) || parsed.lines.length < 3) {
+      return res.status(502).json({ success: false, error: "Invalid weak-words story JSON" });
+    }
+
+    return res.json({ success: true, data: parsed });
+  } catch (err: any) {
+    console.error("[/api/ai/weak-words-story] error:", err?.message || err);
+    return res.status(502).json({
+      success: false,
+      error: err?.message || "Weak words story generation failed",
     });
   }
 });

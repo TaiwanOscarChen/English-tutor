@@ -20,17 +20,21 @@ import {
 } from 'lucide-react';
 import { playSnap, playSuccess } from '../utils/uiSound';
 import {
-  useBilingualVolumeBalance,
   DEFAULT_BILINGUAL_VOLUME_BALANCE,
+  setBilingualVolumeBalance,
   getUnifiedShadowPauseSec,
   setUnifiedShadowPauseSec,
 } from '../utils/speech';
+import { setDriveLoudModeEnabled } from '../utils/carAudioBooster';
+import { setManualPreferredVoiceURI, speechEngine } from '../utils/speechEngine';
 import {
   downloadProgressBackupFile,
   encodeProgressSyncCode,
   restoreProgressBackup,
 } from '../utils/progressBackup';
 import { PWAInstallButton } from './PWAInstallButton';
+import { HumanVoiceAndCarAudioPanel } from './HumanVoiceAndCarAudioPanel';
+import { SyncQrPanel } from './SyncQrPanel';
 
 interface PreferencesDrawerProps {
   isOpen: boolean;
@@ -61,7 +65,6 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
   onChangeSpeechSpeed,
   onOpenVoiceSettings,
 }) => {
-  const [volumeBalance, setVolumeBalance] = useBilingualVolumeBalance();
   const [shadowPauseSec, setShadowPauseSecState] = useState<2 | 3 | 5>(() =>
     getUnifiedShadowPauseSec()
   );
@@ -121,12 +124,16 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
   const handleResetOptimalDefaults = () => {
     playSuccess();
     applyUnifiedSpeed(0.75);
-    setVolumeBalance(DEFAULT_BILINGUAL_VOLUME_BALANCE);
+    setBilingualVolumeBalance(DEFAULT_BILINGUAL_VOLUME_BALANCE);
+    setDriveLoudModeEnabled(true);
+    setManualPreferredVoiceURI('en-US', '');
+    setManualPreferredVoiceURI('zh-TW', '');
+    speechEngine.refreshLockedVoices();
     const updatedPause = setUnifiedShadowPauseSec(3);
     setShadowPauseSecState(updatedPause);
     setStatusNotice({
       kind: 'success',
-      text: '已還原最佳預設：語速 0.75x、英文 100% / 中文 85%、跟讀停頓 3 秒（Flat 0dB 原音）',
+      text: '已還原最佳預設：語速 0.75x、行車大聲抗噪開（滿音量）、跟讀停頓 3 秒、自動鎖定最佳真人聲線',
     });
   };
 
@@ -245,7 +252,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black text-white truncate">偏好設定</h3>
-              <p className="text-xs text-slate-400 truncate">Flat 0dB 自然原音 · 全站同步生效</p>
+              <p className="text-xs text-slate-400 truncate">真人自然語調 · 行車大聲抗噪同步生效</p>
             </div>
           </div>
           <button
@@ -288,21 +295,26 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
                 <span>朗讀語速（全站統一）</span>
               </span>
               <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
-                {speechSpeed.toFixed(2).replace(/\.00$/, '.0')}x
+                {speechSpeed.toFixed(2)}x
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-2">
               {UNIFIED_SPEED_PRESETS.map((preset) => {
-                const isActive = Math.abs(speechSpeed - preset.value) < 0.04;
+                const snappedRate =
+                  speechSpeed <= 0.7 ? 0.65 : speechSpeed >= 0.83 ? 0.9 : 0.75;
+                const isActive = snappedRate === preset.value;
                 return (
                   <button
                     key={preset.value}
                     type="button"
                     data-testid={`prefs-speed-${preset.value}`}
                     aria-pressed={isActive}
-                    onClick={() => applyUnifiedSpeed(preset.value)}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      applyUnifiedSpeed(preset.value);
+                    }}
+                    className={`min-h-[48px] px-3.5 py-2 rounded-xl border text-left flex items-center justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 cursor-pointer ${
                       isActive
                         ? 'bg-amber-400 text-slate-950 border-amber-300 font-black shadow-sm'
                         : 'bg-slate-950 hover:bg-slate-800/80 text-slate-200 border-slate-800 hover:border-slate-700 font-bold'
@@ -326,7 +338,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             </p>
           </section>
 
-          {/* 區塊 2：中英音量與跟讀 */}
+          {/* 區塊 2：行車聲音、真人聲線與跟讀 */}
           <section
             data-testid="prefs-section-volume-shadow"
             className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-3.5"
@@ -334,7 +346,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-xs font-black text-white">
                 <Volume2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                <span>中英音量與跟讀</span>
+                <span>行車聲音、主聲線與跟讀</span>
               </span>
               <button
                 type="button"
@@ -347,44 +359,14 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
               </button>
             </div>
 
-            {/* 英文／中文音量平衡 */}
-            <div className="space-y-2.5 bg-slate-950/90 border border-slate-800 rounded-xl p-3">
-              <label className="flex items-center justify-between gap-2 text-xs text-slate-200">
-                <span className="shrink-0 font-bold text-cyan-200">英文主句</span>
-                <input
-                  type="range"
-                  min={40}
-                  max={100}
-                  step={5}
-                  data-testid="prefs-volume-balance-en"
-                  aria-label="英文主句音量百分比"
-                  value={Math.round(volumeBalance.en * 100)}
-                  onChange={(e) => setVolumeBalance({ en: Number(e.target.value) / 100 })}
-                  className="flex-1 accent-cyan-400 h-1.5 cursor-pointer"
-                />
-                <span className="w-10 text-right font-mono font-bold text-cyan-300 tabular-nums">
-                  {Math.round(volumeBalance.en * 100)}%
-                </span>
-              </label>
-
-              <label className="flex items-center justify-between gap-2 text-xs text-slate-200">
-                <span className="shrink-0 font-bold text-amber-200">中文旁白</span>
-                <input
-                  type="range"
-                  min={40}
-                  max={100}
-                  step={5}
-                  data-testid="prefs-volume-balance-zh"
-                  aria-label="中文旁白音量百分比"
-                  value={Math.round(volumeBalance.zh * 100)}
-                  onChange={(e) => setVolumeBalance({ zh: Number(e.target.value) / 100 })}
-                  className="flex-1 accent-amber-400 h-1.5 cursor-pointer"
-                />
-                <span className="w-10 text-right font-mono font-bold text-amber-300 tabular-nums">
-                  {Math.round(volumeBalance.zh * 100)}%
-                </span>
-              </label>
-            </div>
+            <HumanVoiceAndCarAudioPanel
+              onVolumeTestTriggered={() =>
+                setStatusNotice({
+                  kind: 'success',
+                  text: '已開到網頁最大音量；行車中請將手機媒體／藍牙音量調至 80%–100%。',
+                })
+              }
+            />
 
             {/* 跟讀停頓秒數（2s / 3s / 5s） */}
             <div className="space-y-2">
@@ -466,7 +448,8 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             </button>
 
             {isBackupExpanded && (
-              <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-800/80 space-y-2.5">
+              <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-800/80 space-y-3">
+                <SyncQrPanel />
                 <PWAInstallButton />
                 <p className="text-xs text-slate-400 leading-relaxed">
                   免費本機備份所有進度、收藏、我的現場生字、1/3/7 天複習排程與 AI 故事，換手機也能無痛還原。

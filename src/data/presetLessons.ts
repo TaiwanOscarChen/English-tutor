@@ -156,8 +156,8 @@ const RAW_PRESET_LESSONS: Lesson[] = [
       object: "the generator (📦 射頻產生器)",
       bridge: "the (🌉 橋樑)"
     },
-    phonetic_taiwan: "【 嘻 ｜ 吐-恩-斯 ｜ 德 ｜ 哲-內-瑞-特 】",
-    memory_trick: "笑「嘻」嘻的工程師 → 專注「吐」氣調整頻率 → 高頻電漿產生器。",
+    phonetic_taiwan: "【 希 ｜ 圖恩斯 ｜ 得 ｜ 哲內瑞特 】",
+    memory_trick: "笑「希」希的工程師 → 專注「圖恩」微調頻率 → 高頻電漿產生器。",
     additional_context: "極簡 4 字句：He (主) + tunes (動) + the generator (名)",
     category: "error-code"
   },

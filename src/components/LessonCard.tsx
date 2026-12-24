@@ -4367,76 +4367,73 @@ const LessonCardComponent: React.FC<LessonCardProps> = ({
         </div>
       )}
 
-      {/* Mobile Fixed Bottom Playback & Navigation Dock (< 768px, single-hand thumb friendly) */}
-      {typeof document !== 'undefined' && document.body && createPortal(
-        <div
-          role="region"
-          aria-label="手機版快速朗讀與換關底部操作列"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-2xl shadow-black/80"
-        >
-          <div className="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
-            <button
-              type="button"
-              disabled={!onPrevLesson}
-              onClick={() => {
-                if (!onPrevLesson) return;
-                playSnap();
-                onPrevLesson();
-              }}
-              className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              title="上一關"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-              <span>上一關</span>
-            </button>
+      {/* Mobile Sticky Bottom Playback & Navigation Dock (< 768px, non-overlapping flex flow) */}
+      <div
+        role="region"
+        aria-label="手機版快速朗讀與換關底部操作列"
+        className="md:hidden sticky bottom-0 z-20 -mx-2 mt-2 bg-[#0B0F17] border-t border-slate-800 px-2.5 py-2 shadow-xl shadow-black/70 rounded-b-xl"
+      >
+        <div className="max-w-lg mx-auto grid grid-cols-4 gap-1.5">
+          <button
+            type="button"
+            disabled={!onPrevLesson}
+            onClick={() => {
+              if (!onPrevLesson) return;
+              playSnap();
+              onPrevLesson();
+            }}
+            className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            title="上一關"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>上一關</span>
+          </button>
 
-            <button
-              type="button"
-              aria-pressed={isSlowStepReading}
-              onClick={() => {
-                playSnap();
-                sentenceViewerRef.current?.toggleStepReading();
-              }}
-              className={`min-h-[48px] min-w-[48px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                isSlowStepReading
-                  ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-black'
-                  : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200'
-              }`}
-              title="逐字慢讀"
-            >
-              {isSlowStepReading ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Play className="w-3 h-3 fill-current shrink-0" />}
-              <span>{isSlowStepReading ? '停止' : '慢讀'}</span>
-            </button>
+          <button
+            type="button"
+            aria-pressed={isSlowStepReading}
+            onClick={() => {
+              playSnap();
+              sentenceViewerRef.current?.toggleStepReading();
+            }}
+            className={`min-h-[48px] min-w-[48px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              isSlowStepReading
+                ? 'bg-amber-400/20 border-amber-400 text-amber-300 font-black'
+                : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-200'
+            }`}
+            title="逐字慢讀"
+          >
+            {isSlowStepReading ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Play className="w-3 h-3 fill-current shrink-0" />}
+            <span>{isSlowStepReading ? '停止' : '慢讀'}</span>
+          </button>
 
-            <button
-              type="button"
-              aria-pressed={isPlaying}
-              onClick={() => handleListenSpeech()}
-              className="min-h-[48px] min-w-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              title="整句朗讀"
-            >
-              {isPlaying ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Volume2 className="w-3.5 h-3.5 shrink-0" />}
-              <span>{isPlaying ? '停止' : '朗讀'}</span>
-            </button>
+          <button
+            type="button"
+            aria-pressed={isPlaying}
+            onClick={() => handleListenSpeech()}
+            className="min-h-[48px] min-w-[48px] rounded-xl bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 text-xs font-black flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            title="整句朗讀"
+          >
+            {isPlaying ? <Square className="w-3 h-3 fill-current shrink-0" /> : <Volume2 className="w-3.5 h-3.5 shrink-0" />}
+            <span>{isPlaying ? '停止' : '朗讀'}</span>
+          </button>
 
-            <button
-              type="button"
-              disabled={!onNextLesson}
-              onClick={() => {
-                if (!onNextLesson) return;
-                playSnap();
-                onNextLesson();
-              }}
-              className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-              title="下一關"
-            >
-              <span>下一關</span>
-              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-            </button>
-          </div>
-        </div>,
-        document.body
-      )}
+          <button
+            type="button"
+            disabled={!onNextLesson}
+            onClick={() => {
+              if (!onNextLesson) return;
+              playSnap();
+              onNextLesson();
+            }}
+            className="min-h-[48px] min-w-[48px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-800 text-slate-200 text-xs font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            title="下一關"
+          >
+            <span>下一關</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        </div>
+      </div>
 
       {/* Lesson Personal Note Modal (Portal z-50) */}
       {isNoteModalOpen && typeof document !== 'undefined' && createPortal(

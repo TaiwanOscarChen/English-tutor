@@ -967,12 +967,12 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                         onClick={() => {
                           playClickSound();
                           stopPhonicsSequence();
-                          speakEnglish(item.word, 0.7);
+                          speakEnglish(item.word, speechSpeed);
                         }}
-                        className="px-1.5 py-1 rounded-lg bg-slate-800/90 text-amber-300 hover:bg-slate-700 border border-amber-500/30 text-[10px] font-mono font-bold transition-colors cursor-pointer tabular-nums"
-                        title="0.7x 慢速發音"
+                        className="px-1.5 py-1 rounded-lg bg-slate-800/90 text-amber-300 hover:bg-slate-700 border border-amber-500/30 text-[10px] font-mono font-bold cursor-pointer tabular-nums"
+                        title={`目前全域語速 ${speechSpeed.toFixed(2)}x 發音`}
                       >
-                        0.7x
+                        {speechSpeed.toFixed(2)}x
                       </button>
 
                       <button
@@ -1196,12 +1196,12 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                           onClick={() => {
                             playClickSound();
                             stopPhonicsSequence();
-                            speakEnglish(item.exampleSentence, 0.7);
+                            speakEnglish(item.exampleSentence, speechSpeed);
                           }}
-                          className="px-1.5 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold cursor-pointer transition-all whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-                          title="0.7x 慢讀例句"
+                          className="px-1.5 py-0.5 rounded-md bg-slate-900 hover:bg-slate-800 text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold cursor-pointer whitespace-nowrap tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                          title={`以全域語速 ${speechSpeed.toFixed(2)}x 朗讀例句`}
                         >
-                          0.7x
+                          {speechSpeed.toFixed(2)}x
                         </button>
                         <button
                           type="button"
@@ -1253,10 +1253,10 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                         <div className="flex justify-end">
                           <button
                             type="button"
-                            onClick={() => speakEnglish(item.exampleSentence, 0.7)}
+                            onClick={() => speakEnglish(item.exampleSentence, speechSpeed)}
                             className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-400/30 text-[10px] font-mono font-bold cursor-pointer tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                           >
-                            0.7x 慢讀
+                            {speechSpeed.toFixed(2)}x 朗讀
                           </button>
                         </div>
                       </div>
@@ -1529,11 +1529,11 @@ export const FabVocabBank: React.FC<FabVocabBankProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => speakEnglish(challengeQuestions[currentQuestionIdx].vocabItem.word, 0.7)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-500/40 text-amber-300 hover:text-white text-xs font-mono font-bold transition-all cursor-pointer tabular-nums"
-                          title="0.7x 慢速發音 (S)"
+                          onClick={() => speakEnglish(challengeQuestions[currentQuestionIdx].vocabItem.word, speechSpeed)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-500/40 text-amber-300 hover:text-white text-xs font-mono font-bold cursor-pointer tabular-nums"
+                          title={`全域語速 ${speechSpeed.toFixed(2)}x 發音 (S)`}
                         >
-                          <span>0.7x (S)</span>
+                          <span>{speechSpeed.toFixed(2)}x (S)</span>
                         </button>
                       </div>
                     </div>

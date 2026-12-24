@@ -4,7 +4,12 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { runCurriculumDevValidator } from './utils/curriculumDevValidator.ts';
+import { migrateStorageSchemaIfNeeded, checkAndApplyUrlHashSync } from './utils/storage.ts';
 import './index.css';
+
+// Unified versioned localStorage schema migration (v2) + automatic #sync= URL hash import
+migrateStorageSchemaIfNeeded();
+checkAndApplyUrlHashSync();
 
 if (import.meta.env.DEV) {
   runCurriculumDevValidator();

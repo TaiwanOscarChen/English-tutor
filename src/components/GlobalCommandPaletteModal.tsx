@@ -964,11 +964,12 @@ export const GlobalCommandPaletteModal: React.FC<GlobalCommandPaletteModalProps>
                               type="button"
                               onClick={() => {
                                 playClickSound();
-                                speakEnglish(item.naturalSpokenEn, 0.75);
+                                speakEnglish(item.naturalSpokenEn, speechSpeed);
                               }}
-                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[10px] font-mono font-bold cursor-pointer"
+                              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[10px] font-mono font-bold cursor-pointer tabular-nums"
+                              title={`全域語速 ${speechSpeed.toFixed(2)}x 朗讀`}
                             >
-                              0.75x
+                              {speechSpeed.toFixed(2)}x
                             </button>
                           </div>
                         </div>

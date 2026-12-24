@@ -51,11 +51,13 @@ export const SPEECH_PRESET_OPTIONS: readonly SpeechSpeedPresetItem[] = [
 
 /**
  * 全站 Web Audio 提示音安全規範：
- * - 所有提示音音量嚴格鎖定於 0.1 以下（MAX_GAIN = 0.095），車機藍牙不刺耳
  * - 固定 30ms (0.03s) 淡入淡出，消除爆音與喀擦聲
+ * - 標準室內上限 MAX_GAIN = 0.22；車載宏亮抗噪上限 CAR_CABIN_MAX_GAIN = 0.42
+ *   搭配 DynamicsCompressor 柔和限幅，在行車胎噪與空調噪音下依然清晰可辨、溫和不刺耳
  */
 export const AUDIO_CUE_POLICY = {
-  MAX_GAIN: 0.095,
+  MAX_GAIN: 0.22,
+  CAR_CABIN_MAX_GAIN: 0.42,
   FADE_MS: 30,
   FADE_SEC: 0.03,
   MIN_ENVELOPE_GAIN: 0.0001,

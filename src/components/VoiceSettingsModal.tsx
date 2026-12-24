@@ -236,7 +236,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
                 <Gauge className="w-4 h-4 text-amber-400" />
                 <span>全站統一朗讀語速</span>
               </span>
-              <span className="font-mono text-amber-300 tabular-nums">{speechSpeed}x</span>
+              <span className="font-mono text-amber-300 tabular-nums">{speechSpeed.toFixed(2)}x</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {UNIFIED_SPEEDS.map((opt) => {
@@ -247,7 +247,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => handleApplySpeed(opt.value)}
-                    className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                         : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-800'

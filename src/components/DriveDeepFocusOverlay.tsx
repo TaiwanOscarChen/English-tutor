@@ -13,6 +13,7 @@ import {
   RotateCw,
   SkipForward,
   Star,
+  Sun,
   Unlock,
   Volume2,
   X,
@@ -303,23 +304,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   const [isTouchLocked, setIsTouchLocked] = useState(false);
   const [unlockProgress, setUnlockProgress] = useState(0);
 
-  // 夜間自動護眼模式：當地時間 20:00–06:00 自動將純白英文柔化為 #E2E8F0、中文柔化為琥珀色 #F59E0B
-  const checkIsNightEyeCareHour = useCallback((now: Date = new Date()) => {
-    const hour = now.getHours();
-    return hour >= 20 || hour < 6;
-  }, []);
-  const [isNightEyeCare, setIsNightEyeCare] = useState<boolean>(() => checkIsNightEyeCareHour());
+  // 夜間低藍光護眼 HUD 預設開啟（暖琥珀 #F59E0B + 暖象牙白 #FEF3C7），並可一鍵切回純白日間模式
+  const [isNightEyeCare, setIsNightEyeCare] = useState<boolean>(true);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setIsNightEyeCare(checkIsNightEyeCareHour());
-    const timer = setInterval(() => {
-      setIsNightEyeCare(checkIsNightEyeCareHour());
-    }, 60000);
-    return () => clearInterval(timer);
-  }, [isOpen, checkIsNightEyeCareHour]);
-
-  const hudEnglishColorClass = isNightEyeCare ? 'text-[#E2E8F0]' : 'text-white';
+  const hudEnglishColorClass = isNightEyeCare ? 'text-[#FEF3C7]' : 'text-white';
   const hudChineseColorClass = isNightEyeCare ? 'text-[#F59E0B]' : 'text-amber-300';
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1061,18 +1049,36 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   </span>
                 </>
               )}
-              {isNightEyeCare && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span
-                    data-testid="hud-night-eyecare-badge"
-                    className="inline-flex items-center gap-1 text-[#F59E0B] font-bold whitespace-nowrap"
-                  >
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                data-testid="hud-night-eyecare-badge"
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playClickSound();
+                  setIsNightEyeCare((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                  isNightEyeCare
+                    ? 'bg-amber-500/15 border-amber-500/45 text-[#F59E0B]'
+                    : 'bg-slate-900 border-slate-700 text-white'
+                }`}
+                title="一鍵切換夜間暖琥珀護眼 / 日間高對比純白"
+              >
+                {isNightEyeCare ? (
+                  <>
                     <Moon className="w-3.5 h-3.5 shrink-0" />
                     <span>夜間護眼</span>
-                  </span>
-                </>
-              )}
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                    <span>日間高白</span>
+                  </>
+                )}
+              </button>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1148,18 +1154,20 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             <div className="max-w-4xl w-full space-y-3">
               {nowPlaying ? (
                 <div className="py-1 space-y-3">
-                  {/* Top Badge + Scene Label */}
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-sm sm:text-base font-black text-amber-300">
+                  {/* Top Chapter / Scene Metadata (subtle small gray so giant center EN + ZH stays focal) */}
+                  <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-semibold text-slate-400">
                     <span>{nowPlaying.badge}</span>
                     {nowPlaying.storySceneLabel && (
-                      <span className="px-3 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 font-mono">
-                        {nowPlaying.storySceneLabel}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span className="font-mono text-slate-300">{nowPlaying.storySceneLabel}</span>
+                      </>
                     )}
                     {nowPlaying.channel === 'stories' && activeMiniStoryHud?.protagonistLabel && (
-                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
-                        主角：{activeMiniStoryHud.protagonistLabel}
-                      </span>
+                      <>
+                        <span aria-hidden="true" className="text-slate-600">·</span>
+                        <span className="text-slate-300">主角：{activeMiniStoryHud.protagonistLabel}</span>
+                      </>
                     )}
                   </div>
 
@@ -1211,7 +1219,26 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                       </div>
                     </div>
                   ) : nowPlaying.phase === 'host' ? (
-                    <>
+                    nowPlaying.displayEn ? (
+                      <>
+                        <div
+                          data-testid="hud-primary-english"
+                          className={`font-en text-4xl sm:text-5xl md:text-6xl font-black ${hudEnglishColorClass} leading-tight tracking-[0.01em] text-balance`}
+                        >
+                          {renderHudKaraokeEnglish(nowPlaying.displayEn)}
+                        </div>
+                        {nowPlaying.displayZh && (
+                          <div
+                            data-testid="hud-primary-chinese"
+                            className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
+                              isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
+                            }`}
+                          >
+                            {nowPlaying.displayZh}
+                          </div>
+                        )}
+                      </>
+                    ) : (
                       <div
                         className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
                           isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
@@ -1219,12 +1246,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                       >
                         {nowPlaying.displayZh || nowPlaying.spokenText}
                       </div>
-                      {nowPlaying.displayEn && (
-                        <div className={`font-en text-lg sm:text-xl ${hudEnglishColorClass} font-bold`}>
-                          {renderHudKaraokeEnglish(nowPlaying.displayEn)}
-                        </div>
-                      )}
-                    </>
+                    )
                   ) : nowPlaying.hideEnglish || nowPlaying.phase === 'quiz' ? (
                     <div className="py-2 space-y-3">
                       <div className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug ${hudChineseColorClass} text-balance`}>

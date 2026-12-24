@@ -1685,7 +1685,7 @@ export function normalizeAiMiniStory(
   const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
   if (!title || rawScenes.length < 4) return null;
 
-  const scenes: DriveMiniStoryScene[] = rawScenes.slice(0, 4).map((sc: any, idx: number) => {
+  const scenes: DriveMiniStoryScene[] = rawScenes.slice(0, 6).map((sc: any, idx: number) => {
     const english = String(sc?.english ?? '').trim();
     const chinese = String(sc?.chinese ?? '').trim();
     const narrationZh = String(sc?.narrationZh ?? '').trim();
@@ -1722,7 +1722,7 @@ export function normalizeAiMiniStory(
   const mmdd = formatTaiwanMonthDay(dateStr);
 
   const resolvedSummaryZh =
-    String(raw.summaryZh ?? '').trim() || `結合今日實戰短句編寫的 4 幕${meta.label}有聲故事。`;
+    String(raw.summaryZh ?? '').trim() || `結合今日實戰短句編寫的 ${scenes.length} 幕${meta.label}有聲故事。`;
 
   return {
     id: `ai-story-${dateStr}-${Date.now().toString(36).slice(-4)}-${Math.random().toString(36).slice(2, 5)}`,

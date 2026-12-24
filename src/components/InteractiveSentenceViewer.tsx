@@ -1221,7 +1221,7 @@ export const InteractiveSentenceViewer = React.forwardRef<
                     }
                   }}
                   className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 border border-amber-300 text-slate-950 font-black text-xs flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                  title={`發音 (${speechSpeed}x)`}
+                  title={`發音 (${speechSpeed.toFixed(2)}x)`}
                 >
                   <Volume2 className="w-3.5 h-3.5" />
                   <span>發音</span>

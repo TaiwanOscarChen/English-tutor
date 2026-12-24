@@ -1673,7 +1673,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這顆)',
       object: 'jump sensor (跳晶感測器).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 得 ｜ 醬普 ｜ 森瑟 】',
+    phonetic_taiwan: '【 切-克 ｜ 得 ｜ 醬普 ｜ 森瑟 】',
     memory_trick: '4字極簡句：Check(檢查) + the + jump sensor(跳晶感測器)！',
     additional_context: '極簡 4 字句：Check + the + jump sensor',
     category: 'custom-imported'
@@ -1769,7 +1769,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這些)',
       object: 'C4 bumps (覆晶錫球).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 西佛 ｜ 棒普斯 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 西佛 ｜ 棒普斯 】',
     memory_trick: '4字極簡句：Check(檢查) + the + C4 bumps(錫球)！',
     additional_context: '極簡 4 字句：Check + the + C4 bumps',
     category: 'custom-imported'
@@ -1785,7 +1785,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這組)',
       object: 'couple dies (複數晶粒).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 卡婆 ｜ 戴茲 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 卡婆 ｜ 戴茲 】',
     memory_trick: '4字極簡句：Check(檢查) + the + couple dies(複數晶粒)！',
     additional_context: '極簡 4 字句：Check + the + couple dies',
     category: 'custom-imported'
@@ -1801,7 +1801,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這層)',
       object: 'underfill (底膠).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 安德菲爾 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 安德菲爾 】',
     memory_trick: '3字極簡句：Check(檢查) + the + underfill(底膠)！',
     additional_context: '極簡 3 字句：Check + the + underfill',
     category: 'custom-imported'
@@ -1833,7 +1833,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這項)',
       object: 'PLC status (控制器狀態).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 批艾歐西 ｜ 斯泰特斯 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 批艾歐西 ｜ 斯泰特斯 】',
     memory_trick: '4字極簡句：Check + the + PLC status！',
     additional_context: '極簡 4 字句：Check + the + PLC status',
     category: 'custom-imported'
@@ -1897,7 +1897,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: '',
       object: 'present and placement (在位與放置)'
     },
-    phonetic_taiwan: '【 柴克 ｜ 普瑞森特 ｜ 恩德 ｜ 普雷斯門特 】',
+    phonetic_taiwan: '【 切-克 ｜ 普瑞森特 ｜ 恩德 ｜ 普雷斯門特 】',
     memory_trick: '上料防呆雙開關：Present(有無物體) + Placement(有無放平)！',
     additional_context: '極簡 4 字句：Check + present + and + placement',
     category: 'custom-imported'
@@ -1913,7 +1913,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這份)',
       object: 'position log (位置日誌).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 婆吉訓 ｜ 羅格 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 婆吉訓 ｜ 羅格 】',
     memory_trick: '遇到馬達撞機或抓偏：先開 Position Log 查 XY 座標紀錄！',
     additional_context: '極簡 4 字句：Check + the + position log',
     category: 'custom-imported'
@@ -1993,7 +1993,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這份)',
       object: 'alarm log (警報紀錄).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 額拉姆 ｜ 洛格 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 額拉姆 ｜ 洛格 】',
     memory_trick: '跳機排查第一動作：Check + the + alarm log（先看時間與錯誤代碼）！',
     additional_context: '極簡 4 字句：Check + the + alarm log',
     category: 'custom-imported'
@@ -2009,7 +2009,7 @@ export const AOI_HANDWRITTEN_LESSONS: Lesson[] = [
       bridge: 'the (這份)',
       object: 'timer log (計時器紀錄).'
     },
-    phonetic_taiwan: '【 柴克 ｜ 惹 ｜ 太默 ｜ 洛格 】',
+    phonetic_taiwan: '【 切-克 ｜ 惹 ｜ 太默 ｜ 洛格 】',
     memory_trick: '排查機台跑貨變慢與 Cycle Time 瓶頸：Check + the + timer log！',
     additional_context: '極簡 4 字句：Check + the + timer log',
     category: 'custom-imported'

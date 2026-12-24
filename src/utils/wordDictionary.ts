@@ -293,7 +293,7 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     kkPhonetic: '[ˈsɛnsɚ]',
     ipa: '/ˈsɛnsɚ/',
     syllables: 'sen·sor',
-    taiwanPhonetic: '【 森 - 瑟 】',
+    taiwanPhonetic: '【 森瑟 】',
     mandarinPhonetic: '【 森瑟 】',
     cleanroomContext: '光纖感應器、晶圓在席檢知 (Wafer Presence Sensor)。',
     memoryTrick: '在「森」林裡訊號微弱，感測器（Sensor）靈敏到「瑟」瑟作響！',
@@ -672,9 +672,110 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     lemma: 'check',
     translation: '確認 / 檢查 / 核對',
     partOfSpeech: 'v./n.',
-    taiwanPhonetic: '【 柴 - 克 】',
-    mandarinPhonetic: '【 柴克 】',
+    kkPhonetic: '[tʃɛk]',
+    taiwanPhonetic: '【 切 - 克 】',
+    mandarinPhonetic: '【 切-克 】',
     category: 'maintenance'
+  },
+  end: {
+    word: 'end',
+    lemma: 'end',
+    translation: '結束 / 結尾',
+    partOfSpeech: 'n./v.',
+    kkPhonetic: '[ɛnd]',
+    taiwanPhonetic: '【 恩 - 得 】',
+    mandarinPhonetic: '【 恩得 】',
+    category: 'general'
+  },
+  floor: {
+    word: 'floor',
+    lemma: 'floor',
+    translation: '地板 / 樓層',
+    partOfSpeech: 'n.',
+    kkPhonetic: '[flɔr]',
+    taiwanPhonetic: '【 佛 - 羅 - 爾 】',
+    mandarinPhonetic: '【 佛羅爾 】',
+    category: 'general'
+  },
+  office: {
+    word: 'office',
+    lemma: 'office',
+    translation: '辦公室',
+    partOfSpeech: 'n.',
+    kkPhonetic: '[ˈɔfɪs]',
+    taiwanPhonetic: '【 歐 - 菲 - 斯 】',
+    mandarinPhonetic: '【 歐菲斯 】',
+    category: 'general'
+  },
+  computer: {
+    word: 'computer',
+    lemma: 'computer',
+    translation: '電腦',
+    partOfSpeech: 'n.',
+    kkPhonetic: '[kəmˈpjutɚ]',
+    taiwanPhonetic: '【 康 - ㄆㄧㄡ - 特 】',
+    mandarinPhonetic: '【 康皮優特 】',
+    category: 'general'
+  },
+  scrap: {
+    word: 'scrap',
+    lemma: 'scrap',
+    translation: '報廢品 / 報廢',
+    partOfSpeech: 'n./v.',
+    kkPhonetic: '[skræp]',
+    taiwanPhonetic: '【 斯 - 克 - 瑞 - 普 】',
+    mandarinPhonetic: '【 斯克瑞普 】',
+    category: 'process'
+  },
+  bin: {
+    word: 'bin',
+    lemma: 'bin',
+    translation: '料箱 / 分類桶',
+    partOfSpeech: 'n.',
+    kkPhonetic: '[bɪn]',
+    taiwanPhonetic: '【 賓 】',
+    mandarinPhonetic: '【 賓 】',
+    category: 'equipment'
+  },
+  no: {
+    word: 'no',
+    lemma: 'no',
+    translation: '不 / 沒有',
+    partOfSpeech: 'adv./det.',
+    kkPhonetic: '[no]',
+    taiwanPhonetic: '【 諾 】',
+    mandarinPhonetic: '【 諾 】',
+    category: 'general'
+  },
+  english: {
+    word: 'english',
+    lemma: 'english',
+    translation: '英文 / 英語',
+    partOfSpeech: 'n.',
+    kkPhonetic: '[ˈɪŋɡlɪʃ]',
+    taiwanPhonetic: '【 英 - 格 - 利 - 許 】',
+    mandarinPhonetic: '【 英格利許 】',
+    category: 'general'
+  },
+  ask: {
+    word: 'ask',
+    lemma: 'ask',
+    translation: '詢問 / 請教',
+    partOfSpeech: 'v.',
+    kkPhonetic: '[æsk]',
+    taiwanPhonetic: '【 愛 - 斯 - 克 】',
+    mandarinPhonetic: '【 愛斯克 】',
+    category: 'general'
+  },
+  pe: {
+    word: 'PE',
+    lemma: 'pe',
+    translation: '製程工程師',
+    partOfSpeech: 'n.',
+    kkPhonetic: '[pi i]',
+    taiwanPhonetic: '【 批 - 依 】',
+    mandarinPhonetic: '【 批依 】',
+    category: 'process'
   },
   monitor: {
     word: 'monitor',
@@ -1604,7 +1705,12 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
   lube: { word: 'lube', lemma: 'lube', translation: '潤滑油 / 油脂', partOfSpeech: 'n.', ipa: '/luːb/', taiwanPhonetic: '【 露-伯 】', mandarinPhonetic: '【 露伯 】', category: 'maintenance' },
   full: { word: 'full', lemma: 'full', translation: '已滿 / 滿位', partOfSpeech: 'adj.', ipa: '/fʊl/', taiwanPhonetic: '【 佛 】', mandarinPhonetic: '【 佛 】', category: 'general' },
   working: { word: 'working', lemma: 'work', translation: '正常運作中', partOfSpeech: 'adj./v.', ipa: '/ˈwɜː.kɪŋ/', taiwanPhonetic: '【 沃-金 】', mandarinPhonetic: '【 沃金 】', category: 'general' },
-  fix: { word: 'fix', lemma: 'fix', translation: '修復 / 排除故障', partOfSpeech: 'v.', ipa: '/fɪks/', taiwanPhonetic: '【 費-克-斯 】', mandarinPhonetic: '【 費克斯 】', category: 'maintenance' },
+  fix: { word: 'fix', lemma: 'fix', translation: '修復 / 排除故障', partOfSpeech: 'v.', kkPhonetic: '[fɪks]', ipa: '/fɪks/', taiwanPhonetic: '【 費克斯 】', mandarinPhonetic: '【 費克斯 】', category: 'maintenance' },
+  loose: { word: 'loose', lemma: 'loose', translation: '鬆動的 / 鬆脫的', partOfSpeech: 'adj.', kkPhonetic: '[lus]', ipa: '/luːs/', taiwanPhonetic: '【 路斯 】', mandarinPhonetic: '【 路斯 】', category: 'maintenance' },
+  cool: { word: 'cool', lemma: 'cool', translation: '超帥的 / 酷 / 冷卻', partOfSpeech: 'adj./v.', kkPhonetic: '[kul]', ipa: '/kuːl/', taiwanPhonetic: '【 庫歐 】', mandarinPhonetic: '【 庫歐 】', category: 'general' },
+  bike: { word: 'bike', lemma: 'bike', translation: '機車 / 重機 / 腳踏車', partOfSpeech: 'n.', kkPhonetic: '[baɪk]', ipa: '/baɪk/', taiwanPhonetic: '【 拜克 】', mandarinPhonetic: '【 拜克 】', category: 'general' },
+  man: { word: 'man', lemma: 'man', translation: '兄弟 / 哥們 / 男子', partOfSpeech: 'n.', kkPhonetic: '[mæn]', ipa: '/mæn/', taiwanPhonetic: '【 曼 】', mandarinPhonetic: '【 曼 】', category: 'general' },
+  engine: { word: 'engine', lemma: 'engine', translation: '引擎 / 發動機', partOfSpeech: 'n.', kkPhonetic: '[ˈɛndʒən]', ipa: '/ˈɛndʒən/', taiwanPhonetic: '【 恩金 】', mandarinPhonetic: '【 恩金 】', category: 'equipment' },
   clamp: { word: 'clamp', lemma: 'clamp', translation: '夾持 / 鎖緊', partOfSpeech: 'v./n.', ipa: '/klæmp/', taiwanPhonetic: '【 克-藍-普 】', mandarinPhonetic: '【 克藍普 】', category: 'equipment' },
   clamps: { word: 'clamps', lemma: 'clamp', translation: '夾持 / 扣緊', partOfSpeech: 'v.', ipa: '/klæmps/', taiwanPhonetic: '【 克-藍-普-斯 】', mandarinPhonetic: '【 克藍普斯 】', category: 'equipment' },
   count: { word: 'count', lemma: 'count', translation: '計數值 / 顆粒數', partOfSpeech: 'n./v.', ipa: '/kaʊnt/', taiwanPhonetic: '【 康-特 】', mandarinPhonetic: '【 康特 】', category: 'process' },
@@ -1806,7 +1912,7 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     jump: { word: 'jump', lemma: 'jump', translation: '跳晶', partOfSpeech: 'n./v.', kkPhonetic: '[dʒʌmp]', ipa: '/dʒʌmp/', syllables: 'jump', taiwanPhonetic: '【 醬普 】', mandarinPhonetic: '【 醬普 】', cleanroomContext: 'AOI 跳晶檢測或 Die Jump Sensor 跳晶高度感測。', memoryTrick: '鏡頭「醬普」精準偵測跳晶高度！', category: 'process' },
     light: { word: 'light', lemma: 'light', translation: '光源', partOfSpeech: 'n.', kkPhonetic: '[laɪt]', ipa: '/laɪt/', syllables: 'light', taiwanPhonetic: '【 賴特 】', mandarinPhonetic: '【 賴特 】', cleanroomContext: 'AOI 同軸光與環形光照明光源（We tune the light. 我們調整光源）。', memoryTrick: '調整 AOI 光源最依「賴特」殊照明！', category: 'equipment' },
     jig: { word: 'JIG', lemma: 'jig', translation: '定位治具 / 校準治具板', partOfSpeech: 'n.', kkPhonetic: '[dʒɪg]', ipa: '/dʒɪɡ/', syllables: 'jig', taiwanPhonetic: '【 居-格 】', mandarinPhonetic: '【 吉格 】', cleanroomContext: 'AOI JIG Board 定位治具板，用於校正鏡頭對焦與座標基準。', memoryTrick: '「吉格」治具把基板夾得整整齊齊！', category: 'equipment' },
-    tuning: { word: 'tuning', lemma: 'tune', translation: '調校 / 調整光源', partOfSpeech: 'n./v.', kkPhonetic: '[ˈtunɪŋ]', ipa: '/ˈtuː.nɪŋ/', syllables: 'tu·ning', taiwanPhonetic: '【 吐-寧 】', mandarinPhonetic: '【 圖寧 】', cleanroomContext: 'AOI Tuning Light 調整同軸光與環形光亮度對比。', memoryTrick: '「圖寧」把光源調到最清晰安「寧」！', category: 'maintenance' },
+    tuning: { word: 'tuning', lemma: 'tune', translation: '調校 / 調整光源', partOfSpeech: 'n./v.', kkPhonetic: '[ˈtunɪŋ]', ipa: '/ˈtuː.nɪŋ/', syllables: 'tu·ning', taiwanPhonetic: '【 圖寧 】', mandarinPhonetic: '【 圖寧 】', cleanroomContext: 'AOI Tuning Light 調整同軸光與環形光亮度對比。', memoryTrick: '「圖寧」把光源調到最清晰安「寧」！', category: 'maintenance' },
     layout: { word: 'layout', lemma: 'layout', translation: '模板 / 晶粒排列圖', partOfSpeech: 'n.', kkPhonetic: '[ˈleˌaʊt]', ipa: '/ˈleɪ.aʊt/', syllables: 'lay·out', taiwanPhonetic: '【 雷-奧-特 】', mandarinPhonetic: '【 雷奧特 】', cleanroomContext: 'AOI 畫面上的基板晶粒矩陣排列模板配置與 Layout Transfer 模板轉換。', memoryTrick: '「雷奧特」把整片晶粒陣列鋪開排列！', category: 'process' },
     empty: { word: 'empty', lemma: 'empty', translation: '空的 / 無目標', partOfSpeech: 'adj.', kkPhonetic: '[ˈɛmptɪ]', ipa: '/ˈɛmp.ti/', syllables: 'emp·ty', taiwanPhonetic: '【 恩-普-替 】', mandarinPhonetic: '【 恩普替 】', cleanroomContext: 'Detect Empty 搜索無目標或空插槽偵測。', memoryTrick: '「恩普替」空空如也、沒有晶粒！', category: 'process' },
     '2d': { word: '2D', lemma: '2d', translation: '二維條碼', partOfSpeech: 'adj./n.', kkPhonetic: '[ˈtuˈdi]', ipa: '/ˌtuːˈdiː/', syllables: '2·D', taiwanPhonetic: '【 兔-迪 】', mandarinPhonetic: '【 兔迪 】', cleanroomContext: '基板邊緣雷射刻印的 2D Code 二維追溯條碼。', category: 'process' },
@@ -2108,7 +2214,18 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     swap: '[swɑp]',
     swaps: '[swɑps]',
     read: '[rid]',
-    lock: '[lɑk]'
+    lock: '[lɑk]',
+    loose: '[lus]',
+    cool: '[kul]',
+    bike: '[baɪk]',
+    man: '[mæn]',
+    engine: '[ˈɛndʒən]',
+    rod: '[rɑd]',
+    bite: '[baɪt]',
+    reel: '[ril]',
+    drag: '[dræg]',
+    tighten: '[ˈtaɪtn]',
+    steady: '[ˈstɛdi]'
   };
 
   function formatCleanKk(raw: string): string {
@@ -2454,7 +2571,7 @@ export function lookupWordDefinition(rawWord: string): WordDefinition {
   return {
     word: cleanWordDisplay,
     lemma: sanitized,
-    translation: '實用詞彙',
+    translation: '日常常用詞',
     partOfSpeech: 'word',
     kkPhonetic: autoKK,
     taiwanPhonetic: autoPhonetic,

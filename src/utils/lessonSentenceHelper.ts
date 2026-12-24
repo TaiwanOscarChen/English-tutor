@@ -26,10 +26,10 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   she: "許",
   they: "賊",
   it: "伊特",
-  this: "得絲",
+  this: "得-絲",
   that: "達特",
   the: "得",
-  a: "額",
+  a: "ㄜ˙",
   an: "安",
   is: "伊茲",
   are: "阿爾",
@@ -48,10 +48,10 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   tests: "泰斯特斯",
   tested: "泰斯特得",
   testing: "泰斯庭",
-  check: "柴克",
-  checks: "柴克斯",
-  checked: "柴克得",
-  checking: "柴晴",
+  check: "切-克",
+  checks: "切-克斯",
+  checked: "切-克得",
+  checking: "切-金",
   sensor: "森瑟",
   sensors: "森瑟斯",
   fishing: "菲許英",
@@ -400,7 +400,13 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   three: "斯瑞",
   four: "佛",
   five: "發夫",
-  ten: "天"
+  ten: "天",
+  loose: "路斯",
+  cool: "庫歐",
+  bike: "拜克",
+  man: "曼",
+  engine: "恩金",
+  tighten: "泰頓"
 };
 
 export function getMandarinPhoneticFromSentence(english: string, taiwanPhonetic?: string): string {
@@ -429,7 +435,7 @@ export function getMandarinPhoneticFromSentence(english: string, taiwanPhonetic?
     let converted = taiwanPhonetic
       .replace(/泰-絲-特|泰絲特/g, '泰斯特')
       .replace(/山-瑟|山瑟/g, '森瑟')
-      .replace(/切-克|切克/g, '柴克')
+      .replace(/柴-克|柴克/g, '切-克')
       .replace(/德/g, '得')
       .replace(/伐-路|伐路/g, '伐琉')
       .replace(/希-格-諾|希格諾/g, '席格諾')
@@ -590,7 +596,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "I check the sensor value.",
       chinese: "我檢查感應器數值。",
       phonetic: "【 愛 ｜ 切-克 ｜ 德 ｜ 山-瑟 ｜ 伐-路 】",
-      mandarinPhonetic: "【 艾 ｜ 柴克 ｜ 得 ｜ 森瑟 ｜ 伐琉 】"
+      mandarinPhonetic: "【 艾 ｜ 切-克 ｜ 得 ｜ 森瑟 ｜ 伐琉 】"
     },
     {
       id: "p1-s3",
@@ -660,7 +666,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "I check the code.",
       chinese: "我檢查這個錯誤代碼。",
       phonetic: "【 愛 ｜ 切-克 ｜ 德 ｜ 扣-德 】",
-      mandarinPhonetic: "【 艾 ｜ 柴克 ｜ 得 ｜ 扣得 】"
+      mandarinPhonetic: "【 艾 ｜ 切-克 ｜ 得 ｜ 扣得 】"
     },
     {
       id: "p4-s2",
@@ -772,7 +778,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "We check the O-ring.",
       chinese: "我們檢查 O 型環彈性與磨損。",
       phonetic: "【 威 ｜ 切-克 ｜ 德 ｜ 歐-瑞-英 】",
-      mandarinPhonetic: "【 微 ｜ 柴克 ｜ 得 ｜ 歐瑞英 】"
+      mandarinPhonetic: "【 微 ｜ 切-克 ｜ 得 ｜ 歐瑞英 】"
     },
     {
       id: "p11-s3",
@@ -954,7 +960,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "I check the laser focus.",
       chinese: "我檢查雷射對焦狀態。",
       phonetic: "【 愛 ｜ 切-克 ｜ 德 ｜ 雷-澤 ｜ 佛-克-斯 】",
-      mandarinPhonetic: "【 艾 ｜ 柴克 ｜ 得 ｜ 雷澤 ｜ 佛克斯 】"
+      mandarinPhonetic: "【 艾 ｜ 切-克 ｜ 得 ｜ 雷澤 ｜ 佛克斯 】"
     },
     {
       id: "p18-s3",
@@ -980,7 +986,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "We check the slurry flow.",
       chinese: "我們檢查研磨液流量。",
       phonetic: "【 威 ｜ 切-克 ｜ 德 ｜ 斯-勒-瑞 ｜ 樓 】",
-      mandarinPhonetic: "【 微 ｜ 柴克 ｜ 得 ｜ 斯勒瑞 ｜ 樓 】"
+      mandarinPhonetic: "【 微 ｜ 切-克 ｜ 得 ｜ 斯勒瑞 ｜ 樓 】"
     },
     {
       id: "p19-s3",
@@ -1032,7 +1038,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "We check the exhaust line.",
       chinese: "我們檢查排氣管路。",
       phonetic: "【 威 ｜ 切-克 ｜ 德 ｜ 依格-佐-斯特 ｜ 賴-恩 】",
-      mandarinPhonetic: "【 微 ｜ 柴克 ｜ 得 ｜ 依格佐斯特 ｜ 賴恩 】"
+      mandarinPhonetic: "【 微 ｜ 切-克 ｜ 得 ｜ 依格佐斯特 ｜ 賴恩 】"
     },
     {
       id: "p21-s3",
@@ -1058,7 +1064,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "We check the FOUP door.",
       chinese: "我們檢查晶圓盒艙門。",
       phonetic: "【 威 ｜ 切-克 ｜ 德 ｜ 富-普 ｜ 多-爾 】",
-      mandarinPhonetic: "【 微 ｜ 柴克 ｜ 得 ｜ 伏普 ｜ 多爾 】"
+      mandarinPhonetic: "【 微 ｜ 切-克 ｜ 得 ｜ 伏普 ｜ 多爾 】"
     },
     {
       id: "p22-s3",
@@ -1084,7 +1090,7 @@ const PRESET_EXTRA_SENTENCES: Record<string, LessonSentenceItem[]> = {
       english: "I check the particle count.",
       chinese: "我檢查微塵顆粒計數。",
       phonetic: "【 愛 ｜ 切-克 ｜ 德 ｜ 帕-提-口 ｜ 康-特 】",
-      mandarinPhonetic: "【 艾 ｜ 柴克 ｜ 得 ｜ 帕提口 ｜ 康特 】"
+      mandarinPhonetic: "【 艾 ｜ 切-克 ｜ 得 ｜ 帕提口 ｜ 康特 】"
     },
     {
       id: "p23-s3",
@@ -1207,7 +1213,7 @@ export function getLessonAllSentences(lesson: Lesson): LessonSentenceItem[] {
       const looked = nounWords
         .map((w) => {
           const def = lookupWordDefinition(w);
-          if (!def || def.translation === '實用詞彙') return '';
+          if (!def || def.translation === '日常常用詞') return '';
           return def.translation
             .replace(/\s*[\(（][^\)）]*[\)）]/g, '')
             .split('/')[0]

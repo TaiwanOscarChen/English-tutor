@@ -28,6 +28,10 @@ import { FabVocabBank } from './components/FabVocabBank';
 import { AoiStudyGuidePanel } from './components/AoiStudyGuidePanel';
 import { BookmarksTab } from './components/BookmarksTab';
 import { AiTutorChat } from './components/AiTutorChat';
+import { ModernHomeDashboard } from './components/ModernHomeDashboard';
+import { AiCompanionChatModal } from './components/AiCompanionChatModal';
+import { AiStoryAndExplainDrawer, AiDrawerMode } from './components/AiStoryAndExplainDrawer';
+import { RedLightChallengeModal } from './components/RedLightChallengeModal';
 import { ExternalResourcesTab } from './components/ExternalResourcesTab';
 import { FloatingFeedbackLayer, PROGRESS_CHARGE_EVENT } from './components/FloatingFeedback';
 import { DIALOGUE_COMPLETED_EVENT } from './components/DialogueRolePlayStage';
@@ -101,6 +105,7 @@ const CleanroomScenarioModal = lazyWithRetry(() => import('./components/Cleanroo
 const ShiftHandoverTimedDrillModal = lazyWithRetry(() => import('./components/ShiftHandoverTimedDrillModal').then((m) => ({ default: m.ShiftHandoverTimedDrillModal })));
 const StoryLearningModal = lazyWithRetry(() => import('./components/StoryLearningModal').then((m) => ({ default: m.StoryLearningModal })));
 const SpeedDrillModal = lazyWithRetry(() => import('./components/SpeedDrillModal').then((m) => ({ default: m.SpeedDrillModal })));
+const MinimalPairEarGymModal = lazyWithRetry(() => import('./components/MinimalPairEarGymModal').then((m) => ({ default: m.MinimalPairEarGymModal })));
 import { ToastProvider } from './context/ToastContext';
 import { useThreeDayAutoUpdate } from './hooks/useThreeDayAutoUpdate';
 import { useOfflineStatus } from './hooks/useOfflineStatus';
@@ -300,6 +305,16 @@ export default function App() {
       globalOfflineSpeechPlaylist.setSuppressed(false);
     }
     setActiveTab(normalizedTab);
+    if (normalizedTab === 'drive' && subTab === 'stories') {
+      setIsStoryTabActive(true);
+      setPendingDriveLaunch({
+        channel: 'stories',
+        autoPlay: false,
+        timestamp: Date.now(),
+      });
+    } else {
+      setIsStoryTabActive(false);
+    }
     if (normalizedTab === 'knowledge') {
       const visibleKnowledgeTabs = new Set(['vocab', 'aoi-guide', 'bookmarks', 'tutor', 'resources']);
       if (subTab && visibleKnowledgeTabs.has(subTab)) {
@@ -345,6 +360,23 @@ export default function App() {
   }, []);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [progressChargeKey, setProgressChargeKey] = useState<number>(0);
+  const [showFullLessonDeck, setShowFullLessonDeck] = useState<boolean>(false);
+  const [isAiCompanionChatOpen, setIsAiCompanionChatOpen] = useState<boolean>(false);
+  const [isRedLightChallengeOpen, setIsRedLightChallengeOpen] = useState<boolean>(false);
+  const [isStoryTabActive, setIsStoryTabActive] = useState<boolean>(false);
+  const [aiDrawerState, setAiDrawerState] = useState<{
+    isOpen: boolean;
+    mode: AiDrawerMode;
+    coreWord: string;
+    sentence: string;
+    chinese: string;
+  }>({
+    isOpen: false,
+    mode: 'story',
+    coreWord: 'check',
+    sentence: 'Check the jump sensor.',
+    chinese: '檢查這顆跳晶感測器。',
+  });
 
   useEffect(() => {
     const handleCharge = () => setProgressChargeKey((k) => k + 1);
@@ -438,9 +470,9 @@ export default function App() {
     try {
       const raw = localStorage.getItem('fse_streak');
       const parsed = raw ? parseInt(raw, 10) : NaN;
-      return !isNaN(parsed) && parsed >= 0 ? parsed : 3;
+      return !isNaN(parsed) && parsed >= 1 ? parsed : 1;
     } catch {
-      return 3;
+      return 1;
     }
   });
   const [isWaferPulseActive, setIsWaferPulseActive] = useState<boolean>(false);
@@ -501,6 +533,7 @@ export default function App() {
   const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
   const [isBeginnerGuideOpen, setIsBeginnerGuideOpen] = useState<boolean>(false);
   const [isSpeedDrillOpen, setIsSpeedDrillOpen] = useState<boolean>(false);
+  const [isEarGymOpen, setIsEarGymOpen] = useState<boolean>(false);
   const [isCheatSheetOpen, setIsCheatSheetOpen] = useState<boolean>(false);
   const [isSpeechModalOpen, setIsSpeechModalOpen] = useState<boolean>(false);
   const [isBadgeModalOpen, setIsBadgeModalOpen] = useState<boolean>(false);
@@ -693,6 +726,7 @@ export default function App() {
     isHandoverDrillOpen ||
     isStoryLearningModalOpen ||
     isSpeedDrillOpen ||
+    isEarGymOpen ||
     isPreferencesOpen ||
     offlineStatus.isFlashcardsModalOpen;
 
@@ -769,6 +803,7 @@ export default function App() {
         setIsCleanroomAmbienceModalOpen(false);
         setIsMediaImportModalOpen(false);
         setIsStoryLearningModalOpen(false);
+        setIsEarGymOpen(false);
         setIsPreferencesOpen(false);
         setShowActivityPopover(false);
         setShowDailyMissionPanel(false);
@@ -946,12 +981,12 @@ export default function App() {
       }
 
       if (!localStorage.getItem('fse_streak')) {
-        localStorage.setItem('fse_streak', '3');
+        localStorage.setItem('fse_streak', '1');
       }
 
       // 每週 1 張免費連勝保護盾：若中斷 1 天自動保護連勝並顯示溫暖提示
-      const storedStreak = parseInt(localStorage.getItem('fse_streak') || '3', 10);
-      const safeStreak = Number.isFinite(storedStreak) && storedStreak >= 1 ? storedStreak : 3;
+      const storedStreak = parseInt(localStorage.getItem('fse_streak') || '1', 10);
+      const safeStreak = Number.isFinite(storedStreak) && storedStreak >= 1 ? storedStreak : 1;
       const freezeEval = evaluateStreakOnVisit(safeStreak, getTaiwanDateString());
       if (freezeEval.nextStreak !== safeStreak) {
         setStreakCount(freezeEval.nextStreak);
@@ -1044,9 +1079,7 @@ export default function App() {
       if (Array.isArray(rec.bookmarkedArticleIds)) {
         setBookmarkedArticleIds((prev) => (rec.bookmarkedArticleIds.length > prev.length ? rec.bookmarkedArticleIds : prev));
       }
-      if (typeof rec.streakCount === 'number') {
-        setStreakCount((prev) => (rec.streakCount > prev ? rec.streakCount : prev));
-      }
+      // Keep local streakCount stable during active session (avoid sudden 1天->5天 hydration jump from background sync; explicit restore still hydrates via fse-backup-restored)
       if (rec.diagnostics && typeof rec.diagnostics === 'object') {
         setDiagnostics((prev) => {
           const remotePracticed = rec.diagnostics.totalSentencesPracticed || 0;
@@ -1503,36 +1536,7 @@ export default function App() {
         });
       }
 
-      const isOfflineNow =
-        offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (isOfflineNow) return;
-      if (autoAiAttemptedDateRef.current === today || hasAutoAiRunToday(today)) return;
-
-      autoAiAttemptedDateRef.current = today;
-      // 嚴格 $0 費用免費額度護欄：跨日自動更新每天最多呼叫 Gemini API 1 次，寫入 localStorage 鎖定，重整與切換分頁絕不重複觸發
-      lockAutoAiForToday(today, 'unit');
-      markAutoStoryRunToday(today);
-
-      // Stamp aiAutoRunDate immediately so page reloads today never re-trigger background API call
-      setDailyEngineState((prev) => {
-        const stamped: DailyEngineState = { ...prev, lastDailyDate: today, aiAutoRunDate: today };
-        saveDailyEngineState(stamped);
-        return stamped;
-      });
-
-      requestDailyAiUnit({
-        existingLessons: baseLessonsRef.current,
-        dateStr: today,
-      })
-        .then((res) => {
-          if (cancelled) return;
-          if (res.ok) {
-            registerGeneratedDailyUnit(res.lesson, { jumpToUnit: false, showBanner: true });
-          }
-        })
-        .catch(() => {
-          // Silent degradation on network/API failure; built-in static bank works 100% offline at $0
-        });
+      // Keep AI daily unit strictly on-demand (user-triggered) so total lesson count stays 100% stable on mount with zero hydration jumps (no 182 -> 183 surprise shift) and $0 auto-API usage.
     };
 
     checkRolloverAndRunEngineA();
@@ -1790,7 +1794,7 @@ export default function App() {
         };
 
         if (autoPilotMode === 'english') {
-          const slowSpd = Math.max(0.7, Number((speechSpeed * 0.85).toFixed(2)));
+          const slowSpd = Math.max(0.65, Number((speechSpeed - 0.1).toFixed(2)));
           globalAudioScheduler.scheduleSequence(
             [
               { text: currentLesson.english_sentence, lang: 'en-US', rate: slowSpd, bufferAfterMs: 320 },
@@ -1803,12 +1807,13 @@ export default function App() {
             }
           );
         } else if (autoPilotMode === 'bilingual') {
-          const slowSpd = Math.max(0.7, Number((speechSpeed * 0.85).toFixed(2)));
+          const slowSpd = Math.max(0.65, Number((speechSpeed - 0.1).toFixed(2)));
+          const zhSpd = Math.min(Number((speechSpeed + 0.15).toFixed(2)), 0.95);
           const conciseZh = currentLesson.chinese_translation || currentLesson.scenario;
           globalAudioScheduler.scheduleSequence(
             [
               { text: currentLesson.english_sentence, lang: 'en-US', rate: slowSpd, bufferAfterMs: 280 },
-              { text: conciseZh, lang: 'zh-TW', rate: 1.0, bufferAfterMs: 260 },
+              { text: conciseZh, lang: 'zh-TW', rate: zhSpd, bufferAfterMs: 260 },
               { text: currentLesson.english_sentence, lang: 'en-US', rate: speechSpeed, bufferAfterMs: 180 }
             ],
             {
@@ -1818,7 +1823,7 @@ export default function App() {
             }
           );
         } else if (autoPilotMode === 'svo') {
-          const slowSpd = Math.max(0.7, Number((speechSpeed * 0.85).toFixed(2)));
+          const slowSpd = Math.max(0.65, Number((speechSpeed - 0.1).toFixed(2)));
           const cleanSubject = cleanSvoSegment(currentLesson.components.subject);
           const cleanAction = cleanSvoSegment(currentLesson.components.action);
           const cleanBridge = cleanSvoSegment(currentLesson.components.bridge);
@@ -2159,41 +2164,24 @@ export default function App() {
   const isDailyBookmarked = currentDailyLesson ? bookmarkedLessons.some((l) => l.id === currentDailyLesson.id || l.english_sentence === currentDailyLesson.english_sentence) : false;
   const isDailyVisited = currentDailyLesson ? visitedLessonIds.includes(currentDailyLesson.id) : false;
 
+  const isModernHomeView =
+    activeTab === 'daily' &&
+    !showFullLessonDeck &&
+    !isMinimal &&
+    !showOnlyDueLessons &&
+    !showOnlyImportedLessons;
+
   return (
     <MotionConfig reducedMotion={isReducedMotion ? 'always' : 'user'}>
       <ToastProvider>
         <div
           data-cleanroom-scenario={currentScenario}
           data-contrast-mode={isHighContrast ? 'high-contrast' : 'standard'}
-          data-viewport-fit={viewportFitMode ? 'true' : 'false'}
-          className={`${
-            activeTab === 'drive'
-              ? 'h-dvh overflow-hidden'
-              : viewportFitMode
-              ? 'min-h-dvh lg:h-dvh lg:overflow-hidden'
-              : 'min-h-dvh overflow-y-auto'
-          } bg-cleanroom-grid flex flex-col font-sans selection:bg-amber-400 selection:text-slate-950 relative overflow-x-hidden transition-colors duration-150 w-full max-w-full strict-container ${
-            theme === 'light' ? 'theme-light bg-slate-100 text-slate-900' : 'bg-[#0B1120] text-slate-100'
+          data-viewport-fit="true"
+          className={`h-[100dvh] w-full max-w-full flex flex-col overflow-hidden overflow-x-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] font-sans selection:bg-amber-400 selection:text-slate-950 relative transition-colors duration-150 strict-container ${
+            theme === 'light' ? 'theme-light bg-slate-100 text-slate-900' : 'bg-[#0B0F17] text-slate-100'
           } ${isHighContrast ? 'cleanroom-high-contrast' : ''} ${isCompact ? 'compact-mode' : ''}`}
         >
-          {/* Subtle Wafer Micro-Grid + Contextual Ambient Glow Layer (GPU opacity/transform only) */}
-          <div className="wafer-micro-grid" aria-hidden="true" />
-          <div
-            className="ambient-glow-layer"
-            aria-hidden="true"
-            style={{
-              background: isSpeedDrillOpen
-                ? 'radial-gradient(ellipse 68% 52% at 50% 8%, rgba(245, 158, 11, 0.14), transparent 72%)'
-                : activeTab === 'drive'
-                ? 'radial-gradient(ellipse 68% 52% at 50% 8%, rgba(20, 184, 166, 0.14), transparent 72%)'
-                : 'radial-gradient(ellipse 68% 52% at 50% 8%, rgba(37, 99, 235, 0.13), transparent 72%)',
-            }}
-          />
-
-          {/* Wafer Circuit Ambient Particles & Burst Effect */}
-          {!isReducedMotion && (
-            <WaferCircuitParticles isTriggered={isWaferPulseActive} scenario={currentScenario} />
-          )}
 
           {/* Header Bar — Hidden in Minimal Focus Mode */}
           {!isMinimal ? (
@@ -2284,6 +2272,10 @@ export default function App() {
                 stopAllSpeech();
                 setIsSpeedDrillOpen(true);
               }}
+              onOpenEarGym={() => {
+                stopAllSpeech();
+                setIsEarGymOpen(true);
+              }}
               onOpenPreferences={() => setIsPreferencesOpen(true)}
               todayMicroDoneCount={todayMicroDoneCount}
               dailyMicroGoal={DAILY_MICRO_GOAL_COUNT}
@@ -2329,34 +2321,50 @@ export default function App() {
 
           {/* Cleanroom Offline Cache Ready dot is now integrated cleanly into Header */}
 
-          {/* Main Container (140ms non-blocking tab swap + desktop viewport-fit or natural scroll) */}
+          {/* Main Container — Strict 100dvh flex-1 min-h-0 overflow-hidden (Zero Clipping) */}
           <main
             ref={mainContainerRef}
-            className={`flex-1 max-w-6xl w-full mx-auto min-w-0 px-3 sm:px-4 ${
-              activeTab === 'drive'
-                ? 'pt-1.5 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-3 min-h-0 overflow-hidden flex flex-col'
-                : viewportFitMode
-                ? 'pt-1.5 pb-[calc(84px+env(safe-area-inset-bottom))] lg:pb-2 lg:min-h-0 lg:overflow-hidden flex flex-col'
-                : 'pt-2 pb-[calc(92px+env(safe-area-inset-bottom))] space-y-2.5'
-            }`}
+            className="flex-1 min-h-0 max-w-6xl w-full mx-auto min-w-0 px-3 sm:px-4 pt-2 pb-2 overflow-hidden flex flex-col bg-[#0B0F17]"
           >
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className={`w-full min-w-0 max-w-full ${
-                viewportFitMode || activeTab === 'drive' ? 'flex-1 min-h-0 flex flex-col' : ''
-              }`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.12 }}
+              className="w-full min-w-0 max-w-full flex-1 min-h-0 flex flex-col overflow-hidden"
             >
-              {/* Tab 1: Daily Featured Cleanroom Lesson */}
-              {activeTab === 'daily' && (
-                <div
-                  className={`w-full min-w-0 ${
-                    viewportFitMode ? 'flex-1 min-h-0 flex flex-col gap-1.5' : 'space-y-2'
-                  }`}
-                >
-                  {/* Minimalist Top Status Strip: SVG Circular Progress Ring + 7-Day Activity Popover + Quick Actions */}
+              {/* Tab 1: Daily Home Dashboard OR Full Lesson Deck (TRUE Mutually Exclusive Rendering) */}
+              {activeTab === 'daily' && isModernHomeView && (
+                <ModernHomeDashboard
+                  todayCompletedCount={todayMicroDoneCount}
+                  dailyGoalTarget={2}
+                  streakCount={streakCount}
+                  visitedCount={visitedLessonIds.length}
+                  totalLessonsCount={baseLessons.length}
+                  speechSpeed={speechSpeed}
+                  onChangeSpeechSpeed={setSpeechSpeed}
+                  isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
+                  onOpenDriveMode={() => handleSetActiveTab('drive')}
+                  onOpenHud={() => {
+                    handleLaunchDriveChannel({ channel: 'radio', autoPlay: false });
+                  }}
+                  onOpenAiChat={() => setIsAiCompanionChatOpen(true)}
+                  onOpenQuickLookup={() => setIsSearchModalOpen(true)}
+                  onOpenRedLightChallenge={() => setIsRedLightChallengeOpen(true)}
+                  onOpenAiDrawer={(payload) =>
+                    setAiDrawerState({ isOpen: true, ...payload })
+                  }
+                  onMarkPracticeStepDone={() => handleGoalCompleted()}
+                  showFullLessonDeck={showFullLessonDeck}
+                  onToggleFullLessonDeck={() =>
+                    setShowFullLessonDeck((prev) => !prev)
+                  }
+                />
+              )}
+
+              {activeTab === 'daily' && !isModernHomeView && (
+                <div className="w-full min-w-0 flex-1 min-h-0 overflow-y-auto scrollbar-thin space-y-2 pr-0.5">
+                  {/* Minimalist Top Status Strip (Only shown in Full Lesson Deck / Due Review mode) */}
                   {!isMinimal && (() => {
                     const progressRatio = baseLessons.length > 0 ? Math.min(1, visitedLessonIds.length / baseLessons.length) : 0;
                     const ringRadius = 8;
@@ -2417,7 +2425,7 @@ export default function App() {
                             <span className="text-amber-300">{streakCount}天</span>
                             <span className="text-slate-600">·</span>
                             <span>
-                              已練 <strong className="text-slate-100">{visitedLessonIds.length}</strong> 句
+                              已練 <strong className="text-slate-100">{visitedLessonIds.length}/{baseLessons.length}</strong>
                             </span>
                           </button>
 
@@ -2997,6 +3005,23 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSnap();
+                            setShowFullLessonDeck(false);
+                            setShowOnlyDueLessons(false);
+                            setShowOnlyImportedLessons(false);
+                          }}
+                          className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-amber-300 cursor-pointer"
+                        >
+                          返回今日一頁首頁
+                        </button>
+                      </div>
+
+                      {(showFullLessonDeck || isMinimal || showOnlyDueLessons || showOnlyImportedLessons) && (
                     /* Lesson Card (支援手機左右滑動 Swipe 切換上／下一句) */
                     <div
                       className="w-full min-w-0"
@@ -3061,6 +3086,8 @@ export default function App() {
                         dailyGenerateMessage={dailyGenerateMessage}
                       />
                     </div>
+                      )}
+                    </>
                   )}
 
                 {/* Active Mode Bar — Only renders when Auto-Pilot or a Filter is toggled ON from the Hamburger Menu */}
@@ -3195,7 +3222,7 @@ export default function App() {
 
             {/* Tab 2: AI Speech Shadowing & Fluency Evaluation (PRO) */}
             {activeTab === 'shadowing' && (
-              <div className={viewportFitMode ? 'flex-1 min-h-0 lg:overflow-y-auto scrollbar-thin lg:pr-1' : ''}>
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5">
                 <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入口說跟讀演練模組...</div>}>
                   <CleanroomSpeechShadowing
                     lessons={displayedLessons}
@@ -3235,6 +3262,11 @@ export default function App() {
                     autoArticles={threeDayBundle?.articles}
                     pendingDriveLaunch={pendingDriveLaunch}
                     onConsumeDriveLaunch={() => setPendingDriveLaunch(null)}
+                    onOpenRedLightChallenge={() => setIsRedLightChallengeOpen(true)}
+                    onOpenEarGym={() => {
+                      stopAllSpeech();
+                      setIsEarGymOpen(true);
+                    }}
                   />
                 </Suspense>
               </div>
@@ -3242,7 +3274,7 @@ export default function App() {
 
             {/* Tab 4: Fab Vendor & Equipment Deep-Dive Hub (NEW) */}
             {activeTab === 'vendors' && (
-              <div className={viewportFitMode ? 'flex-1 min-h-0 lg:overflow-y-auto scrollbar-thin lg:pr-1' : ''}>
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5">
                 <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入設備大廠術語專區...</div>}>
                   <FabVendorEquipmentHub />
                 </Suspense>
@@ -3251,7 +3283,7 @@ export default function App() {
 
             {/* Tab 5: Fab Knowledge & Diagnostics Bank */}
             {activeTab === 'knowledge' && (
-              <div className={`w-full min-w-0 ${viewportFitMode ? 'flex-1 min-h-0 flex flex-col gap-2' : 'space-y-2'}`}>
+              <div className="w-full min-w-0 flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
                 {/* Cleanroom Knowledge Subtab Console Bar (5 Core Tabs, Instant Active Highlight) */}
                 <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-1.5 w-full backdrop-blur-md shadow-lg overflow-hidden litho-laser-line shrink-0">
                   <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 sm:gap-1.5 w-full relative">
@@ -3300,7 +3332,7 @@ export default function App() {
                   initial={{ opacity: 0.96 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.1, ease: 'easeOut' }}
-                  className={`w-full min-w-0 ${viewportFitMode ? 'flex-1 min-h-0 lg:overflow-y-auto scrollbar-thin lg:pr-1' : ''}`}
+                  className="w-full min-w-0 flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5"
                 >
                     <Suspense fallback={null}>
                     {knowledgeSubTab === 'aoi-guide' && (
@@ -3525,6 +3557,14 @@ export default function App() {
           />
         )}
 
+        {isEarGymOpen && (
+          <MinimalPairEarGymModal
+            isOpen={isEarGymOpen}
+            onClose={() => setIsEarGymOpen(false)}
+            speechSpeed={speechSpeed}
+          />
+        )}
+
         {isCheatSheetOpen && (
           <QuickCheatSheetModal
             isOpen={isCheatSheetOpen}
@@ -3649,6 +3689,28 @@ export default function App() {
           />
         )}
 
+        <AiCompanionChatModal
+          isOpen={isAiCompanionChatOpen}
+          onClose={() => setIsAiCompanionChatOpen(false)}
+          speechSpeed={speechSpeed}
+        />
+
+        <AiStoryAndExplainDrawer
+          isOpen={aiDrawerState.isOpen}
+          onClose={() => setAiDrawerState((prev) => ({ ...prev, isOpen: false }))}
+          initialMode={aiDrawerState.mode}
+          coreWord={aiDrawerState.coreWord}
+          sentence={aiDrawerState.sentence}
+          chinese={aiDrawerState.chinese}
+          speechSpeed={speechSpeed}
+        />
+
+        <RedLightChallengeModal
+          isOpen={isRedLightChallengeOpen}
+          onClose={() => setIsRedLightChallengeOpen(false)}
+          speechSpeed={speechSpeed}
+        />
+
         {isMatchGameModalOpen && (
           <VocabMatchGameModal
             isOpen={isMatchGameModalOpen}
@@ -3675,27 +3737,21 @@ export default function App() {
       <OfflinePlaylistPlayerBar
         onOpenOfflineModal={offlineStatus.openOfflineFlashcards}
         isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
-        hidden={activeTab === 'drive'}
+        hidden={activeTab === 'drive' || isModernHomeView}
       />
 
       {/* Subtle PWA Offline / Online Status Indicator */}
       <OfflineIndicator />
 
-      {/* Mobile Bottom Navigation Dock for Thumb Ergonomics */}
-      <MobileBottomNav
-        activeTab={activeTab}
-        setActiveTab={handleSetActiveTab}
-        bookmarkCount={bookmarkedLessons.length}
-        onOpenCheatSheet={() => setIsCheatSheetOpen(true)}
-        onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-        onOpenSearchModal={() => setIsSearchModalOpen(true)}
-        onOpenSpeechPractice={() => setIsSpeechModalOpen(true)}
-        onQuickReplaySentence={() => {
-          if (currentDailyLesson?.english_sentence) {
-            speakEnglish(currentDailyLesson.english_sentence, speechSpeed);
-          }
-        }}
-      />
+      {/* Mobile Bottom Navigation Dock — Normal Flex shrink-0 Footer (Zero Overlap) */}
+      {!isMinimal && (
+        <MobileBottomNav
+          activeTab={activeTab}
+          setActiveTab={handleSetActiveTab}
+          bookmarkCount={bookmarkedLessons.length}
+          isStoryChannel={isStoryTabActive}
+        />
+      )}
 
       <Suspense fallback={null}>
         {isShortcutsOpen && (
@@ -3772,21 +3828,6 @@ export default function App() {
           />
         )}
       </Suspense>
-
-      {/* Minimal Clean Footer (Hidden on desktop Viewport-Fit to maximize learning space) */}
-      {!isMinimal && (
-        <footer className={`border-t border-slate-800/80 bg-slate-950/95 py-2 text-center text-xs text-slate-400 mt-auto pb-24 md:pb-2.5 relative z-10 w-full max-w-full overflow-hidden shrink-0 ${viewportFitMode ? 'lg:hidden' : ''}`}>
-          <div className="max-w-6xl mx-auto px-3 sm:px-4 flex flex-col sm:flex-row items-center justify-between gap-1.5 min-w-0">
-            <div className="flex items-center gap-2 shrink-0">
-              <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="font-bold text-slate-200 whitespace-nowrap">FSE Studio</span>
-            </div>
-            <p className="text-[11px] focus-aux leading-snug break-words">
-              公開工程教材 · S + V + O 拆解與實戰發音訓練
-            </p>
-          </div>
-        </footer>
-      )}
 
       <FloatingFeedbackLayer />
         </div>

@@ -368,7 +368,7 @@ export async function prefetchCloudAudioBatch(
   options?: CloudAudioBatchOptions
 ): Promise<CloudAudioBatchProgress> {
   const defaultSpeed =
-    typeof options?.speechSpeed === 'number' && options.speechSpeed > 0 ? options.speechSpeed : 0.85;
+    typeof options?.speechSpeed === 'number' && options.speechSpeed > 0 ? options.speechSpeed : 0.75;
   const concurrency = Math.max(1, Math.min(3, options?.concurrency ?? 2));
   const maxRetries = Math.max(0, Math.min(3, options?.maxRetries ?? 2));
 

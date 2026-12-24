@@ -172,17 +172,17 @@ function resolveActiveFabPressureTier(
 }
 
 export function quantizeSpeedBucket(rawRate: number): string {
-  if (!Number.isFinite(rawRate) || rawRate <= 0) return '0.85';
-  if (rawRate <= 0.76) return '0.72';
-  if (rawRate <= 0.92) return '0.85';
-  if (rawRate <= 1.07) return '1.00';
-  return '1.15';
+  if (!Number.isFinite(rawRate) || rawRate <= 0) return '0.75';
+  if (rawRate <= 0.7) return '0.65';
+  if (rawRate <= 0.82) return '0.75';
+  if (rawRate <= 0.95) return '0.90';
+  return '1.00';
 }
 
 export function generateAudioCacheKey(
   text: string,
   lang: string,
-  rate: number = 0.85,
+  rate: number = 0.75,
   tone?: string,
   emotion?: ContextualEmotionLevel,
   pressure?: FabPressureTier

@@ -188,13 +188,13 @@ const RAW_DRIVE_EXPANDED_ENTRIES: RawExpandedEntry[] = [
     english: 'Fix the loose cable.',
     chinese: '固定這條鬆掉的電纜。',
     components: { subject: '', action: 'Fix', bridge: 'the', object: 'loose cable' },
-    phonetic: '【 菲-克斯 ｜ 德 ｜ 路-斯 ｜ 凱-波 】',
-    memoryTrick: 'Fix（菲克斯＝修好固定）＋ loose cable（路斯凱波＝鬆脫的電纜線）。',
+    phonetic: '【 費克斯 ｜ 得 ｜ 路斯 ｜ 凱伯 】',
+    memoryTrick: 'Fix（費克斯＝修好固定）＋ loose cable（路斯凱伯＝鬆脫的電纜線）。',
     microStory: '感測器數值一下有一下沒有，害大家以為板卡壞了。你順著線材往後一摸發現接頭半脫落，笑著說 Fix the loose cable.，插緊就立刻穩定！',
     words: [
-      ['Fix', '修復／固定', '/fɪks/', 'FIX', '菲克斯'],
+      ['Fix', '修復／固定', '/fɪks/', 'FIX', '費克斯'],
       ['loose', '鬆動的', '/lus/', 'LOOSE', '路斯'],
-      ['cable', '電纜線', '/ˈkebl/', 'CA-ble', '凱波'],
+      ['cable', '電纜線', '/ˈkebəl/', 'CA-ble', '凱伯'],
     ],
   },
   {

@@ -142,9 +142,8 @@ export function useThreeDayAutoUpdate() {
     }
   }, []);
 
-  // Check on load or when cycle changes
+  // Load cached bundle synchronously/deterministically on cycle change without silent background mutation (prevents 182->183 / AOI 50->49 mid-session jumps)
   useEffect(() => {
-    const controller = new AbortController();
     let savedBundle: string | null = null;
     try {
       savedBundle = localStorage.getItem(`fse_3day_bundle_v${cycleNumber}`);
@@ -154,19 +153,11 @@ export function useThreeDayAutoUpdate() {
       try {
         const parsed = JSON.parse(savedBundle);
         if (parsed && Array.isArray(parsed.lessons)) {
-          setThreeDayBundle(parsed);
-        } else {
-          fetchThreeDayBundle(cycleNumber, false, controller.signal);
+          setThreeDayBundle((prev) => (prev?.cycleNumber === parsed.cycleNumber ? prev : parsed));
         }
-      } catch {
-        fetchThreeDayBundle(cycleNumber, false, controller.signal);
-      }
-    } else {
-      fetchThreeDayBundle(cycleNumber, false, controller.signal);
+      } catch {}
     }
-
-    return () => controller.abort();
-  }, [cycleNumber, fetchThreeDayBundle]);
+  }, [cycleNumber]);
 
   const triggerManualUpdate = async () => {
     playSuccessChime();

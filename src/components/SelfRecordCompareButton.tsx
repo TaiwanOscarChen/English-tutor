@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, RotateCcw, Square, Volume2 } from 'lucide-react';
 import { cancelSpeech, speakEnglish } from '../utils/speech';
 import { speechEngine } from '../utils/speechEngine';
-import { playClickSound } from '../utils/audioEffects';
+import { ensureSharedAudioContextRunning, playClickSound } from '../utils/audioEffects';
+import { attachSelfRecordingToCarBooster } from '../utils/carAudioBooster';
 
 const MAX_RECORD_MS = 3000;
 
@@ -163,12 +164,22 @@ export const SelfRecordCompareButton: React.FC<SelfRecordCompareButtonProps> = (
       const proceedToUserAudio = () => {
         if (refSettled || runTokenRef.current !== token) return;
         refSettled = true;
-        window.setTimeout(() => {
+        window.setTimeout(async () => {
           if (runTokenRef.current !== token) return;
           setPhase('playing_user');
           try {
             const audio = new Audio(url);
+            audio.volume = 1.0;
             audioElRef.current = audio;
+            // 同步套用 120Hz 高通濾波（去除車內低頻轟鳴）+ GainNode (1.6x-1.8x) + 防爆音壓縮限幅
+            try {
+              const ctx = await ensureSharedAudioContextRunning(260);
+              if (ctx) {
+                attachSelfRecordingToCarBooster(audio, ctx);
+              }
+            } catch {
+              // 若 Web Audio 暫時無法掛載，仍維持原生最大音量 1.0 正常回放
+            }
             const finish = () => {
               if (runTokenRef.current === token) {
                 setPhase('idle');

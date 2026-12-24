@@ -7,6 +7,8 @@ import {
   ChevronUp,
   Headphones,
   Maximize2,
+  PanelRightClose,
+  PanelRightOpen,
   Play,
   Radio,
   Star,
@@ -37,8 +39,7 @@ import { StoryThreeStepBar } from './StoryThreeStepBar';
 
 const formatRateLabel = (rate: number): string => {
   const safe = Number.isFinite(rate) ? rate : 0.75;
-  const rounded = Number(safe.toFixed(2));
-  return `${Number.isInteger(rounded) ? rounded.toFixed(1) : rounded}x`;
+  return `${safe.toFixed(2)}x`;
 };
 
 export interface ActiveSentenceSelectionPayload {
@@ -167,6 +168,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
 }) => {
   const [aoiKindFilter, setAoiKindFilter] = useState<'all' | 'aoi-lecture' | 'aoi-sop-article'>('all');
   const [showOriginalUsageOverride, setShowOriginalUsageOverride] = useState<boolean>(false);
+  const [isZenCollapsed, setIsZenCollapsed] = useState<boolean>(false);
 
   const activeRadio = radioSegments[radioIndex] || radioSegments[0];
   const activeVocab = vocabTracks[vocabIndex] || vocabTracks[0];
@@ -354,9 +356,13 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-w-0">
-          {/* Left / Center Stage Card (Zero duplicate transport buttons — controlled exclusively by bottom 4 buttons & HUD) */}
-          <div className="lg:col-span-8 bg-[#0B1120] border border-slate-800 rounded-2xl p-4 sm:p-6 pb-6 flex flex-col justify-between gap-4 min-w-0">
-            {/* Live Audio Prompt + Utility Actions (Mark Review / Pure Black HUD) */}
+          {/* Left / Center Stage Card (Expands to centered full focus when Desktop Zen Collapse is active) */}
+          <div
+            className={`${
+              isZenCollapsed ? 'lg:col-span-12 max-w-4xl mx-auto w-full' : 'lg:col-span-8'
+            } bg-[#0B1120] border border-slate-800 rounded-2xl p-4 sm:p-6 pb-6 flex flex-col justify-between gap-4 min-w-0`}
+          >
+            {/* Live Audio Prompt + Utility Actions (Mark Review / Desktop Zen Focus Collapse) */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/75">
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-sm sm:text-base font-bold text-cyan-200 min-w-0 max-w-full">
                 <Headphones className="w-4 h-4 text-cyan-300 shrink-0" />
@@ -369,6 +375,32 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                     <span>換你開口跟讀 {echoCountdown.toFixed(1)}s</span>
                   </div>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setIsZenCollapsed((prev) => !prev);
+                  }}
+                  className={`hidden lg:inline-flex min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                    isZenCollapsed
+                      ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
+                      : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+                  }`}
+                  title={isZenCollapsed ? '展開右側課表' : '收起右側課表進入禪意大字專注模式'}
+                >
+                  {isZenCollapsed ? (
+                    <>
+                      <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>展開課表</span>
+                    </>
+                  ) : (
+                    <>
+                      <PanelRightClose className="w-3.5 h-3.5 shrink-0" />
+                      <span>專注收起</span>
+                    </>
+                  )}
+                </button>
 
                 <button
                   type="button"
@@ -1338,7 +1370,8 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
             )}
           </div>
 
-          {/* Right Track / Program Queue List */}
+          {/* Right Track / Program Queue List (Hidden when Desktop Zen Collapse is active) */}
+          {!isZenCollapsed && (
           <div className="lg:col-span-4 bg-slate-900/85 border border-slate-800 rounded-2xl p-3.5 flex flex-col min-h-[220px] max-h-[420px] lg:max-h-[460px] min-w-0">
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 shrink-0">
               <span className="text-sm font-black text-slate-100">
@@ -1504,6 +1537,7 @@ export const DriveKnowledgeChannelPanel: React.FC<DriveKnowledgeChannelPanelProp
                 })}
             </div>
           </div>
+          )}
         </div>
       )}
     </div>
