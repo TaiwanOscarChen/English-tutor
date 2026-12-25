@@ -23,6 +23,7 @@ import {
   ChevronDown,
   Radar,
   Ear,
+  RefreshCw,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { playSnap } from '../utils/uiSound';
@@ -295,6 +296,29 @@ export const Header: React.FC<HeaderProps> = ({
       icon: ShieldAlert,
       accent: 'text-rose-300',
       onClick: () => onOpenErrorCodeModal(),
+    },
+    {
+      id: 'clear-cache-and-update',
+      label: '清除快取並更新',
+      desc: '強制下載最新版介面（完整保留收藏與進度）',
+      icon: RefreshCw,
+      accent: 'text-cyan-300',
+      onClick: () => {
+        void (async () => {
+          try {
+            if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+              navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_CACHES' });
+              const regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
+            }
+            if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
+              const keys = await caches.keys();
+              await Promise.all(keys.map((k) => caches.delete(k)));
+            }
+          } catch {}
+          window.location.reload();
+        })();
+      },
     },
   ].filter(Boolean) as UtilityItem[];
 

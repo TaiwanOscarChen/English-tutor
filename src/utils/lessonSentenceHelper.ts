@@ -52,7 +52,7 @@ const WORD_TO_MANDARIN: Record<string, string> = {
   checks: "切-克斯",
   checked: "切-克得",
   checking: "切-金",
-  sensor: "森瑟",
+  sensor: "森-瑟",
   sensors: "森瑟斯",
   fishing: "菲許英",
   fish: "菲許",

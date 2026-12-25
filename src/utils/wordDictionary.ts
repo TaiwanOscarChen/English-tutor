@@ -293,8 +293,8 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     kkPhonetic: '[ˈsɛnsɚ]',
     ipa: '/ˈsɛnsɚ/',
     syllables: 'sen·sor',
-    taiwanPhonetic: '【 森瑟 】',
-    mandarinPhonetic: '【 森瑟 】',
+    taiwanPhonetic: '【 森-瑟 】',
+    mandarinPhonetic: '【 森-瑟 】',
     cleanroomContext: '光纖感應器、晶圓在席檢知 (Wafer Presence Sensor)。',
     memoryTrick: '在「森」林裡訊號微弱，感測器（Sensor）靈敏到「瑟」瑟作響！',
     category: 'equipment'
@@ -1710,6 +1710,8 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
   cool: { word: 'cool', lemma: 'cool', translation: '超帥的 / 酷 / 冷卻', partOfSpeech: 'adj./v.', kkPhonetic: '[kul]', ipa: '/kuːl/', taiwanPhonetic: '【 庫歐 】', mandarinPhonetic: '【 庫歐 】', category: 'general' },
   bike: { word: 'bike', lemma: 'bike', translation: '機車 / 重機 / 腳踏車', partOfSpeech: 'n.', kkPhonetic: '[baɪk]', ipa: '/baɪk/', taiwanPhonetic: '【 拜克 】', mandarinPhonetic: '【 拜克 】', category: 'general' },
   man: { word: 'man', lemma: 'man', translation: '兄弟 / 哥們 / 男子', partOfSpeech: 'n.', kkPhonetic: '[mæn]', ipa: '/mæn/', taiwanPhonetic: '【 曼 】', mandarinPhonetic: '【 曼 】', category: 'general' },
+  part: { word: 'part', lemma: 'part', translation: '零件 / 備品 / 部分', partOfSpeech: 'n.', kkPhonetic: '[pɑrt]', ipa: '/pɑːrt/', taiwanPhonetic: '【 帕特 】', mandarinPhonetic: '【 帕特 】', category: 'equipment' },
+  hot: { word: 'hot', lemma: 'hot', translation: '過熱的 / 燙的 / 熱的', partOfSpeech: 'adj.', kkPhonetic: '[hɑt]', ipa: '/hɑːt/', taiwanPhonetic: '【 哈特 】', mandarinPhonetic: '【 哈特 】', category: 'maintenance' },
   engine: { word: 'engine', lemma: 'engine', translation: '引擎 / 發動機', partOfSpeech: 'n.', kkPhonetic: '[ˈɛndʒən]', ipa: '/ˈɛndʒən/', taiwanPhonetic: '【 恩金 】', mandarinPhonetic: '【 恩金 】', category: 'equipment' },
   clamp: { word: 'clamp', lemma: 'clamp', translation: '夾持 / 鎖緊', partOfSpeech: 'v./n.', ipa: '/klæmp/', taiwanPhonetic: '【 克-藍-普 】', mandarinPhonetic: '【 克藍普 】', category: 'equipment' },
   clamps: { word: 'clamps', lemma: 'clamp', translation: '夾持 / 扣緊', partOfSpeech: 'v.', ipa: '/klæmps/', taiwanPhonetic: '【 克-藍-普-斯 】', mandarinPhonetic: '【 克藍普斯 】', category: 'equipment' },
@@ -1994,7 +1996,7 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     sensor: '[ˈsɛnsɚ]',
     sensors: '[ˈsɛnsɚz]',
     jig: '[dʒɪg]',
-    board: '[bord]',
+    board: '[bɔrd]',
     tuning: '[ˈtunɪŋ]',
     tune: '[tun]',
     light: '[laɪt]',
@@ -2225,7 +2227,10 @@ const DICTIONARY_MAP: Record<string, WordDefinition> = {
     reel: '[ril]',
     drag: '[dræg]',
     tighten: '[ˈtaɪtn]',
-    steady: '[ˈstɛdi]'
+    steady: '[ˈstɛdi]',
+    part: '[pɑrt]',
+    parts: '[pɑrts]',
+    hot: '[hɑt]'
   };
 
   function formatCleanKk(raw: string): string {

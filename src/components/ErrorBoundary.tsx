@@ -1,9 +1,12 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle, RefreshCw, Trash2, Zap, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, RefreshCw, SkipForward, Trash2, Zap, CheckCircle2 } from 'lucide-react';
 import { runStorageSelfHealing } from '../utils/systemSelfHeal';
 
 interface Props {
   children: ReactNode;
+  variant?: 'fullscreen' | 'section';
+  sectionName?: string;
+  onSkipNext?: () => void;
 }
 
 interface State {
@@ -83,6 +86,13 @@ export class ErrorBoundary extends Component<Props, State> {
     window.location.reload();
   };
 
+  handleSkipNextAndRecover = () => {
+    try {
+      this.props.onSkipNext?.();
+    } catch {}
+    this.setState({ hasError: false, error: null, healMessage: null, confirmReset: false });
+  };
+
   handleSafeSelfHeal = () => {
     try {
       if (this.isStaleBundleOrHookError(this.state.error)) {
@@ -126,6 +136,49 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      if (this.props.variant === 'section') {
+        return (
+          <div
+            role="alert"
+            className="flex-1 min-h-[240px] w-full bg-[#0B0F17] text-slate-100 flex items-center justify-center p-4"
+          >
+            <div className="max-w-md w-full bg-[#111827] border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4 text-center">
+              <div className="w-11 h-11 bg-amber-500/15 border border-amber-400/40 rounded-xl flex items-center justify-center mx-auto text-amber-300">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+
+              <div className="space-y-1.5">
+                <h2 className="text-base font-black text-white">
+                  {this.props.sectionName ? `${this.props.sectionName}暫時遇到小狀況` : '畫面暫時遇到小狀況'}
+                </h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  已攔截錯誤且完整保留你的收藏與學習紀錄，可直接跳下一句或重新載入。
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={this.handleSkipNextAndRecover}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <SkipForward className="w-4 h-4 shrink-0" />
+                  <span>跳下一句</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={this.handleReload}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <RefreshCw className="w-4 h-4 shrink-0" />
+                  <span>重新載入</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       return (
         <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-5 text-center">
@@ -157,7 +210,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <button
                 type="button"
                 onClick={this.handleSafeSelfHeal}
-                className="w-full px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+                className="w-full px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
               >
                 <Zap className="w-4 h-4" />
                 <span>一鍵無損自癒並恢復（保留紀錄）</span>
@@ -167,15 +220,15 @@ export class ErrorBoundary extends Component<Props, State> {
                 <button
                   type="button"
                   onClick={this.handleReload}
-                  className="w-full sm:w-auto flex-1 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-all shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                  className="w-full sm:w-auto flex-1 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  <span>重新整理頁面</span>
+                  <span>重新載入</span>
                 </button>
                 <button
                   type="button"
                   onClick={this.handleResetStorage}
-                  className={`w-full sm:w-auto px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
+                  className={`w-full sm:w-auto px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 ${
                     this.state.confirmReset
                       ? 'bg-red-600 hover:bg-red-500 text-white border-red-400'
                       : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'

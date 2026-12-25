@@ -262,9 +262,7 @@ export async function pushLocalProgressToServer(): Promise<ServerSyncResult> {
         saveGlobalSpeechSpeed(data.record.speechSpeed);
         safeSetStorage('fse_speech_speed_updated_at', String(data.record.speechSpeedUpdatedAt));
       }
-      if (data.record.streakCount && data.record.streakCount > payload.streakCount) {
-        safeSetStorage('fse_streak', data.record.streakCount.toString());
-      }
+      // 維持本機連續天數穩定，不於背景同步悄悄覆寫 fse_streak（避免 1天 -> 5天 跳動）
       safeSetStorage('fse_last_server_sync_timestamp', Date.now().toString());
       safeSetStorage('fse_server_sync_revision', (data.revision || 1).toString());
     }

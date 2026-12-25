@@ -7087,16 +7087,8 @@ export class AudioScheduler {
             const chunkText = chunkProsody.text;
             const chunkWatchdogMs = computeChunkWatchdogMs(chunkText);
             const chunkBaseOffset = accumulatedChars;
-            const subUtterance = new SpeechSynthesisUtterance(chunkText);
-            utterance = subUtterance;
-            this.currentActiveUtterance = subUtterance;
-            (window as any).__CURRENT_ACTIVE_UTTERANCE__ = subUtterance;
-            if ((window as any).__FSE_ACTIVE_UTTERANCES__) {
-              (window as any).__FSE_ACTIVE_UTTERANCES__.add(subUtterance);
-            }
 
-            subUtterance.volume = nativeAgcVolume;
-            subUtterance.pitch = Math.max(
+            const clampedPitch = Math.max(
               0.94,
               Math.min(1.08, Number((chunkProsody.pitch + ukFallbackPitchDelta).toFixed(3)))
             );
@@ -7105,13 +7097,7 @@ export class AudioScheduler {
               task.lang === 'zh-TW'
                 ? computeChineseNarrationRate(speechEngine.getSpeechRate())
                 : localRate + chunkProsody.rateDelta;
-            subUtterance.rate = Math.max(0.55, Math.min(1.15, Number(latestLiveRate.toFixed(2))));
-            if (activeSelectedVoice) {
-              subUtterance.voice = activeSelectedVoice;
-              subUtterance.lang = activeSelectedVoice.lang || task.lang;
-            } else {
-              subUtterance.lang = task.lang;
-            }
+            const clampedRate = Math.max(0.55, Math.min(1.15, Number(latestLiveRate.toFixed(2))));
 
             const triggerLocalVoiceFallbackOrFail = () => {
               if (isFallingBackToCloud || isCompleted || isAborted) return;
@@ -7124,9 +7110,8 @@ export class AudioScheduler {
               speechEngine.markVoiceFailure(activeSelectedVoice);
               clearUtteranceTracking();
               try {
-                window.speechSynthesis.cancel();
+                speechEngine.cancel();
                 this.lastCancelTime = Date.now();
-                speechEngine.noteExternalCancel();
               } catch {}
 
               // 同句內即時改用穩定本機聲線（或系統預設聲線）重播目前這段，避免整個句子直接跳掉或靜音
@@ -7187,12 +7172,8 @@ export class AudioScheduler {
                 underrunRecoveryCount++;
                 clearUtteranceTracking();
                 try {
-                  if (window.speechSynthesis.paused) {
-                    window.speechSynthesis.resume();
-                  }
-                  window.speechSynthesis.cancel();
+                  speechEngine.cancel();
                   this.lastCancelTime = Date.now();
-                  speechEngine.noteExternalCancel();
                 } catch {}
                 accumulatedChars += chunkText.length + 1;
                 chunkIdx++;
@@ -7206,119 +7187,124 @@ export class AudioScheduler {
               }, overrideMs ?? chunkWatchdogMs);
             };
 
-            subUtterance.onstart = () => {
-              if (isFallingBackToCloud || isCompleted || isAborted) return;
-              subStarted = true;
-              markVoiceRuntimeSuccess(activeSelectedVoice);
-              speechEngine.markVoiceSuccess(activeSelectedVoice);
-              this.lastActivityTimestamp = Date.now();
-              this.setPhase('PLAYING_NATIVE');
-              setLoFiRadioDucking(true);
-              armOnEndSafetyWatchdog();
+            const isChunkCancelled = () =>
+              isFallingBackToCloud ||
+              isCompleted ||
+              isAborted ||
+              runEpoch !== this.schedulerEpoch ||
+              Boolean(isCancelled && isCancelled());
 
-              if (earlyStartWatchdog) {
-                clearTimeout(earlyStartWatchdog);
-                earlyStartWatchdog = null;
-              }
-              if (latencyFallbackTimer) {
-                clearTimeout(latencyFallbackTimer);
-                latencyFallbackTimer = null;
-              }
+            armOnEndSafetyWatchdog();
 
-              if (chunkIdx === 0) {
-                const startLatencyMs = Math.round(performance.now() - speakInvokeTimestamp);
-                recordUtteranceLatencySample(
-                  task.rawText || task.text,
-                  task.lang,
-                  startLatencyMs,
-                  'native'
-                );
+            void speechEngine
+              .speak(chunkText, {
+                lang: task.lang,
+                rate: clampedRate,
+                lockRate: true,
+                pitch: clampedPitch,
+                volume: nativeAgcVolume,
+                interrupt: false,
+                isCancelled: isChunkCancelled,
+                onStart: () => {
+                  if (isFallingBackToCloud || isCompleted || isAborted) return;
+                  subStarted = true;
+                  markVoiceRuntimeSuccess(activeSelectedVoice);
+                  speechEngine.markVoiceSuccess(activeSelectedVoice);
+                  this.lastActivityTimestamp = Date.now();
+                  this.setPhase('PLAYING_NATIVE');
+                  setLoFiRadioDucking(true);
+                  armOnEndSafetyWatchdog();
 
-                startSpeechKeepAlive();
-                this.currentStartTime = Date.now();
-                notifyStartOnce();
-
-                const startTime = this.currentStartTime;
-                if (this.progressAnimTimer) clearInterval(this.progressAnimTimer);
-                this.progressAnimTimer = setInterval(() => {
-                  if (isCompleted || isAborted || isFallingBackToCloud) return;
-                  // 若近期有收到真實 onboundary 事件，優先以真實字元邊界推動高亮
-                  if (lastBoundaryEventAt > 0 && Date.now() - lastBoundaryEventAt < 380) return;
-                  const elapsed = Date.now() - startTime;
-                  const estimatedPercent = Math.min(96, Math.max(4, Math.round((elapsed / estimatedDurationMs) * 100)));
-                  const remainMs = Math.max(0, estimatedDurationMs - elapsed);
-                  const remainSec = Math.round((remainMs / 1000) * 10) / 10;
-
-                  if (estimatedPercent >= this.currentProgress) {
-                    dispatchTaskProgress(estimatedPercent, remainSec, totalSecs);
+                  if (earlyStartWatchdog) {
+                    clearTimeout(earlyStartWatchdog);
+                    earlyStartWatchdog = null;
                   }
-                }, 60);
-              }
-            };
+                  if (latencyFallbackTimer) {
+                    clearTimeout(latencyFallbackTimer);
+                    latencyFallbackTimer = null;
+                  }
 
-            subUtterance.onboundary = (e: SpeechSynthesisEvent) => {
-              if (isFallingBackToCloud || isCompleted || isAborted) return;
-              lastBoundaryEventAt = Date.now();
-              this.lastActivityTimestamp = Date.now();
-              // 有字詞進度回報代表語音正常前進中，動態順延單段看門狗避免慢速朗讀被誤切
-              armOnEndSafetyWatchdog(Math.max(11000, chunkWatchdogMs));
-              if (typeof e.charIndex === 'number') {
-                const globalChar = chunkBaseOffset + e.charIndex;
-                const boundaryPercent = Math.min(98, Math.round((globalChar / totalNativeChars) * 100));
-                const remainRatio = Math.max(0, 1 - globalChar / totalNativeChars);
-                const remainSec = Math.round(totalSecs * remainRatio * 10) / 10;
-                dispatchTaskProgress(Math.max(this.currentProgress, boundaryPercent), remainSec, totalSecs, globalChar);
-              }
-            };
+                  if (chunkIdx === 0) {
+                    const startLatencyMs = Math.round(performance.now() - speakInvokeTimestamp);
+                    recordUtteranceLatencySample(
+                      task.rawText || task.text,
+                      task.lang,
+                      startLatencyMs,
+                      'native'
+                    );
 
-            subUtterance.onend = () => {
-              clearSubOnEndWatchdog();
-              if (isFallingBackToCloud || isCompleted || isAborted) return;
-              markVoiceRuntimeSuccess(activeSelectedVoice);
-              speechEngine.markVoiceSuccess(activeSelectedVoice);
-              this.lastActivityTimestamp = Date.now();
-              if (earlyStartWatchdog) {
-                clearTimeout(earlyStartWatchdog);
-                earlyStartWatchdog = null;
-              }
-              clearUtteranceTracking();
-              accumulatedChars += chunkText.length + 1;
-              chunkIdx++;
-              chunkLocalFallbackUsed = false;
-              if (chunkIdx >= nativeSubChunks.length) {
-                finish('played');
-              } else {
-                // 依人類語句呼吸節奏注入 120ms–250ms 自然換氣停頓
-                const breathPause = Math.max(120, Math.min(250, chunkProsody.pauseAfterMs || 140));
-                setTimeout(speakNextSubChunk, breathPause);
-              }
-            };
+                    startSpeechKeepAlive();
+                    this.currentStartTime = Date.now();
+                    notifyStartOnce();
 
-            subUtterance.onerror = (e) => {
-              clearSubOnEndWatchdog();
-              if (isFallingBackToCloud || isCompleted || isAborted) return;
-              if (e.error === 'canceled' || e.error === 'interrupted') {
-                const externallyCancelled = runEpoch !== this.schedulerEpoch || Boolean(isCancelled && isCancelled());
+                    const startTime = this.currentStartTime;
+                    if (this.progressAnimTimer) clearInterval(this.progressAnimTimer);
+                    this.progressAnimTimer = setInterval(() => {
+                      if (isCompleted || isAborted || isFallingBackToCloud) return;
+                      // 若近期有收到真實 onboundary 事件，優先以真實字元邊界推動高亮
+                      if (lastBoundaryEventAt > 0 && Date.now() - lastBoundaryEventAt < 380) return;
+                      const elapsed = Date.now() - startTime;
+                      const estimatedPercent = Math.min(96, Math.max(4, Math.round((elapsed / estimatedDurationMs) * 100)));
+                      const remainMs = Math.max(0, estimatedDurationMs - elapsed);
+                      const remainSec = Math.round((remainMs / 1000) * 10) / 10;
+
+                      if (estimatedPercent >= this.currentProgress) {
+                        dispatchTaskProgress(estimatedPercent, remainSec, totalSecs);
+                      }
+                    }, 60);
+                  }
+                },
+                onBoundary: (charIndex: number) => {
+                  if (isFallingBackToCloud || isCompleted || isAborted) return;
+                  lastBoundaryEventAt = Date.now();
+                  this.lastActivityTimestamp = Date.now();
+                  // 有字詞進度回報代表語音正常前進中，動態順延單段看門狗避免慢速朗讀被誤切
+                  armOnEndSafetyWatchdog(Math.max(11000, chunkWatchdogMs));
+                  const globalChar = chunkBaseOffset + charIndex;
+                  const boundaryPercent = Math.min(98, Math.round((globalChar / totalNativeChars) * 100));
+                  const remainRatio = Math.max(0, 1 - globalChar / totalNativeChars);
+                  const remainSec = Math.round(totalSecs * remainRatio * 10) / 10;
+                  dispatchTaskProgress(Math.max(this.currentProgress, boundaryPercent), remainSec, totalSecs, globalChar);
+                },
+              })
+              .then((played) => {
+                clearSubOnEndWatchdog();
+                if (earlyStartWatchdog) {
+                  clearTimeout(earlyStartWatchdog);
+                  earlyStartWatchdog = null;
+                }
+                if (isFallingBackToCloud || isCompleted || isAborted) return;
+                clearUtteranceTracking();
+
+                if (played) {
+                  markVoiceRuntimeSuccess(activeSelectedVoice);
+                  speechEngine.markVoiceSuccess(activeSelectedVoice);
+                  this.lastActivityTimestamp = Date.now();
+                  accumulatedChars += chunkText.length + 1;
+                  chunkIdx++;
+                  chunkLocalFallbackUsed = false;
+                  if (chunkIdx >= nativeSubChunks.length) {
+                    finish('played');
+                  } else {
+                    // 依人類語句呼吸節奏注入 120ms–250ms 自然換氣停頓
+                    const breathPause = Math.max(120, Math.min(250, chunkProsody.pauseAfterMs || 140));
+                    setTimeout(speakNextSubChunk, breathPause);
+                  }
+                  return;
+                }
+
+                const externallyCancelled =
+                  runEpoch !== this.schedulerEpoch || Boolean(isCancelled && isCancelled());
                 if (externallyCancelled) {
                   finish('aborted');
                   return;
                 }
-                // OS 偶發無預警 interrupted -> 交給本機聲線安全補救而非直接靜音
-                triggerLocalVoiceFallbackOrFail();
-                return;
-              }
-              triggerLocalVoiceFallbackOrFail();
-            };
 
-            try {
-              if (window.speechSynthesis.paused) {
-                window.speechSynthesis.resume();
-              }
-              armOnEndSafetyWatchdog();
-              window.speechSynthesis.speak(subUtterance);
-            } catch {
-              triggerLocalVoiceFallbackOrFail();
-            }
+                triggerLocalVoiceFallbackOrFail();
+              })
+              .catch(() => {
+                triggerLocalVoiceFallbackOrFail();
+              });
           };
 
           speakNextSubChunk();

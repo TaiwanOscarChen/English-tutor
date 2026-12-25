@@ -1135,7 +1135,10 @@ export function convertPhoneticToZhuyin(phoneticText: string): string {
   }
 
   // 清理多餘空格與連接符，並在聲調符號與下一個注音聲母間加入清爽音節空白，防止聲調落單換行
+  // 最後保底確保輸出零殘留中文字（若有未收錄漢字則安全移除）
   result = result
+    .replace(/呃/g, 'ㄜ˙')
+    .replace(/[\u4e00-\u9fff]/g, '')
     .replace(/[-_~]/g, ' ')
     .replace(/\s+([ˊˇˋ˙])/g, '$1')
     .replace(/([ˊˇˋ˙])(?=[\u3105-\u3129])/g, '$1 ')

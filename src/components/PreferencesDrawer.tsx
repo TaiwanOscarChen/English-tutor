@@ -133,7 +133,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
     setShadowPauseSecState(updatedPause);
     setStatusNotice({
       kind: 'success',
-      text: '已還原最佳預設：語速 0.75x、行車大聲抗噪開（滿音量）、跟讀停頓 3 秒、自動鎖定最佳真人聲線',
+      text: '已還原最佳預設：語速 0.75x、抗噪大聲開（滿音量）、跟讀停頓 3 秒、自動鎖定最佳真人聲線',
     });
   };
 
@@ -252,7 +252,7 @@ export const PreferencesDrawer: React.FC<PreferencesDrawerProps> = ({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black text-white truncate">偏好設定</h3>
-              <p className="text-xs text-slate-400 truncate">真人自然語調 · 行車大聲抗噪同步生效</p>
+              <p className="text-xs text-slate-400 truncate">真人自然語調 · 抗噪大聲同步生效</p>
             </div>
           </div>
           <button

@@ -83,7 +83,7 @@ const AOI_PROCESS_FIVE_STATES = [
   {
     step: 1,
     eng: 'No Wafer',
-    kk: '[no ˋwefɚ]',
+    kk: '[no ˈwefɚ]',
     zhuyin: 'ㄋㄡ · ㄨㄟ · ㄈㄜˇ',
     homo: '諾 · 威 · 弗',
     zh: '無晶圓',
@@ -92,7 +92,7 @@ const AOI_PROCESS_FIVE_STATES = [
   {
     step: 2,
     eng: 'No Process',
-    kk: '[no ˋprɑsɛs]',
+    kk: '[no ˈprɑsɛs]',
     zhuyin: 'ㄋㄡ · ㄆㄨˇ ㄌㄨㄛˊ · ㄙㄞˋ ㄙ',
     homo: '諾 · 普羅 · 賽斯',
     zh: '未執行製程',
@@ -101,7 +101,7 @@ const AOI_PROCESS_FIVE_STATES = [
   {
     step: 3,
     eng: 'Wait Process',
-    kk: '[wet ˋprɑsɛs]',
+    kk: '[wet ˈprɑsɛs]',
     zhuyin: 'ㄨㄟˋ ㄊㄜˋ · ㄆㄨˇ ㄌㄨㄛˊ · ㄙㄞˋ ㄙ',
     homo: '威特 · 普羅 · 賽斯',
     zh: '等待製程',
@@ -110,7 +110,7 @@ const AOI_PROCESS_FIVE_STATES = [
   {
     step: 4,
     eng: 'Processing',
-    kk: '[ˋprɑsɛsɪŋ]',
+    kk: '[ˈprɑsɛsɪŋ]',
     zhuyin: 'ㄆㄨˇ ㄌㄨㄛˊ · ㄙㄞˋ · ㄒㄧㄥ',
     homo: '普羅 · 賽 · 星',
     zh: '製程檢測中',
@@ -119,7 +119,7 @@ const AOI_PROCESS_FIVE_STATES = [
   {
     step: 5,
     eng: 'End Process',
-    kk: '[ɛnd ˋprɑsɛs]',
+    kk: '[ɛnd ˈprɑsɛs]',
     zhuyin: 'ㄣ ㄉㄜˊ · ㄆㄨˇ ㄌㄨㄛˊ · ㄙㄞˋ ㄙ',
     homo: '恩德 · 普羅 · 賽斯',
     zh: '製程結束',
@@ -131,14 +131,14 @@ const AOI_SPELLING_TIPS = [
   {
     wrong: 'Die Jump Senser',
     correct: 'Die Jump Sensor',
-    kk: '[daɪ dʒʌmp ˋsɛnsɚ]',
+    kk: '[daɪ dʒʌmp ˈsɛnsɚ]',
     zh: '跳晶感測器',
     tip: '公開光學檢測單元 1 常誤寫為 Senser，標準字尾是 -sor！',
   },
   {
     wrong: 'Substract Inspection',
     correct: 'Substrate Inspection',
-    kk: '[ˋsʌbstret ɪnˋspɛkʃən]',
+    kk: '[ˈsʌbstret ɪnˈspɛkʃən]',
     zh: '基板檢測',
     tip: '公開光學檢測單元 1 常多寫 c 為 Substract，正確拼法是 Substrate！',
   },
@@ -1157,7 +1157,7 @@ export const CustomMediaImportModal: React.FC<CustomMediaImportModalProps> = ({
                         單元 2 核心
                       </span>
                       <span className="text-xs font-black text-white">
-                        AOI 製程五態循環模擬器 · Process State [ˋprɑsɛs stet]
+                        AOI 製程五態循環模擬器 · Process State [ˈprɑsɛs stet]
                       </span>
                     </div>
                     <button

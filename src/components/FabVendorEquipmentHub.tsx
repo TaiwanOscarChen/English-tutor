@@ -87,9 +87,9 @@ const EQUIPMENT_DATA: EquipmentCategoryData[] = [
       }
     ],
     systemTerms: [
-      { term: 'Substrate Inspection', kk: '[ˋsʌbstret ɪnˋspɛkʃən]', phonetic: '[薩布斯翠特 因斯佩克宣]', definition: '基板檢測，檢查封裝載板表面線路與外觀品質' },
-      { term: 'C4 Bump Inspection', kk: '[si fɔr bʌmp ɪnˋspɛkʃən]', phonetic: '[西佛 棒普 因斯佩克宣]', definition: '錫球檢測，檢查覆晶焊接錫球高度與共面度' },
-      { term: 'Underfill Inspection', kk: '[ˋʌndɚfɪl ɪnˋspɛkʃən]', phonetic: '[安德菲爾 因斯佩克宣]', definition: '底膠檢測，檢查晶片底部保護膠溢膠均勻度' }
+      { term: 'Substrate Inspection', kk: '[ˈsʌbstret ɪnˈspɛkʃən]', phonetic: '[薩布斯翠特 因斯佩克宣]', definition: '基板檢測，檢查封裝載板表面線路與外觀品質' },
+      { term: 'C4 Bump Inspection', kk: '[si fɔr bʌmp ɪnˈspɛkʃən]', phonetic: '[西佛 棒普 因斯佩克宣]', definition: '錫球檢測，檢查覆晶焊接錫球高度與共面度' },
+      { term: 'Underfill Inspection', kk: '[ˈʌndɚfɪl ɪnˈspɛkʃən]', phonetic: '[安德菲爾 因斯佩克宣]', definition: '底膠檢測，檢查晶片底部保護膠溢膠均勻度' }
     ]
   },
   {
@@ -132,9 +132,9 @@ const EQUIPMENT_DATA: EquipmentCategoryData[] = [
       }
     ],
     systemTerms: [
-      { term: 'Pellicle', kk: '[ˋpɛlɪkəl]', phonetic: '[配立口]', definition: '光罩防塵薄膜，防止微塵落在精密電路上' },
-      { term: 'Numerical Aperture', kk: '[njuˋmɛrɪkəl ˋæpɚtʃɚ]', phonetic: '[紐梅瑞口 艾波卻]', definition: '數值孔徑，決定光學曝光系統的聚焦與解析能力' },
-      { term: 'Dose Margin', kk: '[dos ˋmɑrdʒɪn]', phonetic: '[豆死 媽準]', definition: '曝光劑量寬容度，確保光阻反應均勻度' }
+      { term: 'Pellicle', kk: '[ˈpɛlɪkəl]', phonetic: '[配立口]', definition: '光罩防塵薄膜，防止微塵落在精密電路上' },
+      { term: 'Numerical Aperture', kk: '[njuˈmɛrɪkəl ˈæpɚtʃɚ]', phonetic: '[紐梅瑞口 艾波卻]', definition: '數值孔徑，決定光學曝光系統的聚焦與解析能力' },
+      { term: 'Dose Margin', kk: '[dos ˈmɑrdʒɪn]', phonetic: '[豆死 媽準]', definition: '曝光劑量寬容度，確保光阻反應均勻度' }
     ]
   },
   {
@@ -177,9 +177,9 @@ const EQUIPMENT_DATA: EquipmentCategoryData[] = [
       }
     ],
     systemTerms: [
-      { term: 'ICP Plasma', kk: '[aɪ si pi ˋplæzmə]', phonetic: '[愛-吸-披 普拉茲馬]', definition: '感應耦合電漿，產生高密度離子進行非等向性垂直蝕刻' },
-      { term: 'Endpoint Detection', kk: '[ˋɛndpɔɪnt dɪˋtɛkʃən]', phonetic: '[恩得朋特 滴特克宣]', definition: '終點偵測技術，透過光譜變化判斷薄膜已精準蝕刻穿透' },
-      { term: 'Polymer Seasoning', kk: '[ˋpɑlɪmɚ ˋsizənɪŋ]', phonetic: '[拋利麼 吸則寧]', definition: '暖機腔體鈍化鍍膜，讓製程環境達到化學穩定平衡' }
+      { term: 'ICP Plasma', kk: '[aɪ si pi ˈplæzmə]', phonetic: '[愛-吸-披 普拉茲馬]', definition: '感應耦合電漿，產生高密度離子進行非等向性垂直蝕刻' },
+      { term: 'Endpoint Detection', kk: '[ˈɛndpɔɪnt dɪˈtɛkʃən]', phonetic: '[恩得朋特 滴特克宣]', definition: '終點偵測技術，透過光譜變化判斷薄膜已精準蝕刻穿透' },
+      { term: 'Polymer Seasoning', kk: '[ˈpɑlɪmɚ ˈsizənɪŋ]', phonetic: '[拋利麼 吸則寧]', definition: '暖機腔體鈍化鍍膜，讓製程環境達到化學穩定平衡' }
     ]
   },
   {
@@ -222,9 +222,9 @@ const EQUIPMENT_DATA: EquipmentCategoryData[] = [
       }
     ],
     systemTerms: [
-      { term: 'Slurry', kk: '[ˋslɝɪ]', phonetic: '[死樂瑞]', definition: '化學機械研磨液，內含研磨微粒與化學反應溶劑' },
-      { term: 'Pad Conditioning', kk: '[pæd kənˋdɪʃənɪŋ]', phonetic: '[趴得 肯地宣寧]', definition: '鑽石碟研磨墊整修，粗化墊面以維持穩定研磨移除率' },
-      { term: 'Sputtering Target', kk: '[ˋspʌtɚɪŋ ˋtɑrgɪt]', phonetic: '[死趴特林 他給特]', definition: '濺鍍金屬靶材，如鈦、銅、鈷等高純度金屬靶' }
+      { term: 'Slurry', kk: '[ˈslɝɪ]', phonetic: '[死樂瑞]', definition: '化學機械研磨液，內含研磨微粒與化學反應溶劑' },
+      { term: 'Pad Conditioning', kk: '[pæd kənˈdɪʃənɪŋ]', phonetic: '[趴得 肯地宣寧]', definition: '鑽石碟研磨墊整修，粗化墊面以維持穩定研磨移除率' },
+      { term: 'Sputtering Target', kk: '[ˈspʌtɚɪŋ ˈtɑrgɪt]', phonetic: '[死趴特林 他給特]', definition: '濺鍍金屬靶材，如鈦、銅、鈷等高純度金屬靶' }
     ]
   },
   {
@@ -267,9 +267,9 @@ const EQUIPMENT_DATA: EquipmentCategoryData[] = [
       }
     ],
     systemTerms: [
-      { term: 'Killer Defect', kk: '[ˋkɪlɚ ˋdifɛkt]', phonetic: '[科勒 滴非克特]', definition: '致命缺陷，會導致晶片短路或斷路報廢的微粒' },
-      { term: 'Overlay Error', kk: '[ˋovɚle ˋɛrɚ]', phonetic: '[歐發雷 額勒]', definition: '層間疊對誤差，上下光阻電路層之對齊偏離量' },
-      { term: 'Darkfield Laser', kk: '[ˋdɑrkfild ˋlezɚ]', phonetic: '[達克菲爾得 雷則]', definition: '暗場雷射散射技術，專門捕捉超微小次微米表面微粒' }
+      { term: 'Killer Defect', kk: '[ˈkɪlɚ ˈdifɛkt]', phonetic: '[科勒 滴非克特]', definition: '致命缺陷，會導致晶片短路或斷路報廢的微粒' },
+      { term: 'Overlay Error', kk: '[ˈovɚle ˈɛrɚ]', phonetic: '[歐發雷 額勒]', definition: '層間疊對誤差，上下光阻電路層之對齊偏離量' },
+      { term: 'Darkfield Laser', kk: '[ˈdɑrkfild ˈlezɚ]', phonetic: '[達克菲爾得 雷則]', definition: '暗場雷射散射技術，專門捕捉超微小次微米表面微粒' }
     ]
   }
 ];

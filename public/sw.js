@@ -1,6 +1,8 @@
 // FSE Semiconductor English PWA Service Worker
-const STATIC_CACHE_NAME = 'fse-semiconductor-static-v25';
-const RUNTIME_CACHE_NAME = 'fse-semiconductor-runtime-v25';
+// Version-bumped Network-First strategy: auto-deletes all stale caches on upgrade
+const SW_CACHE_VERSION = 'v26';
+const STATIC_CACHE_NAME = `fse-semiconductor-static-${SW_CACHE_VERSION}`;
+const RUNTIME_CACHE_NAME = `fse-semiconductor-runtime-${SW_CACHE_VERSION}`;
 const MAX_RUNTIME_CACHE_ENTRIES = 120;
 
 const STATIC_ASSETS = [
@@ -30,7 +32,7 @@ async function trimRuntimeCache(cacheName, maxEntries) {
   }
 }
 
-// Install Event - Precache App Shell
+// Install Event - Precache App Shell and activate immediately
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(STATIC_CACHE_NAME).then((cache) => {
@@ -42,7 +44,7 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Activate Event - Clean up stale caches
+// Activate Event - Auto-delete all previous version caches immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -51,6 +53,7 @@ self.addEventListener('activate', (event) => {
           if (key !== STATIC_CACHE_NAME && key !== RUNTIME_CACHE_NAME) {
             return caches.delete(key);
           }
+          return Promise.resolve(false);
         })
       );
     })
@@ -58,7 +61,7 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
-// Support client control messages (force activate / clear caches)
+// Support client control messages (force activate / manual clear caches preserving localStorage)
 self.addEventListener('message', (event) => {
   if (!event.data || typeof event.data !== 'object') return;
   if (event.data.type === 'SKIP_WAITING') {
@@ -70,7 +73,7 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Fetch Event - Stale-while-revalidate for static assets, network-first for /api/
+// Fetch Event - Strict Network-First for HTML, API, and static assets (fallback to cache offline)
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
@@ -142,32 +145,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets (Hashed JS/CSS/Fonts/Icons): Stale-While-Revalidate
+  // Static & Runtime Assets: Network-First (always loads latest JS/CSS when online, instant offline fallback)
   event.respondWith(
     (async () => {
-      const cachedResponse = await caches.match(event.request);
-      const fetchPromise = fetch(event.request)
-        .then(async (networkResponse) => {
-          const contentType = networkResponse.headers.get('content-type') || '';
-          const isCodeAsset =
-            url.pathname.startsWith('/assets/') ||
-            /\.(?:js|mjs|css)$/i.test(url.pathname);
-          const isValidAssetResponse =
-            networkResponse &&
-            networkResponse.status === 200 &&
-            networkResponse.type === 'basic' &&
-            (!isCodeAsset || !contentType.includes('text/html'));
-          if (isValidAssetResponse) {
-            const responseToCache = networkResponse.clone();
-            const cache = await caches.open(RUNTIME_CACHE_NAME);
-            await cache.put(event.request, responseToCache);
-            trimRuntimeCache(RUNTIME_CACHE_NAME, MAX_RUNTIME_CACHE_ENTRIES);
-          }
-          return networkResponse;
-        })
-        .catch(() => cachedResponse || new Response('', { status: 504, statusText: 'Offline' }));
-
-      return cachedResponse || fetchPromise;
+      try {
+        const networkResponse = await fetch(event.request);
+        const contentType = networkResponse.headers.get('content-type') || '';
+        const isCodeAsset =
+          url.pathname.startsWith('/assets/') ||
+          /\.(?:js|mjs|css)$/i.test(url.pathname);
+        const isValidAssetResponse =
+          networkResponse &&
+          networkResponse.status === 200 &&
+          networkResponse.type === 'basic' &&
+          (!isCodeAsset || !contentType.includes('text/html'));
+        if (isValidAssetResponse) {
+          const responseToCache = networkResponse.clone();
+          const cache = await caches.open(RUNTIME_CACHE_NAME);
+          cache.put(event.request, responseToCache).catch(() => {});
+          trimRuntimeCache(RUNTIME_CACHE_NAME, MAX_RUNTIME_CACHE_ENTRIES);
+        }
+        return networkResponse;
+      } catch {
+        const cachedResponse = await caches.match(event.request);
+        if (cachedResponse) return cachedResponse;
+        return new Response('', { status: 504, statusText: 'Offline' });
+      }
     })()
   );
 });

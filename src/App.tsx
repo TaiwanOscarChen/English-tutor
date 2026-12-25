@@ -10,6 +10,7 @@ import {
 } from './data/presetLessons';
 import { fetchServerPresetLessonOverrides } from './utils/curriculumAuditEngine';
 import { Header } from './components/Header';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LessonCard } from './components/LessonCard';
 import { WaferCircuitParticles } from './components/WaferCircuitParticles';
 import { TechSpotlightCard } from './components/TechSpotlightCard';
@@ -2138,6 +2139,18 @@ export default function App() {
       if (isMountedRef.current) setIsWaferPulseActive(false);
     }, 2000);
 
+    // 每日最多 +1 次連勝，杜絕重複點播放導致單日連勝暴跳
+    const todayDateStr = getTaiwanDateString();
+    let alreadyIncrementedToday = false;
+    try {
+      alreadyIncrementedToday = localStorage.getItem('fse_streak_incremented_date_v1') === todayDateStr;
+    } catch {}
+    if (alreadyIncrementedToday) return;
+
+    try {
+      localStorage.setItem('fse_streak_incremented_date_v1', todayDateStr);
+    } catch {}
+
     setStreakCount((prev) => {
       const next = prev + 1;
       try {
@@ -2335,31 +2348,37 @@ export default function App() {
             >
               {/* Tab 1: Daily Home Dashboard OR Full Lesson Deck (TRUE Mutually Exclusive Rendering) */}
               {activeTab === 'daily' && isModernHomeView && (
-                <ModernHomeDashboard
-                  todayCompletedCount={todayMicroDoneCount}
-                  dailyGoalTarget={2}
-                  streakCount={streakCount}
-                  visitedCount={visitedLessonIds.length}
-                  totalLessonsCount={baseLessons.length}
-                  speechSpeed={speechSpeed}
-                  onChangeSpeechSpeed={setSpeechSpeed}
-                  isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
-                  onOpenDriveMode={() => handleSetActiveTab('drive')}
-                  onOpenHud={() => {
-                    handleLaunchDriveChannel({ channel: 'radio', autoPlay: false });
-                  }}
-                  onOpenAiChat={() => setIsAiCompanionChatOpen(true)}
-                  onOpenQuickLookup={() => setIsSearchModalOpen(true)}
-                  onOpenRedLightChallenge={() => setIsRedLightChallengeOpen(true)}
-                  onOpenAiDrawer={(payload) =>
-                    setAiDrawerState({ isOpen: true, ...payload })
-                  }
-                  onMarkPracticeStepDone={() => handleGoalCompleted()}
-                  showFullLessonDeck={showFullLessonDeck}
-                  onToggleFullLessonDeck={() =>
-                    setShowFullLessonDeck((prev) => !prev)
-                  }
-                />
+                <ErrorBoundary
+                  variant="section"
+                  sectionName="今日主頁"
+                  onSkipNext={() => setCurrentDailyIndex((prev) => (prev + 1) % Math.max(1, displayedLessons.length))}
+                >
+                  <ModernHomeDashboard
+                    todayCompletedCount={todayMicroDoneCount}
+                    dailyGoalTarget={2}
+                    streakCount={streakCount}
+                    visitedCount={visitedLessonIds.length}
+                    totalLessonsCount={baseLessons.length}
+                    speechSpeed={speechSpeed}
+                    onChangeSpeechSpeed={setSpeechSpeed}
+                    isOffline={offlineStatus.isOffline && typeof navigator !== 'undefined' && navigator.onLine === false}
+                    onOpenDriveMode={() => handleSetActiveTab('drive')}
+                    onOpenHud={() => {
+                      handleLaunchDriveChannel({ channel: 'radio', autoPlay: false });
+                    }}
+                    onOpenAiChat={() => setIsAiCompanionChatOpen(true)}
+                    onOpenQuickLookup={() => setIsSearchModalOpen(true)}
+                    onOpenRedLightChallenge={() => setIsRedLightChallengeOpen(true)}
+                    onOpenAiDrawer={(payload) =>
+                      setAiDrawerState({ isOpen: true, ...payload })
+                    }
+                    onMarkPracticeStepDone={() => handleGoalCompleted()}
+                    showFullLessonDeck={showFullLessonDeck}
+                    onToggleFullLessonDeck={() =>
+                      setShowFullLessonDeck((prev) => !prev)
+                    }
+                  />
+                </ErrorBoundary>
               )}
 
               {activeTab === 'daily' && !isModernHomeView && (
@@ -3222,67 +3241,74 @@ export default function App() {
 
             {/* Tab 2: AI Speech Shadowing & Fluency Evaluation (PRO) */}
             {activeTab === 'shadowing' && (
-              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5">
-                <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入口說跟讀演練模組...</div>}>
-                  <CleanroomSpeechShadowing
-                    lessons={displayedLessons}
-                    dailyPack={dailyPack}
-                    onShadowingScored={({ score: scoredValue, averageScore }) => {
-                      if (diagnostics) {
-                        const updatedDiag = {
-                          ...diagnostics,
-                          speechScoreAverage: averageScore,
-                          totalSentencesPracticed: (diagnostics.totalSentencesPracticed || 0) + 1,
-                          totalXp: (diagnostics.totalXp || 0) + (scoredValue >= 80 ? 15 : 5),
-                        };
-                        setDiagnostics(updatedDiag);
-                        try { localStorage.setItem('fse_user_diagnostics', JSON.stringify(updatedDiag)); } catch {}
-                      }
-                    }}
-                  />
-                </Suspense>
-              </div>
+              <ErrorBoundary variant="section" sectionName="口語跟讀">
+                <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5">
+                  <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入口說跟讀演練模組...</div>}>
+                    <CleanroomSpeechShadowing
+                      lessons={displayedLessons}
+                      dailyPack={dailyPack}
+                      onShadowingScored={({ score: scoredValue, averageScore }) => {
+                        if (diagnostics) {
+                          const updatedDiag = {
+                            ...diagnostics,
+                            speechScoreAverage: averageScore,
+                            totalSentencesPracticed: (diagnostics.totalSentencesPracticed || 0) + 1,
+                            totalXp: (diagnostics.totalXp || 0) + (scoredValue >= 80 ? 15 : 5),
+                          };
+                          setDiagnostics(updatedDiag);
+                          try { localStorage.setItem('fse_user_diagnostics', JSON.stringify(updatedDiag)); } catch {}
+                        }
+                      }}
+                    />
+                  </Suspense>
+                </div>
+              </ErrorBoundary>
             )}
 
             {/* Tab 3: Hands-Free Commute & Cleanroom Audio Player (AUDIO) */}
             {activeTab === 'drive' && (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入通勤免持聽力播放器...</div>}>
-                  <DriveModeTab
-                    lessons={baseLessons}
-                    speechSpeed={speechSpeed}
-                    setSpeechSpeed={setSpeechSpeed}
-                    bookmarkedLessons={bookmarkedLessons}
-                    onToggleBookmark={handleToggleBookmark}
-                    currentDailyLessonId={currentDailyLesson?.id}
-                    dailyMissionLessonIds={dailyPack.driveLessonIds}
-                    dailyPack={dailyPack}
-                    allVocab={mergeDedupedVocab(FAB_VOCAB, threeDayBundle?.vocab, importedVocab)}
-                    importedVocab={importedVocab}
-                    autoArticles={threeDayBundle?.articles}
-                    pendingDriveLaunch={pendingDriveLaunch}
-                    onConsumeDriveLaunch={() => setPendingDriveLaunch(null)}
-                    onOpenRedLightChallenge={() => setIsRedLightChallengeOpen(true)}
-                    onOpenEarGym={() => {
-                      stopAllSpeech();
-                      setIsEarGymOpen(true);
-                    }}
-                  />
-                </Suspense>
-              </div>
+              <ErrorBoundary variant="section" sectionName="駕車隨身聽">
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                  <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入通勤免持聽力播放器...</div>}>
+                    <DriveModeTab
+                      lessons={baseLessons}
+                      speechSpeed={speechSpeed}
+                      setSpeechSpeed={setSpeechSpeed}
+                      bookmarkedLessons={bookmarkedLessons}
+                      onToggleBookmark={handleToggleBookmark}
+                      currentDailyLessonId={currentDailyLesson?.id}
+                      dailyMissionLessonIds={dailyPack.driveLessonIds}
+                      dailyPack={dailyPack}
+                      allVocab={mergeDedupedVocab(FAB_VOCAB, threeDayBundle?.vocab, importedVocab)}
+                      importedVocab={importedVocab}
+                      autoArticles={threeDayBundle?.articles}
+                      pendingDriveLaunch={pendingDriveLaunch}
+                      onConsumeDriveLaunch={() => setPendingDriveLaunch(null)}
+                      onOpenRedLightChallenge={() => setIsRedLightChallengeOpen(true)}
+                      onOpenEarGym={() => {
+                        stopAllSpeech();
+                        setIsEarGymOpen(true);
+                      }}
+                    />
+                  </Suspense>
+                </div>
+              </ErrorBoundary>
             )}
 
             {/* Tab 4: Fab Vendor & Equipment Deep-Dive Hub (NEW) */}
             {activeTab === 'vendors' && (
-              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5">
-                <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入設備大廠術語專區...</div>}>
-                  <FabVendorEquipmentHub />
-                </Suspense>
-              </div>
+              <ErrorBoundary variant="section" sectionName="設備大廠專區">
+                <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pr-0.5">
+                  <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">載入設備大廠術語專區...</div>}>
+                    <FabVendorEquipmentHub />
+                  </Suspense>
+                </div>
+              </ErrorBoundary>
             )}
 
             {/* Tab 5: Fab Knowledge & Diagnostics Bank */}
             {activeTab === 'knowledge' && (
+              <ErrorBoundary variant="section" sectionName="知識庫與收藏">
               <div className="w-full min-w-0 flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
                 {/* Cleanroom Knowledge Subtab Console Bar (5 Core Tabs, Instant Active Highlight) */}
                 <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-1.5 w-full backdrop-blur-md shadow-lg overflow-hidden litho-laser-line shrink-0">
@@ -3304,7 +3330,7 @@ export default function App() {
                             playSnap();
                             setKnowledgeSubTab(sub.id as any);
                           }}
-                          className={`py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs transition-colors duration-150 flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
+                          className={`py-2 px-1.5 sm:py-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap cursor-pointer select-none group min-w-0 ${
                             isSelected
                               ? 'bg-amber-400 text-slate-950 font-bold shadow-md shadow-amber-500/20'
                               : 'font-bold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
@@ -3503,6 +3529,7 @@ export default function App() {
                     </Suspense>
                   </motion.div>
               </div>
+              </ErrorBoundary>
             )}
           </motion.div>
       </main>

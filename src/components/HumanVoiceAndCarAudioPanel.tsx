@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Volume2, Car, Play, X, Sparkles } from 'lucide-react';
+import { Volume2, Car, Play, X, Sparkles, RotateCcw } from 'lucide-react';
 import {
   CAR_BOOST_CHANGED_EVENT,
   isDriveLoudModeEnabled,
   setDriveLoudModeEnabled,
 } from '../utils/carAudioBooster';
 import {
+  SPEECH_VOICES_STATUS_EVENT,
+  VoiceScanStatus,
   getManualPreferredVoiceURI,
   getTopHumanVoices,
   isDeviceUsingLowQualityVoices,
@@ -25,10 +27,11 @@ interface HumanVoiceAndCarAudioPanelProps {
 
 /**
  * 極簡行車抗噪與真人主聲線控制面板（$0 純前端，嚴禁複雜 EQ/DSP/音調滑桿）：
- * 1. 一鍵行車聲音開關（預設開啟：全站鎖定 volume=1.0 + 抗噪響度增益 + MediaSession 焦點）
+ * 1. 一鍵抗噪大聲開關（預設開啟：全站鎖定 volume=1.0 + 抗噪響度增益 + MediaSession 焦點）
  * 2. 行車音量測試按鈕（1 秒試聽英文＋中文＋提示音）
- * 3. 主聲線試聽極簡下拉選單（只列出最高評分的 en-US 與 zh-TW 聲線，最多各 5 個）
- * 4. 免費真人音質靜態引導（僅於裝置僅有低階機械聲線時顯示於最下方，可關閉）
+ * 3. 主聲線試聽寬版下拉選單（只列出高評分 en-US 與 zh-TW 聲線，最多各 5 個；掃描超時自動切換明確狀態不卡死）
+ * 4. 底部「重置語音」按鈕（清空佇列、重新偵測聲線、以 0.75x / 滿音量 1.0 測試播放 "System ready."）
+ * 5. 免費真人音質靜態引導（僅於裝置僅有低階機械聲線時顯示於最下方，可關閉）
  */
 export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProps> = ({
   onVolumeTestTriggered,
@@ -37,6 +40,9 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
   const [driveLoudOn, setDriveLoudOn] = useState<boolean>(() => isDriveLoudModeEnabled());
   const [enVoices, setEnVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [zhVoices, setZhVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceScanStatus, setVoiceScanStatus] = useState<VoiceScanStatus>(() =>
+    speechEngine.getVoiceScanStatus()
+  );
   const [selectedEnUri, setSelectedEnUri] = useState<string>(() =>
     getManualPreferredVoiceURI('en-US')
   );
@@ -44,6 +50,8 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
     getManualPreferredVoiceURI('zh-TW')
   );
   const [isTestingVolume, setIsTestingVolume] = useState<boolean>(false);
+  const [isResettingVoice, setIsResettingVoice] = useState<boolean>(false);
+  const [resetFeedback, setResetFeedback] = useState<string | null>(null);
   const [isLowQualityDevice, setIsLowQualityDevice] = useState<boolean>(false);
   const [tipDismissed, setTipDismissed] = useState<boolean>(() => {
     try {
@@ -55,11 +63,12 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
 
   useEffect(() => {
     const syncVoices = () => {
-      speechEngine.refreshLockedVoices();
+      const snap = speechEngine.refreshLockedVoices();
       const topEn = getTopHumanVoices('en-US', 5);
       const topZh = getTopHumanVoices('zh-TW', 5);
       setEnVoices(topEn);
       setZhVoices(topZh);
+      setVoiceScanStatus(snap.scanStatus);
       setSelectedEnUri(getManualPreferredVoiceURI('en-US'));
       setSelectedZhUri(getManualPreferredVoiceURI('zh-TW'));
       setIsLowQualityDevice(isDeviceUsingLowQualityVoices());
@@ -70,10 +79,11 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
     };
 
     syncVoices();
-    void speechEngine.ensureVoicesReady(800).then(syncVoices);
+    void speechEngine.ensureVoicesReady(2100).then(syncVoices);
 
     window.addEventListener(CAR_BOOST_CHANGED_EVENT, syncBoost);
     window.addEventListener('fse-voice-changed', syncVoices);
+    window.addEventListener(SPEECH_VOICES_STATUS_EVENT, syncVoices);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
     }
@@ -81,6 +91,7 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
     return () => {
       window.removeEventListener(CAR_BOOST_CHANGED_EVENT, syncBoost);
       window.removeEventListener('fse-voice-changed', syncVoices);
+      window.removeEventListener(SPEECH_VOICES_STATUS_EVENT, syncVoices);
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
       }
@@ -100,6 +111,31 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
       await speechEngine.playCarVolumeTest(playDriveSpeakStartCue);
     } finally {
       setIsTestingVolume(false);
+    }
+  };
+
+  const handleResetSpeechSystem = async () => {
+    if (isResettingVoice) return;
+    playClickSound();
+    setIsResettingVoice(true);
+    setResetFeedback(null);
+    try {
+      const snap = await speechEngine.resetSpeechSystem();
+      const topEn = getTopHumanVoices('en-US', 5);
+      const topZh = getTopHumanVoices('zh-TW', 5);
+      setEnVoices(topEn);
+      setZhVoices(topZh);
+      setVoiceScanStatus(snap.scanStatus);
+      setSelectedEnUri(getManualPreferredVoiceURI('en-US'));
+      setSelectedZhUri(getManualPreferredVoiceURI('zh-TW'));
+      setIsLowQualityDevice(isDeviceUsingLowQualityVoices());
+      setResetFeedback(
+        snap.enCount > 0 || snap.zhCount > 0
+          ? `已重置並測試播放 System ready. (0.75x / 滿音量 · 英 ${snap.enCount} / 中 ${snap.zhCount} 組)`
+          : '已重置語音並測試播放 System ready. (0.75x / 滿音量)'
+      );
+    } finally {
+      setIsResettingVoice(false);
     }
   };
 
@@ -134,34 +170,41 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
     } catch {}
   };
 
-  const autoEnVoiceName = pickBestHumanVoice('en-US')?.name || '系統自動推薦';
-  const autoZhVoiceName = pickBestHumanVoice('zh-TW')?.name || '系統自動推薦';
+  const autoEnVoiceName = pickBestHumanVoice('en-US')?.name || '系統預設英文聲線';
+  const autoZhVoiceName = pickBestHumanVoice('zh-TW')?.name || '系統預設中文聲線';
+
+  const voiceStatusLabel =
+    voiceScanStatus === 'scanning'
+      ? '偵測中…'
+      : enVoices.length > 0 || zhVoices.length > 0
+      ? `英 ${enVoices.length} · 中 ${zhVoices.length} 組可用`
+      : '使用系統預設聲線（已就緒）';
 
   return (
     <div className={`space-y-2.5 ${compact ? '' : 'space-y-3'}`}>
-      {/* 1. 一鍵行車聲音開關 + 行車音量測試 */}
+      {/* 1. 一鍵抗噪大聲開關 + 行車音量測試（強制單行 whitespace-nowrap 防折三行） */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-950/90 border border-slate-800 p-2.5">
         <button
           type="button"
           data-testid="drive-loud-mode-toggle"
           aria-pressed={driveLoudOn}
           onClick={handleToggleDriveLoud}
-          className={`flex-1 min-h-[42px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+          className={`flex-1 min-w-[160px] min-h-[42px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer whitespace-nowrap ${
             driveLoudOn
               ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
               : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700 font-bold'
           }`}
         >
-          <span className="inline-flex items-center gap-1.5 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
             <Car className="w-4 h-4 shrink-0" />
-            <span>行車大聲抗噪：{driveLoudOn ? '開' : '關'}</span>
+            <span className="whitespace-nowrap">抗噪大聲：{driveLoudOn ? '開' : '關'}</span>
           </span>
           <span
-            className={`text-[11px] font-mono ${
+            className={`text-[11px] font-mono whitespace-nowrap ${
               driveLoudOn ? 'text-slate-900 font-bold' : 'text-slate-400'
             }`}
           >
-            {driveLoudOn ? '1.6x ＋ 滿音量' : '標準原音'}
+            {driveLoudOn ? '1.6x 滿音量' : '標準原音'}
           </span>
         </button>
 
@@ -170,35 +213,54 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
           data-testid="car-volume-test-btn"
           onClick={() => void handleRunCarVolumeTest()}
           disabled={isTestingVolume}
-          className="min-h-[42px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60 transition-colors"
+          className="min-h-[42px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
           title="以最大音量播放一句清晰英文＋中文並附提示音，方便上路前確認車機音量"
         >
           <Volume2 className="w-3.5 h-3.5 shrink-0" />
-          <span>{isTestingVolume ? '測試播放中…' : '行車音量測試'}</span>
+          <span>{isTestingVolume ? '測試中…' : '音量測試'}</span>
         </button>
       </div>
 
-      {/* 2. 主聲線試聽極簡下拉選單（只列出高評分 en-US 與 zh-TW，最多各 5 個） */}
-      <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 space-y-2">
+      {/* 2. 主聲線試聽寬版下拉選單（英文 / 中文各自獨立一行，避免窄選單擠壓） */}
+      <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-200">
+          <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-200 whitespace-nowrap">
             <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <span>主聲線試聽（自動鎖定最高自然度）</span>
+            <span>真人主聲線（嚴格中英分流）</span>
+          </span>
+          <span
+            data-testid="voice-scan-status-label"
+            className="text-[11px] font-bold text-slate-400 whitespace-nowrap"
+          >
+            {voiceStatusLabel}
           </span>
         </div>
 
         {/* 英文主聲線 */}
-        <div className="flex items-center gap-1.5">
-          <label className="sr-only" htmlFor="fse-en-voice-select">
-            英文主聲線
-          </label>
-          <span className="text-[11px] font-bold text-cyan-300 shrink-0 w-10">英文</span>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              className="text-[11px] font-bold text-cyan-300"
+              htmlFor="fse-en-voice-select"
+            >
+              英文聲線（優先 iPhone Enhanced / Natural）
+            </label>
+            <button
+              type="button"
+              onClick={() => handlePreviewVoice('en-US')}
+              aria-label="試聽英文主聲線"
+              className="min-h-[28px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <Play className="w-3 h-3 fill-current shrink-0" />
+              <span>試聽</span>
+            </button>
+          </div>
           <select
             id="fse-en-voice-select"
             data-testid="human-voice-select-en"
             value={selectedEnUri}
             onChange={(e) => handleSelectVoice('en-US', e.target.value)}
-            className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-cyan-400 cursor-pointer"
+            className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-cyan-400 cursor-pointer"
           >
             <option value="">自動推薦：{autoEnVoiceName}</option>
             {enVoices.map((v) => (
@@ -207,29 +269,33 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => handlePreviewVoice('en-US')}
-            aria-label="試聽英文主聲線"
-            className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            <Play className="w-3 h-3 fill-current shrink-0" />
-            <span>試聽</span>
-          </button>
         </div>
 
         {/* 中文主聲線 */}
-        <div className="flex items-center gap-1.5">
-          <label className="sr-only" htmlFor="fse-zh-voice-select">
-            中文主聲線
-          </label>
-          <span className="text-[11px] font-bold text-amber-300 shrink-0 w-10">中文</span>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              className="text-[11px] font-bold text-amber-300"
+              htmlFor="fse-zh-voice-select"
+            >
+              中文聲線（嚴格鎖定 zh-TW）
+            </label>
+            <button
+              type="button"
+              onClick={() => handlePreviewVoice('zh-TW')}
+              aria-label="試聽中文主聲線"
+              className="min-h-[28px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+            >
+              <Play className="w-3 h-3 fill-current shrink-0" />
+              <span>試聽</span>
+            </button>
+          </div>
           <select
             id="fse-zh-voice-select"
             data-testid="human-voice-select-zh"
             value={selectedZhUri}
             onChange={(e) => handleSelectVoice('zh-TW', e.target.value)}
-            className="flex-1 min-w-0 min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-400 cursor-pointer"
+            className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-400 cursor-pointer"
           >
             <option value="">自動推薦：{autoZhVoiceName}</option>
             {zhVoices.map((v) => (
@@ -238,15 +304,25 @@ export const HumanVoiceAndCarAudioPanel: React.FC<HumanVoiceAndCarAudioPanelProp
               </option>
             ))}
           </select>
+        </div>
+
+        {/* 底部一鍵「重置語音」救援按鈕 */}
+        <div className="pt-1 border-t border-slate-800/80 space-y-1.5">
           <button
             type="button"
-            onClick={() => handlePreviewVoice('zh-TW')}
-            aria-label="試聽中文主聲線"
-            className="min-h-[36px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+            data-testid="reset-speech-system-btn"
+            onClick={() => void handleResetSpeechSystem()}
+            disabled={isResettingVoice}
+            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
-            <Play className="w-3 h-3 fill-current shrink-0" />
-            <span>試聽</span>
+            <RotateCcw className={`w-3.5 h-3.5 text-amber-400 shrink-0 ${isResettingVoice ? 'animate-spin' : ''}`} />
+            <span>{isResettingVoice ? '重置並測試中…' : '重置語音（清空佇列並測試 System ready.）'}</span>
           </button>
+          {resetFeedback && (
+            <p className="text-[11px] font-bold text-emerald-300 leading-snug">
+              {resetFeedback}
+            </p>
+          )}
         </div>
       </div>
 

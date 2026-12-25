@@ -84,6 +84,30 @@ const AI_CACHE_STORAGE_KEY = 'fse_ai_companion_cache_v1';
 const AI_DAILY_QUOTA_KEY = 'fse_ai_daily_quota_v1';
 const DAILY_QUOTA_LIMIT = 30;
 const MAX_CACHE_ENTRIES = 120;
+export const AI_FETCH_TIMEOUT_MS = 8000;
+
+async function fetchAiWithTimeout(
+  url: string,
+  body: Record<string, unknown>,
+  timeoutMs: number = AI_FETCH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    try {
+      controller.abort();
+    } catch {}
+  }, timeoutMs);
+  try {
+    return await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface CacheEnvelope<T> {
   updatedAt: number;
@@ -374,15 +398,11 @@ export async function generateAiMiniStory(params: {
   }
 
   try {
-    const res = await fetch('/api/ai/generate-story', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        coreWord,
-        baseSentence: params.baseSentence || '',
-        style,
-        ultraSimple,
-      }),
+    const res = await fetchAiWithTimeout('/api/ai/generate-story', {
+      coreWord,
+      baseSentence: params.baseSentence || '',
+      style,
+      ultraSimple,
     });
 
     if (!res.ok) {
@@ -545,14 +565,10 @@ export async function sendAiCompanionChat(params: {
   }
 
   try {
-    const res = await fetch('/api/ai/companion-chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        scenario,
-        userMessage,
-        history: params.history.slice(-6),
-      }),
+    const res = await fetchAiWithTimeout('/api/ai/companion-chat', {
+      scenario,
+      userMessage,
+      history: params.history.slice(-6),
     });
 
     if (!res.ok) {
@@ -679,14 +695,10 @@ export async function explainSentencePlainly(params: {
   }
 
   try {
-    const res = await fetch('/api/ai/plain-explain', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sentence,
-        zh: params.zh || '',
-        coreWord: params.coreWord || '',
-      }),
+    const res = await fetchAiWithTimeout('/api/ai/plain-explain', {
+      sentence,
+      zh: params.zh || '',
+      coreWord: params.coreWord || '',
     });
 
     if (!res.ok) {
@@ -811,10 +823,8 @@ export async function generateWeakWordsMiniStory(
   }
 
   try {
-    const res = await fetch('/api/ai/weak-words-story', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ words }),
+    const res = await fetchAiWithTimeout('/api/ai/weak-words-story', {
+      words,
     });
 
     if (!res.ok) {

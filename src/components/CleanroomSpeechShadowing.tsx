@@ -169,7 +169,7 @@ export const SHADOWING_SCENARIOS: ShadowingScenario[] = [
     chinese: '執行光學準直對位校正。',
     phoneticNotes: 'Perform [珀佛姆] · optical alignment [阿普提口 額賴恩門特]',
     fabKeywords: ['optical alignment'],
-    tips: 'alignment 的 g 不發音，KK音標為 [əˋlaɪnmənt]。',
+    tips: 'alignment 的 g 不發音，KK音標為 [əˈlaɪnmənt]。',
     difficulty: 'Easy'
   },
   {
@@ -205,7 +205,7 @@ export const SHADOWING_SCENARIOS: ShadowingScenario[] = [
     chinese: '我們通過了測試晶圓驗證。',
     phoneticNotes: 'passed [派斯特] · dummy wafer [當咪 威弗]',
     fabKeywords: ['dummy wafer', 'test'],
-    tips: 'Dummy wafer 是廠內用來暖機測試的非量產測試晶圓，KK音標為 [ˋdʌmɪ]。',
+    tips: 'Dummy wafer 是廠內用來暖機測試的非量產測試晶圓，KK音標為 [ˈdʌmɪ]。',
     difficulty: 'Easy'
   }
 ];

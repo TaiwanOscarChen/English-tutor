@@ -483,6 +483,12 @@ export const DUAL_WORLD_VOCAB_LIST: DualWorldWordUsage[] = [
     fab: { en: 'We found a small vacuum leak.', zh: '我們找到一個微小的真空洩漏。' },
     life: { en: 'The kitchen pipe has a water leak.', zh: '廚房水管在漏水了。' },
   },
+  {
+    word: 'tune',
+    zhCore: '調校／微調／調音',
+    fab: { en: 'Tune the top light before scan.', zh: '掃描前先微調上方光源亮度。' },
+    life: { en: 'Tune the guitar before we play.', zh: '開彈前先幫吉他調一下音。' },
+  },
 ];
 
 const DUAL_WORLD_MAP: Map<string, DualWorldWordUsage> = new Map(
@@ -537,7 +543,7 @@ const LEMMA_ALIASES: Record<string, string> = {
   replace: 'swap', replaced: 'swap', replacing: 'swap',
   inspect: 'check', inspected: 'check', inspection: 'check',
   verify: 'check', verified: 'check',
-  tune: 'align', tuned: 'align', adjust: 'align', calibrate: 'align',
+  tunes: 'tune', tuned: 'tune', tuning: 'tune', adjust: 'align', calibrate: 'align',
 };
 
 export function getDualWorldWordUsage(rawWord?: string): DualWorldWordUsage | null {

@@ -1267,7 +1267,7 @@ export const TOEIC_STARTER_QA_BANK: ToeicQaItem[] = [
     answerEn: 'A small leak.',
     answerZh: '有一點小漏氣。',
     answerKk: '/ə smɔl lik/',
-    answerPhonetic: '【 呃 ｜ 史-某 ｜ 利-克 】',
+    answerPhonetic: '【 ㄜ˙ ｜ 史-某 ｜ 利-克 】',
     tipZh: '超實用！不管是機台漏氣、車胎漏風或水管漏水，全部都叫 leak。',
   },
   {

@@ -196,7 +196,7 @@ function applyGainToContext(ctx: AudioContext): void {
     try {
       chain.gainNode.gain.cancelScheduledValues(now);
       chain.gainNode.gain.setValueAtTime(Math.max(0.01, chain.gainNode.gain.value), now);
-      chain.gainNode.gain.linearRampToValueAtTime(targetGain, now + 0.05);
+      chain.gainNode.gain.linearRampToValueAtTime(targetGain, now + 0.03);
     } catch {}
   }
 
@@ -205,7 +205,7 @@ function applyGainToContext(ctx: AudioContext): void {
     try {
       voiceChain.gainNode.gain.cancelScheduledValues(now);
       voiceChain.gainNode.gain.setValueAtTime(Math.max(0.01, voiceChain.gainNode.gain.value), now);
-      voiceChain.gainNode.gain.linearRampToValueAtTime(Math.max(1.4, targetGain), now + 0.05);
+      voiceChain.gainNode.gain.linearRampToValueAtTime(Math.max(1.4, targetGain), now + 0.03);
     } catch {}
   }
 }
@@ -215,10 +215,12 @@ function getOrCreateBoostChain(ctx: AudioContext): CleanCarBoostChain {
   if (existing) return existing;
 
   const effPreset = resolveEffectivePreset();
+  const now = ctx.currentTime;
 
-  // GainNode (1.4x–1.8x) -> DynamicsCompressorNode (-18, 12, 6, 0.003, 0.15) -> destination
+  // GainNode (1.4x–1.8x) 搭配 30ms 淡入防爆音 -> DynamicsCompressorNode -> destination
   const gainNode = ctx.createGain();
-  gainNode.gain.setValueAtTime(BOOST_GAIN_BY_PRESET[effPreset], ctx.currentTime);
+  gainNode.gain.setValueAtTime(0.01, now);
+  gainNode.gain.linearRampToValueAtTime(BOOST_GAIN_BY_PRESET[effPreset], now + 0.03);
 
   const limiter = createCarDynamicsCompressor(ctx);
 
@@ -240,15 +242,17 @@ function getOrCreateSelfRecordVoiceChain(ctx: AudioContext): SelfRecordVoiceChai
   const existing = selfRecordChainMap.get(ctx);
   if (existing) return existing;
 
+  const now = ctx.currentTime;
   // 120Hz 高通濾波：濾除車內低頻轟鳴聲，讓人聲更集中乾淨
   const highpass = ctx.createBiquadFilter();
   highpass.type = 'highpass';
-  highpass.frequency.setValueAtTime(SELF_RECORD_HIGHPASS_HZ, ctx.currentTime);
-  highpass.Q.setValueAtTime(0.7, ctx.currentTime);
+  highpass.frequency.setValueAtTime(SELF_RECORD_HIGHPASS_HZ, now);
+  highpass.Q.setValueAtTime(0.7, now);
 
-  // GainNode (1.6x–1.8x)
+  // GainNode (1.6x–1.8x) 搭配 30ms 淡入防爆音
   const gainNode = ctx.createGain();
-  gainNode.gain.setValueAtTime(Math.max(1.5, getCarBoostGain()), ctx.currentTime);
+  gainNode.gain.setValueAtTime(0.01, now);
+  gainNode.gain.linearRampToValueAtTime(Math.max(1.5, getCarBoostGain()), now + 0.03);
 
   // DynamicsCompressorNode (-18, 12, 6, 0.003, 0.15)
   const limiter = createCarDynamicsCompressor(ctx);

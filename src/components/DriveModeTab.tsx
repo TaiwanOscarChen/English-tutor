@@ -76,7 +76,11 @@ import {
 } from '../config/learnerProfile';
 import { VoiceToneSelector } from './VoiceToneSelector';
 import { InteractiveLearningModePanel } from './InteractiveLearningModePanel';
-import { speechEngine, TAP_WORD_SLOW_RATE } from '../utils/speechEngine';
+import {
+  SPEECH_BACKGROUND_PAUSED_EVENT,
+  speechEngine,
+  TAP_WORD_SLOW_RATE,
+} from '../utils/speechEngine';
 import { VoiceOrb } from './VoiceOrb';
 import { RippleButton } from './RippleButton';
 import { DualCodingIcon } from './DualCodingIcon';
@@ -1861,18 +1865,20 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       setActiveBackchainIdx(null);
       setIsRecallEnglishHidden(false);
 
-      // 回音法（Echo Method）：教練清晰唸 (0.75x) → 純安靜留白 1.5s 腦中回音 → 柔和提示音「叮」→ 留白 3s 讓使用者跟讀
+      // 回音法（Echo Method）：教練依使用者目前語速清晰唸 → 純安靜留白 1.5s 腦中回音 → 柔和提示音「叮」→ 留白 3s 讓使用者跟讀
       if (echoMethodEnabledRef.current) {
+        const activeEchoSpeed = speedMultiplierRef.current || 0.75;
+        const echoSpeedLabel = `${activeEchoSpeed.toFixed(2)}x`;
         setCurrentStepIndex(1);
         setActiveHighlightZone('main');
         syncDailyNowPlaying('en', rawCleanEnglish, {
           displayEn: rawCleanEnglish,
           displayZh: item.chinese,
-          narrationZh: '回音法 1/3 · 教練清晰唸 (0.75x)，先用耳朵記住聲音',
+          narrationZh: `回音法 1/3 · 教練清晰唸 (${echoSpeedLabel})，先用耳朵記住聲音`,
           hideEnglish: false,
         });
-        setCurrentStepPrompt(`回音法 1/3 · 教練清晰唸 (0.75x)`);
-        await speakAsync(rawCleanEnglish, activeEnLang, 0.75, isCancelled, 120);
+        setCurrentStepPrompt(`回音法 1/3 · 教練清晰唸 (${echoSpeedLabel})`);
+        await speakAsync(rawCleanEnglish, activeEnLang, activeEchoSpeed, isCancelled, 120);
         if (isCancelled()) return false;
 
         setCurrentStepIndex(2);
@@ -6571,8 +6577,27 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     }, 80);
   }, [switchAudioChannel, startKnowledgeChannelPlayback, startMiniStoryPlayback, playlist.length]);
 
+  const [wasPausedByBackground, setWasPausedByBackground] = useState(false);
+
+  // 背景切頁 / 來電打斷：收到 SPEECH_BACKGROUND_PAUSED_EVENT 時安全同步所有頻道為暫停並顯示「繼續播放」
+  useEffect(() => {
+    const handleBackgroundPaused = () => {
+      const wasAnyPlaying =
+        isPlayingRef.current || isMiniStoryPlayingRef.current || isKbPlayingRef.current;
+      stopPlaybackRef.current();
+      stopMiniStoryPlayback();
+      stopKnowledgeChannelPlaybackRef.current();
+      if (wasAnyPlaying) {
+        setWasPausedByBackground(true);
+      }
+    };
+    window.addEventListener(SPEECH_BACKGROUND_PAUSED_EVENT, handleBackgroundPaused);
+    return () => window.removeEventListener(SPEECH_BACKGROUND_PAUSED_EVENT, handleBackgroundPaused);
+  }, [stopMiniStoryPlayback]);
+
   // 全 6 頻道唯一播放控制器（單次點擊即刻開播／暫停，徹底根治雙播放器打架）
   const handleUnifiedTogglePlayPause = useCallback(() => {
+    setWasPausedByBackground(false);
     triggerHardwareVolumeTip(false);
     if (isKnowledgeChannelActive) {
       handleKbTogglePlayPause();
@@ -7308,7 +7333,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   localStorage.setItem('fse_drive_three_step_rhythm_v1', 'false');
                 } catch {}
                 playSoftFollowDing();
-                setBookmarkToast('已開啟回音法：0.75x 唸 → 靜默 1.5s 腦中回音 → 叮 → 3s 跟讀');
+                setBookmarkToast(`已開啟回音法：${speedMultiplier.toFixed(2)}x 唸 → 靜默 1.5s 腦中回音 → 叮 → 3s 跟讀`);
               } else {
                 playClickSound();
                 setBookmarkToast('已關閉回音法，恢復一般播音模式');
@@ -7319,12 +7344,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
               toastTimerRef.current = setTimeout(() => setBookmarkToast(null), 3200);
             }}
-            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+            className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-black border cursor-pointer whitespace-nowrap flex items-center gap-1 ${
               echoMethodEnabled
                 ? 'bg-emerald-400 text-slate-950 border-emerald-300 shadow-sm shadow-emerald-500/25'
                 : 'bg-slate-900 hover:bg-slate-800 text-emerald-300 border-emerald-500/40'
             }`}
-            title="回音法播音：教練 0.75x 唸 → 純靜默 1.5s 腦中回音 → 叮 → 3s 跟讀"
+            title={`回音法播音：教練 ${speedMultiplier.toFixed(2)}x 唸 → 純靜默 1.5s 腦中回音 → 叮 → 3s 跟讀`}
           >
             <Ear className="w-3.5 h-3.5 shrink-0" />
             <span>{echoMethodEnabled ? '回音法 ON' : '回音法'}</span>
@@ -7643,11 +7668,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                     </button>
                   </div>
 
-                  {/* 回音法（Echo Method）：0.75x 唸 → 靜默 1.5s 腦中回音 → 叮 → 3s 跟讀 */}
+                  {/* 回音法（Echo Method）：依目前語速唸 → 靜默 1.5s 腦中回音 → 叮 → 3s 跟讀 */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
                     <div className="min-w-0">
                       <span className="text-xs font-bold text-slate-200 block">回音法播音（Echo Method）</span>
-                      <span className="text-[11px] text-slate-400 block">0.75x 清晰唸 → 純靜默 1.5s 回音 → 叮 3 秒跟讀</span>
+                      <span className="text-[11px] text-slate-400 block">{speedMultiplier.toFixed(2)}x 清晰唸 → 純靜默 1.5s 回音 → 叮 3 秒跟讀</span>
                     </div>
                     <button
                       type="button"
@@ -8317,8 +8342,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           </div>
         </div>
 
-        {/* 中間自適應捲動學習舞台（情境故事卡片、Pimsleur 回想、倒推連讀、大字主句皆於此安全捲動，絕不裁切） */}
-        <div className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center px-2 pt-0.5 pb-16 space-y-2">
+        {/* 中間自適應捲動學習舞台（保留 >= pb-28 安全底距，確保如 Cool bike, man! 中文譯文永不被底列截半） */}
+        <div className="flex-1 min-h-0 w-full overflow-y-auto flex flex-col items-center px-2 pt-0.5 pb-32 space-y-2">
           {/* 晶圓動態聲波核心 (Interactive Voice Orb — compact so English + KK + Chinese stay 100% visible above bottom bar) */}
           <div id="drive-speech-visualizer" className="shrink-0 flex flex-col items-center justify-center w-full">
             <VoiceOrb
@@ -9347,7 +9372,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectCommuteTimer(active ? 'off' : preset.id)}
-                  className={`min-h-[30px] px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[30px] px-2.5 py-0.5 rounded-lg text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-amber-400 text-slate-950 font-black'
                       : 'text-slate-300 hover:text-white'
@@ -9452,7 +9477,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               <>
                 <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-slate-950 translate-x-0.5 shrink-0" />
                 <span className="text-sm sm:text-lg font-black whitespace-nowrap">
-                  {isStoriesChannelActive
+                  {wasPausedByBackground
+                    ? '繼續播放'
+                    : isStoriesChannelActive
                     ? '播放迷你故事'
                     : isKnowledgeChannelActive
                     ? '開始播放'

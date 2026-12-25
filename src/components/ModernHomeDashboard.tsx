@@ -38,7 +38,11 @@ import {
   MultiStoryThemeId,
   PARALLEL_UNIVERSE_STORIES,
 } from '../data/miniSerialStories';
-import { speechEngine, useKaraokeSync } from '../utils/speechEngine';
+import {
+  SPEECH_BACKGROUND_PAUSED_EVENT,
+  speechEngine,
+  useKaraokeSync,
+} from '../utils/speechEngine';
 import { playClickSound, playSoftFollowDing, playSuccessChime } from '../utils/audioEffects';
 import { SelfRecordCompareButton } from './SelfRecordCompareButton';
 import { AiDrawerMode } from './AiStoryAndExplainDrawer';
@@ -170,9 +174,37 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
   const [activeHalfIdx, setActiveHalfIdx] = useState<0 | 1 | null>(null);
   const [activeSyllableBeat, setActiveSyllableBeat] = useState<{ word: string; idx: number } | null>(null);
   const [warmBannerZh, setWarmBannerZh] = useState<string | null>(null);
+  const [pausedByBackground, setPausedByBackground] = useState<boolean>(false);
 
   const playTokenRef = useRef(0);
+  const completedPracticeKeysRef = useRef<Set<string>>(new Set());
   const karaoke = useKaraokeSync();
+
+  const markUniquePracticeStepDone = useCallback(
+    (practiceKey: string) => {
+      const todayKey = `fse_home_done_keys_${new Date().toISOString().slice(0, 10)}`;
+      try {
+        if (completedPracticeKeysRef.current.size === 0) {
+          const saved = localStorage.getItem(todayKey);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+              parsed.forEach((k) => {
+                if (typeof k === 'string') completedPracticeKeysRef.current.add(k);
+              });
+            }
+          }
+        }
+      } catch {}
+      if (completedPracticeKeysRef.current.has(practiceKey)) return;
+      completedPracticeKeysRef.current.add(practiceKey);
+      try {
+        localStorage.setItem(todayKey, JSON.stringify(Array.from(completedPracticeKeysRef.current)));
+      } catch {}
+      onMarkPracticeStepDone?.();
+    },
+    [onMarkPracticeStepDone]
+  );
 
   useEffect(() => {
     const syncPin = () => setPinnedNemesis(loadPinnedNemesis());
@@ -182,6 +214,25 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
       window.removeEventListener(PINNED_NEMESIS_EVENT, syncPin);
       window.removeEventListener('storage', syncPin);
     };
+  }, []);
+
+  useEffect(() => {
+    const handleBgPaused = () => {
+      playTokenRef.current += 1;
+      setIsPlayingStory((wasPlaying) => {
+        if (wasPlaying) setPausedByBackground(true);
+        return false;
+      });
+      setIsPlayingEpisode((wasPlaying) => {
+        if (wasPlaying) setPausedByBackground(true);
+        return false;
+      });
+      setRoleCountdown(null);
+      setEchoStage('idle');
+      setEchoSecLeft(null);
+    };
+    window.addEventListener(SPEECH_BACKGROUND_PAUSED_EVENT, handleBgPaused);
+    return () => window.removeEventListener(SPEECH_BACKGROUND_PAUSED_EVENT, handleBgPaused);
   }, []);
 
   const activeStory = useMemo(() => {
@@ -294,13 +345,14 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
     [speechSpeed, stopAllPlayback]
   );
 
-  // 回音法單句演練：教練清晰唸 (0.75x) → 靜默 1.5s 腦中回音 → 柔和「叮」→ 留白 3s 開口跟讀
+  // 回音法單句演練：教練依目前語速清晰唸 → 靜默 1.5s 腦中回音 → 柔和「叮」→ 留白 3s 開口跟讀
   const runEchoSingleLine = useCallback(
     async (text: string, speakerRole: 'A' | 'B' = 'A', token?: number): Promise<boolean> => {
       const activeToken = token ?? ++playTokenRef.current;
+      setPausedByBackground(false);
       setEchoStage('coach');
       setEchoSecLeft(null);
-      await speechEngine.speak(text, { lang: 'en-US', rate: 0.75, speakerRole });
+      await speechEngine.speak(text, { lang: 'en-US', rate: speechSpeed, speakerRole });
       if (playTokenRef.current !== activeToken) return false;
 
       setEchoStage('mental');
@@ -321,7 +373,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
       setEchoSecLeft(null);
       return true;
     },
-    []
+    [speechSpeed]
   );
 
   // 長單字分拍唸：依音節慢唸（拍間停 200ms）→ 完整順唸 1 次
@@ -370,6 +422,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
   const playStorySequence = useCallback(
     async (startFromIdx = 0, mode: 'listen' | 'roleplay' | 'echo' = 'listen') => {
       stopAllPlayback();
+      setPausedByBackground(false);
       const token = ++playTokenRef.current;
       setIsPlayingStory(true);
 
@@ -413,10 +466,10 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
         setEchoSecLeft(null);
         playSuccessChime();
         setWarmBannerZh(getWarmTaiwanEncouragement(mode === 'echo' ? 'shadow' : 'general'));
-        onMarkPracticeStepDone?.();
+        markUniquePracticeStepDone(`story:${activeStory.id}`);
       }
     },
-    [dialogueLines, speechSpeed, stopAllPlayback, runEchoSingleLine, onMarkPracticeStepDone]
+    [activeStory.id, dialogueLines, speechSpeed, stopAllPlayback, runEchoSingleLine, markUniquePracticeStepDone]
   );
 
   const handleTogglePlayPause = useCallback(() => {
@@ -557,17 +610,35 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
         playSuccessChime();
         setWarmBannerZh(getWarmTaiwanEncouragement('general'));
         speakSingleLine(displayFocusEn);
-        onMarkPracticeStepDone?.();
+        markUniquePracticeStepDone(`block:${activeStory.id}:${safeLineIdx}`);
       }
     }
   };
 
-  const renderKaraokeEnglish = (text: string) => {
-    const isThisSpeaking =
-      karaoke.isSpeaking &&
-      karaoke.lang === 'en-US' &&
-      karaoke.text.trim().toLowerCase() === text.trim().toLowerCase();
+  const normalizeKaraokeCompare = (input: string): string =>
+    input
+      .replace(/‿/g, ' ')
+      .replace(/[^a-z0-9\s]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
 
+  const isKaraokeLineMatch = (text: string): boolean => {
+    if (!karaoke.isSpeaking || !karaoke.lang.toLowerCase().startsWith('en')) return false;
+    const targetNorm = normalizeKaraokeCompare(text);
+    if (!targetNorm) return false;
+    const fullNorm = normalizeKaraokeCompare(karaoke.fullText || karaoke.text);
+    const chunkNorm = normalizeKaraokeCompare(karaoke.text);
+    return (
+      fullNorm === targetNorm ||
+      chunkNorm === targetNorm ||
+      (chunkNorm.length >= 4 && targetNorm.includes(chunkNorm)) ||
+      (fullNorm.length >= 4 && targetNorm.includes(fullNorm))
+    );
+  };
+
+  const renderKaraokeEnglish = (text: string) => {
+    const isThisSpeaking = isKaraokeLineMatch(text);
     const rhythmTokens = getEnglishRhythmTokens(text);
     const words = text.split(/(\s+)/);
     let cursor = 0;
@@ -579,13 +650,16 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
           const start = cursor;
           cursor += part.length;
           if (/^\s+$/.test(part)) return null;
-          const tok = rhythmTokens[wordIdx];
+          const currentWordPosition = wordIdx;
+          const tok = rhythmTokens[currentWordPosition];
           wordIdx += 1;
           const isStressed = tok ? tok.stressed : true;
           const isHighlighted =
             isThisSpeaking &&
-            karaoke.currentCharIndex >= start &&
-            karaoke.currentCharIndex < start + part.length;
+            (karaoke.currentWordIndex >= 0
+              ? karaoke.currentWordIndex === currentWordPosition
+              : karaoke.currentCharIndex >= start &&
+                karaoke.currentCharIndex < start + part.length);
 
           return (
             <span key={idx} className="inline-flex flex-col items-center">
@@ -599,6 +673,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
                 }
               />
               <span
+                data-karaoke-active={isHighlighted ? 'true' : undefined}
                 className={
                   isHighlighted
                     ? 'bg-amber-400 text-slate-950 rounded px-1 py-0.5'
@@ -612,6 +687,40 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
         })}
       </span>
     );
+  };
+
+  const renderInlineDialogueKaraoke = (text: string) => {
+    const isThisSpeaking = isKaraokeLineMatch(text);
+    if (!isThisSpeaking) {
+      return renderCleanSpacedLinking(text);
+    }
+    const words = text.split(/(\s+)/);
+    let cursor = 0;
+    let wordIdx = 0;
+    return words.map((part, idx) => {
+      const start = cursor;
+      cursor += part.length;
+      if (/^\s+$/.test(part)) return part;
+      const currentWordPosition = wordIdx;
+      wordIdx += 1;
+      const isHighlighted =
+        karaoke.currentWordIndex >= 0
+          ? karaoke.currentWordIndex === currentWordPosition
+          : karaoke.currentCharIndex >= start &&
+            karaoke.currentCharIndex < start + part.length;
+      return (
+        <span
+          key={idx}
+          className={
+            isHighlighted
+              ? 'bg-amber-400 text-slate-950 rounded px-1 py-0.5 font-black'
+              : ''
+          }
+        >
+          {renderCleanSpacedLinking(part)}
+        </span>
+      );
+    });
   };
 
   const activeSerial = EPISODIC_MINI_SERIALS[serialIdx % EPISODIC_MINI_SERIALS.length];
@@ -641,7 +750,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
       setIsPlayingEpisode(false);
       setActiveEpLineIdx(-1);
       playSuccessChime();
-      onMarkPracticeStepDone?.();
+      markUniquePracticeStepDone(`episode:${activeSerial.id}:${activeEpisode.episodeNumber}`);
     }
   };
 
@@ -773,7 +882,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
                     playClickSound();
                     setSelectedTheme(t.id);
                   }}
-                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-amber-400 text-slate-950 border-amber-300 font-black'
                       : 'bg-[#111827] hover:bg-slate-800 text-slate-300 border-slate-800'
@@ -835,7 +944,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
               {echoStage !== 'idle' ? (
                 <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-black tabular-nums">
                   {echoStage === 'coach'
-                    ? '回音法 1/3 · 教練清晰唸 (0.75x)'
+                    ? `回音法 1/3 · 教練清晰唸 (${speechSpeed.toFixed(2)}x)`
                     : echoStage === 'mental'
                     ? '回音法 2/3 · 純靜默 1.5s 腦中回音'
                     : `回音法 3/3 · 叮！換你開口跟讀 ${echoSecLeft ?? 3}s`}
@@ -1045,7 +1154,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
                             setIsPlayingStory(false);
                             playSuccessChime();
                             setWarmBannerZh(getWarmTaiwanEncouragement('shadow'));
-                            onMarkPracticeStepDone?.();
+                            markUniquePracticeStepDone(`echo:${activeStory.id}:${safeLineIdx}`);
                           }
                         });
                       }
@@ -1369,7 +1478,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
                       speakerRole: line.speaker,
                     });
                   }}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
+                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border cursor-pointer flex items-start gap-3 ${
                     isSelected
                       ? 'bg-amber-400/12 border-amber-400 shadow-sm'
                       : 'bg-[#0B0F17] hover:bg-slate-900 border-slate-800/90'
@@ -1388,7 +1497,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
                   </span>
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="text-[18px] sm:text-[19px] font-bold text-white leading-snug break-words">
-                      {renderCleanSpacedLinking(line.en)}
+                      {renderInlineDialogueKaraoke(line.en)}
                     </div>
                     <div className="text-[15px] text-slate-200 leading-snug">{line.zh}</div>
                   </div>
@@ -1516,7 +1625,7 @@ export const ModernHomeDashboard: React.FC<ModernHomeDashboardProps> = ({
           ) : (
             <>
               <Play className="w-5 h-5 fill-current shrink-0" />
-              <span>播放對話</span>
+              <span>{pausedByBackground ? '繼續播放' : '播放對話'}</span>
             </>
           )}
         </button>
