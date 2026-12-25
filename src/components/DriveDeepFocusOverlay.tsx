@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -86,6 +87,7 @@ export interface DriveNowPlayingState {
   storySceneLabel?: string;
   phase: 'idle' | 'host' | 'narration' | 'en' | 'zh' | 'echo' | 'quiz' | 'answer';
   hideEnglish?: boolean;
+  hideChinese?: boolean;
   noteZh?: string;
 }
 
@@ -117,9 +119,13 @@ export interface DriveDeepFocusOverlayProps {
   onChangeCarBoostPreset?: (preset: CarBoostPreset) => void;
   isRadioMixMode?: boolean;
   radioSegmentLabel?: string;
+  remainingMinutesText?: string;
+  wasPausedByBackground?: boolean;
   onExit: () => void;
   onTogglePlayPause: () => void;
   onReplayCurrent: () => void;
+  onSlowReplayCurrent?: () => number | void;
+  onMarkMastered7Days?: () => void;
   onNextTrack: () => void;
   onPrevTrack: () => void;
   onMarkForReview: () => void;
@@ -287,9 +293,13 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   onChangeCarBoostPreset,
   isRadioMixMode = false,
   radioSegmentLabel = '',
+  remainingMinutesText = '',
+  wasPausedByBackground = false,
   onExit,
   onTogglePlayPause,
   onReplayCurrent,
+  onSlowReplayCurrent,
+  onMarkMastered7Days,
   onNextTrack,
   onPrevTrack,
   onMarkForReview,
@@ -315,10 +325,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
   const reviewBadgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speakingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Left blind-zone gesture tracking (single tap = replay, double tap or long press = prev track)
-  const leftLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 3-zone blind-touch gesture tracking (left tap = 1-step slower replay, double tap = prev, 1000ms long-press anywhere = mark for review + vibrate)
+  const zoneLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const leftSingleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const leftLongPressFiredRef = useRef<boolean>(false);
+  const zoneLongPressFiredRef = useRef<boolean>(false);
   const leftLastTapTimeRef = useRef<number>(0);
 
   // Anti-mistouch lock 1.5s long-press unlock timer
@@ -366,7 +376,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
         cancelAnimationFrame(unlockRafRef.current);
         unlockRafRef.current = null;
       }
-      if (leftLongPressTimerRef.current) clearTimeout(leftLongPressTimerRef.current);
+      if (zoneLongPressTimerRef.current) clearTimeout(zoneLongPressTimerRef.current);
       if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
       return;
     }
@@ -375,7 +385,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       if (whisperTimerRef.current) clearTimeout(whisperTimerRef.current);
       if (reviewBadgeTimerRef.current) clearTimeout(reviewBadgeTimerRef.current);
       if (speakingTimerRef.current) clearTimeout(speakingTimerRef.current);
-      if (leftLongPressTimerRef.current) clearTimeout(leftLongPressTimerRef.current);
+      if (zoneLongPressTimerRef.current) clearTimeout(zoneLongPressTimerRef.current);
       if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
       if (unlockRafRef.current !== null) {
         cancelAnimationFrame(unlockRafRef.current);
@@ -441,9 +451,22 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       if (!clean) return null;
       const isEnActive =
         karaoke.isSpeaking &&
-        (karaoke.lang === 'en-US' || karaoke.lang === 'en-GB') &&
+        karaoke.lang.toLowerCase().startsWith('en') &&
         karaoke.currentWordIndex >= 0;
       if (!isEnActive) return clean;
+      const norm = (s: string) =>
+        s.toLowerCase().replace(/[^a-z0-9\s']/g, ' ').replace(/\s+/g, ' ').trim();
+      const spokenNorm = norm(karaoke.fullText);
+      const targetNorm = norm(clean);
+      if (
+        spokenNorm &&
+        targetNorm &&
+        spokenNorm !== targetNorm &&
+        !spokenNorm.includes(targetNorm) &&
+        !targetNorm.includes(spokenNorm)
+      ) {
+        return clean;
+      }
       const tokens = clean.split(/(\s+)/);
       let wordIdx = 0;
       return tokens.map((tok, i) => {
@@ -458,10 +481,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             key={i}
             className={
               isCurrent
-                ? 'bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded-xl shadow-sm transition-colors'
+                ? 'bg-amber-400 text-slate-950 font-black px-1.5 py-0.5 rounded-xl shadow-sm'
                 : isPast
-                ? 'text-amber-200 transition-colors'
-                : 'transition-colors'
+                ? 'text-amber-200'
+                : ''
             }
           >
             {tok}
@@ -469,7 +492,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
         );
       });
     },
-    [karaoke.isSpeaking, karaoke.lang, karaoke.currentWordIndex]
+    [karaoke.isSpeaking, karaoke.lang, karaoke.currentWordIndex, karaoke.fullText]
   );
 
   const isHudZhSpeaking = karaoke.isSpeaking && karaoke.lang === 'zh-TW';
@@ -577,42 +600,66 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
     unlockRafRef.current = requestAnimationFrame(tick);
   };
 
-  // Left blind-zone: single tap -> Replay current, long press (520ms) or double tap (<=340ms) -> Previous track
+  const triggerLongPressMarkReview = useCallback(() => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(30);
+      }
+    } catch {
+      // Silent fallback on unsupported browsers
+    }
+    playDriveMarkReviewCue();
+    onMarkForReview();
+    setReviewJustMarked(true);
+    showWhisper('長按標記待複習 · 已加入弱點清單');
+    if (reviewBadgeTimerRef.current) clearTimeout(reviewBadgeTimerRef.current);
+    reviewBadgeTimerRef.current = setTimeout(() => {
+      setReviewJustMarked(false);
+    }, 2400);
+  }, [onMarkForReview, showWhisper]);
+
+  const startZoneLongPress = useCallback(() => {
+    zoneLongPressFiredRef.current = false;
+    if (zoneLongPressTimerRef.current) clearTimeout(zoneLongPressTimerRef.current);
+    zoneLongPressTimerRef.current = setTimeout(() => {
+      zoneLongPressFiredRef.current = true;
+      leftLastTapTimeRef.current = 0;
+      if (leftSingleTapTimerRef.current) {
+        clearTimeout(leftSingleTapTimerRef.current);
+        leftSingleTapTimerRef.current = null;
+      }
+      triggerLongPressMarkReview();
+    }, 1000);
+  }, [triggerLongPressMarkReview]);
+
+  const cancelZoneLongPress = useCallback(() => {
+    if (zoneLongPressTimerRef.current) {
+      clearTimeout(zoneLongPressTimerRef.current);
+      zoneLongPressTimerRef.current = null;
+    }
+  }, []);
+
+  // Left blind-zone: single tap -> 1-step slower replay (e.g. 0.75x -> 0.65x), double tap -> prev track, 1s long press -> mark for review
   const handleLeftZonePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (isTouchLockedRef.current) {
       showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
       return;
     }
-    leftLongPressFiredRef.current = false;
-    if (leftLongPressTimerRef.current) clearTimeout(leftLongPressTimerRef.current);
-    leftLongPressTimerRef.current = setTimeout(() => {
-      leftLongPressFiredRef.current = true;
-      leftLastTapTimeRef.current = 0;
-      if (leftSingleTapTimerRef.current) {
-        clearTimeout(leftSingleTapTimerRef.current);
-        leftSingleTapTimerRef.current = null;
-      }
-      onPrevTrack();
-      showWhisper(`已切換至${prevActionLabel}`);
-    }, 520);
+    startZoneLongPress();
   };
 
   const handleLeftZonePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (isTouchLockedRef.current) return;
-    if (leftLongPressTimerRef.current) {
-      clearTimeout(leftLongPressTimerRef.current);
-      leftLongPressTimerRef.current = null;
-    }
-    if (leftLongPressFiredRef.current) {
-      leftLongPressFiredRef.current = false;
+    cancelZoneLongPress();
+    if (zoneLongPressFiredRef.current) {
+      zoneLongPressFiredRef.current = false;
       return;
     }
 
     const now = Date.now();
-    if (now - leftLastTapTimeRef.current <= 340) {
-      // Double tap -> Previous track
+    if (now - leftLastTapTimeRef.current <= 320) {
       leftLastTapTimeRef.current = 0;
       if (leftSingleTapTimerRef.current) {
         clearTimeout(leftSingleTapTimerRef.current);
@@ -625,17 +672,63 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       if (leftSingleTapTimerRef.current) clearTimeout(leftSingleTapTimerRef.current);
       leftSingleTapTimerRef.current = setTimeout(() => {
         leftSingleTapTimerRef.current = null;
-        onReplayCurrent();
-        showWhisper('重播本則');
-      }, 260);
+        if (onSlowReplayCurrent) {
+          const slowerRate = onSlowReplayCurrent();
+          const rateLabel = typeof slowerRate === 'number' ? ` (${slowerRate.toFixed(2)}x)` : '';
+          showWhisper(`慢一階重聽${rateLabel}`);
+        } else {
+          onReplayCurrent();
+          showWhisper('慢速重播本句');
+        }
+      }, 240);
     }
   };
 
   const handleLeftZonePointerCancel = () => {
-    if (leftLongPressTimerRef.current) {
-      clearTimeout(leftLongPressTimerRef.current);
-      leftLongPressTimerRef.current = null;
+    cancelZoneLongPress();
+  };
+
+  const handleCenterZonePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (isTouchLockedRef.current) {
+      showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
+      return;
     }
+    startZoneLongPress();
+  };
+
+  const handleCenterZonePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (isTouchLockedRef.current) return;
+    cancelZoneLongPress();
+    if (zoneLongPressFiredRef.current) {
+      zoneLongPressFiredRef.current = false;
+      return;
+    }
+    const willPlay = !isPlaying;
+    onTogglePlayPause();
+    showWhisper(willPlay ? '播放中' : '已暫停');
+  };
+
+  const handleRightZonePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (isTouchLockedRef.current) {
+      showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
+      return;
+    }
+    startZoneLongPress();
+  };
+
+  const handleRightZonePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (isTouchLockedRef.current) return;
+    cancelZoneLongPress();
+    if (zoneLongPressFiredRef.current) {
+      zoneLongPressFiredRef.current = false;
+      return;
+    }
+    onNextTrack();
+    showWhisper(`已切換至${nextActionLabel}`);
   };
 
   const handleMarkReviewTap = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -644,14 +737,19 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
       showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
       return;
     }
-    playDriveMarkReviewCue();
-    onMarkForReview();
-    setReviewJustMarked(true);
-    showWhisper('已標記「沒聽懂」，自動加入今日待複習');
-    if (reviewBadgeTimerRef.current) clearTimeout(reviewBadgeTimerRef.current);
-    reviewBadgeTimerRef.current = setTimeout(() => {
-      setReviewJustMarked(false);
-    }, 2400);
+    triggerLongPressMarkReview();
+  };
+
+  const handleMastered7DaysTap = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (isTouchLockedRef.current) {
+      showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
+      return;
+    }
+    if (!onMarkMastered7Days) return;
+    playClickSound();
+    onMarkMastered7Days();
+    showWhisper('已標記熟練 · 7天內不重複播放');
   };
 
   // Keyboard navigation while HUD is active
@@ -1021,13 +1119,21 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   : modeLabel}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono whitespace-nowrap text-slate-200">
-                {currentTrackNumber} / {totalTracks}
+              <span className="font-mono whitespace-nowrap text-slate-200 font-bold">
+                第 {currentTrackNumber} / {totalTracks} 則
               </span>
-              {(nowPlaying?.storySceneLabel || activeMiniStoryHud?.active) && (
+              {remainingMinutesText && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-cyan-300 font-black whitespace-nowrap">
+                  <span data-testid="hud-remaining-minutes" className="font-mono whitespace-nowrap text-amber-300 font-bold">
+                    {remainingMinutesText}
+                  </span>
+                </>
+              )}
+              {(nowPlaying?.storySceneLabel || activeMiniStoryHud?.active) && (
+                <>
+                  <span aria-hidden="true" className="hidden sm:inline">·</span>
+                  <span className="hidden sm:inline text-cyan-300 font-black whitespace-nowrap">
                     {nowPlaying?.storySceneLabel ||
                       `第 ${(activeMiniStoryHud?.sceneIndex ?? 0) + 1}/${activeMiniStoryHud?.totalScenes ?? 4} 幕`}
                   </span>
@@ -1041,15 +1147,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   </span>
                 </>
               )}
-              {!activeMiniStoryHud?.active && activeAccentLabel && !coPilotQuizState?.active && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-emerald-300 font-bold whitespace-nowrap">
-                    {activeAccentLabel}
-                  </span>
-                </>
-              )}
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
               <button
                 type="button"
                 data-testid="hud-night-eyecare-badge"
@@ -1060,7 +1158,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                   playClickSound();
                   setIsNightEyeCare((prev) => !prev);
                 }}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                className={`hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-xs font-bold cursor-pointer whitespace-nowrap ${
                   isNightEyeCare
                     ? 'bg-amber-500/15 border-amber-500/45 text-[#F59E0B]'
                     : 'bg-slate-900 border-slate-700 text-white'
@@ -1082,6 +1180,25 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {onMarkMastered7Days && (
+                <button
+                  id="drive-hud-mastered-7d"
+                  data-testid="hud-mastered-7d-btn"
+                  type="button"
+                  aria-disabled={isTouchLocked}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={handleMastered7DaysTap}
+                  className={`min-h-[44px] px-3 sm:px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-400/55 text-emerald-200 ${
+                    isTouchLocked ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                  }`}
+                  title="標記已熟練，7 天內不再重複排播並自動切下一則"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>已熟練・7天不播</span>
+                </button>
+              )}
+
               <button
                 id="drive-hud-mark-review"
                 type="button"
@@ -1089,24 +1206,24 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 onPointerDown={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={handleMarkReviewTap}
-                className={`min-h-[44px] px-3 sm:px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-black flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`hidden md:flex min-h-[44px] px-3 py-2 rounded-xl border text-xs sm:text-sm font-black items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   isTouchLocked ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                 } ${
                   reviewJustMarked || isMarkedForReview
                     ? 'bg-amber-400/20 border-amber-400 text-amber-200'
                     : 'bg-slate-950 hover:bg-slate-900 border-amber-500/45 text-amber-300'
                 }`}
-                title="一鍵標記待複習（自動進入 1/3/7 天間隔重複）"
+                title="標記待複習（也可長按畫面任意處 1 秒標記）"
               >
                 <Star
                   className={`w-4 h-4 shrink-0 ${
                     reviewJustMarked || isMarkedForReview ? 'fill-amber-400 text-amber-400' : 'text-amber-400'
                   }`}
                 />
-                <span>{reviewJustMarked ? '已標記' : isMarkedForReview ? '已待複習' : '標記待複習'}</span>
+                <span>{reviewJustMarked ? '已標記' : isMarkedForReview ? '已待複習' : '待複習'}</span>
               </button>
 
-              {flashcards.length > 0 && nowPlaying?.channel === 'daily' && (
+              {flashcards.length > 0 && nowPlaying?.channel === 'daily' && !onMarkMastered7Days && (
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
@@ -1115,7 +1232,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                     e.stopPropagation();
                     openFlashcards();
                   }}
-                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-200 hover:text-amber-300 text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-200 hover:text-amber-300 text-xs sm:text-sm font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Layers className="w-4 h-4 shrink-0" />
                   <span className="hidden sm:inline">關鍵單字卡</span>
@@ -1129,10 +1246,10 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 onPointerUp={(e) => e.stopPropagation()}
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={handleExitClick}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 hover:text-white text-xs sm:text-sm font-black flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 hover:text-white text-xs sm:text-sm font-black flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <X className="w-4 h-4 shrink-0" />
-                <span>退出專注</span>
+                <span>退出</span>
               </button>
             </div>
           </div>
@@ -1270,16 +1387,27 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                         </div>
                       )}
 
-                      {/* Primary Chinese Translation (Car HUD Extra-Large + Active ZH Glow) */}
-                      {nowPlaying.displayZh && (
+                      {/* Primary Chinese Translation (Hidden cleanly during 盲聽猜意 countdown) */}
+                      {nowPlaying.hideChinese ? (
                         <div
-                          data-testid="hud-primary-chinese"
-                          className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
-                            isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
-                          }`}
+                          data-testid="hud-blind-chinese-mask"
+                          className="text-xl sm:text-2xl font-bold text-cyan-300 px-4 py-1.5 rounded-xl bg-slate-950 border border-cyan-500/40"
                         >
-                          {nowPlaying.displayZh}
+                          {isEchoCountdown !== null
+                            ? `盲聽猜意倒數 ${isEchoCountdown} 秒…`
+                            : '先聽英文猜意思，馬上揭曉中文…'}
                         </div>
+                      ) : (
+                        nowPlaying.displayZh && (
+                          <div
+                            data-testid="hud-primary-chinese"
+                            className={`text-2xl sm:text-3xl md:text-4xl font-bold leading-snug rounded-2xl px-3 py-1 transition-all ${hudChineseColorClass} text-balance ${
+                              isHudZhSpeaking ? 'bg-emerald-500/20 ring-1 ring-emerald-400/75 text-emerald-100' : ''
+                            }`}
+                          >
+                            {nowPlaying.displayZh}
+                          </div>
+                        )
                       )}
 
                       {/* Phonetic / KK Hint (>= 18px) */}
@@ -1383,7 +1511,7 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               isTouchLocked ? 'opacity-40' : 'opacity-100'
             }`}
           >
-            {/* Left Large Blind-Touch Zone: Replay Current (Long Press / Double Tap -> Previous) */}
+            {/* Left Large Blind-Touch Zone: Tap -> 1-step slower replay | Double-Tap -> Previous | 1s Long-Press -> Mark Review */}
             <button
               id="drive-hud-left-zone"
               type="button"
@@ -1392,8 +1520,8 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               onPointerUp={handleLeftZonePointerUp}
               onPointerCancel={handleLeftZonePointerCancel}
               onPointerLeave={handleLeftZonePointerCancel}
-              aria-label={`重播本則，長按或雙擊回${prevActionLabel}`}
-              className={`h-full min-h-[140px] rounded-3xl bg-[#050811] border border-slate-800 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors touch-manipulation ${
+              aria-label={`慢一階重聽本句，雙擊回${prevActionLabel}，長按 1 秒標記待複習`}
+              className={`h-full min-h-[140px] rounded-3xl bg-[#050811] border border-slate-800 flex flex-col items-center justify-center gap-2 px-3 text-center touch-manipulation ${
                 isTouchLocked
                   ? 'cursor-not-allowed'
                   : 'hover:bg-slate-900 active:bg-slate-800 hover:border-amber-400/45 cursor-pointer'
@@ -1401,30 +1529,24 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
             >
               <RotateCcw className="w-9 h-9 sm:w-12 sm:h-12 text-amber-300/90 shrink-0" />
               <div className="text-lg sm:text-2xl font-black text-slate-100">
-                重聽這句
+                慢一階重聽
               </div>
-              <div className="text-xs sm:text-sm text-slate-300 font-medium leading-tight">
-                長按或雙擊回{prevActionLabel}
+              <div className="text-xs sm:text-sm text-slate-400 font-medium leading-tight">
+                雙擊{prevActionLabel} · 長按1秒標記
               </div>
             </button>
 
-            {/* Center Huge Circular Play / Pause + Echo Countdown Ring */}
+            {/* Center Huge Circular Play / Pause + Echo Countdown Ring (1s Long-Press -> Mark Review) */}
             <div className="flex flex-col items-center justify-center min-h-[140px]">
               <button
                 id="drive-hud-center-play"
                 type="button"
                 aria-disabled={isTouchLocked}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (isTouchLockedRef.current) {
-                    showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
-                    return;
-                  }
-                  const willPlay = !isPlaying;
-                  onTogglePlayPause();
-                  showWhisper(willPlay ? '播放中' : '已暫停');
-                }}
-                aria-label={isPlaying ? '暫停播放' : '開始播放'}
+                onPointerDown={handleCenterZonePointerDown}
+                onPointerUp={handleCenterZonePointerUp}
+                onPointerCancel={cancelZoneLongPress}
+                onPointerLeave={cancelZoneLongPress}
+                aria-label={isPlaying ? '暫停播放，長按 1 秒標記待複習' : wasPausedByBackground ? '繼續播放' : '開始播放'}
                 className={`relative w-36 h-36 sm:w-48 sm:h-48 rounded-full flex flex-col items-center justify-center gap-1.5 transition-transform touch-manipulation border-2 ${
                   isTouchLocked ? 'cursor-not-allowed' : 'active:scale-95 cursor-pointer'
                 } ${
@@ -1482,28 +1604,25 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
                 ) : (
                   <>
                     <Play className="w-11 h-11 sm:w-14 sm:h-14 fill-current translate-x-0.5 shrink-0" />
-                    <span className="text-sm sm:text-base font-black">播放</span>
+                    <span className="text-sm sm:text-base font-black">
+                      {wasPausedByBackground ? '繼續播放' : '播放'}
+                    </span>
                   </>
                 )}
               </button>
             </div>
 
-            {/* Right Large Blind-Touch Zone: Next Track / Scene */}
+            {/* Right Large Blind-Touch Zone: Next Track / Scene (1s Long-Press -> Mark Review) */}
             <button
               id="drive-hud-right-zone"
               type="button"
               aria-disabled={isTouchLocked}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (isTouchLockedRef.current) {
-                  showWhisper('已鎖定防誤觸 · 長按鎖頭 1.5 秒解鎖');
-                  return;
-                }
-                onNextTrack();
-                showWhisper(`已切換至${nextActionLabel}`);
-              }}
-              aria-label={nextActionLabel}
-              className={`h-full min-h-[140px] rounded-3xl bg-[#050811] border border-slate-800 flex flex-col items-center justify-center gap-2.5 px-3 text-center transition-colors touch-manipulation ${
+              onPointerDown={handleRightZonePointerDown}
+              onPointerUp={handleRightZonePointerUp}
+              onPointerCancel={cancelZoneLongPress}
+              onPointerLeave={cancelZoneLongPress}
+              aria-label={`${nextActionLabel}，長按 1 秒標記待複習`}
+              className={`h-full min-h-[140px] rounded-3xl bg-[#050811] border border-slate-800 flex flex-col items-center justify-center gap-2 px-3 text-center touch-manipulation ${
                 isTouchLocked
                   ? 'cursor-not-allowed'
                   : 'hover:bg-slate-900 active:bg-slate-800 hover:border-cyan-400/45 cursor-pointer'
@@ -1513,8 +1632,8 @@ export const DriveDeepFocusOverlay: React.FC<DriveDeepFocusOverlayProps> = ({
               <div className="text-lg sm:text-2xl font-black text-slate-100">
                 {nextActionLabel}
               </div>
-              <div className="text-xs sm:text-sm text-slate-300 font-medium leading-tight">
-                點擊立即跳{nextActionLabel}
+              <div className="text-xs sm:text-sm text-slate-400 font-medium leading-tight">
+                點擊跳{nextActionLabel} · 長按1秒標記
               </div>
             </button>
           </div>

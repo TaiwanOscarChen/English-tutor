@@ -184,6 +184,9 @@ import {
   DriveKnowledgeChannelPanel,
   ActiveSentenceSelectionPayload,
 } from './DriveKnowledgeChannelPanel';
+import { DrivePodcastStage } from './DrivePodcastStage';
+import { useDrivePodcastPlayer } from '../hooks/useDrivePodcastPlayer';
+import { SENTENCE_LOOP_MODES, getOneStepSlowerRate } from '../utils/drivePodcastEngine';
 import { isSelfTalkLesson } from '../data/driveExpandedLessons';
 import {
   DRIVE_ROTATION_UPDATED_EVENT,
@@ -601,6 +604,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       window.removeEventListener('storage', refreshMission);
     };
   }, []);
+
+  const [isPodcastView, setIsPodcastView] = useState<boolean>(true);
+  const stopPodcastPlaybackRef = useRef<() => void>(() => {});
+  const [wasPausedByBackground, setWasPausedByBackground] = useState<boolean>(false);
 
   const effectiveDailyMissionIds = useMemo(
     () =>
@@ -4594,6 +4601,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   stopKnowledgeChannelPlaybackRef.current = stopKnowledgeChannelPlayback;
 
   const stopAllChannelAudio = useCallback(() => {
+    stopPodcastPlaybackRef.current();
     stopKnowledgeChannelPlayback();
     stopMiniStoryPlayback();
     stopPlaybackRef.current();
@@ -5786,6 +5794,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
   const applyDriveLaunchRequest = useCallback(
     (req: DriveLaunchRequest | null) => {
       if (!req || !req.channel) return;
+      setIsPodcastView(false);
       stopAllChannelAudio();
 
       if (req.channel === 'vocab') {
@@ -6054,22 +6063,69 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     audioCueBeepsEnabled,
   ]);
 
+  const stopLegacyChannelsOnly = useCallback(() => {
+    stopKnowledgeChannelPlayback();
+    stopMiniStoryPlayback();
+    stopPlaybackRef.current();
+    activeCommuteRef.current = null;
+    setActiveCommute(null);
+    setLiveNowPlaying(null);
+  }, [stopKnowledgeChannelPlayback, stopMiniStoryPlayback]);
+
+  const showPodcastToast = useCallback((msg: string) => {
+    setBookmarkToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setBookmarkToast(null), 2800);
+  }, []);
+
+  const resetBackgroundPauseFlag = useCallback(() => {
+    setWasPausedByBackground(false);
+  }, []);
+
+  const handlePodcastEndOfRound = useCallback(() => {
+    setCommuteTimerOption('off');
+    stopAfterRoundRef.current = false;
+  }, []);
+
+  const bookmarkedLessonIdList = useMemo(
+    () => bookmarkedLessons.map((l) => l.id),
+    [bookmarkedLessons]
+  );
+
+  const podcast = useDrivePodcastPlayer({
+    lessons,
+    bookmarkedLessonIds: bookmarkedLessonIdList,
+    speechRate: speedMultiplier,
+    commuteTimerOption,
+    isPodcastViewActive: isPodcastView,
+    onStopOtherChannels: stopLegacyChannelsOnly,
+    onShowToast: showPodcastToast,
+    onResetBackgroundPauseFlag: resetBackgroundPauseFlag,
+    onSleepTimerEndOfRound: handlePodcastEndOfRound,
+  });
+  stopPodcastPlaybackRef.current = podcast.stopPodcastPlayback;
+
   const isKnowledgeChannelActive =
-    activeChannel === 'radio' ||
-    activeChannel === 'vocab' ||
-    activeChannel === 'aoi' ||
-    activeChannel === 'bookmarks';
+    !isPodcastView &&
+    (activeChannel === 'radio' ||
+      activeChannel === 'vocab' ||
+      activeChannel === 'aoi' ||
+      activeChannel === 'bookmarks');
 
-  const isStoriesChannelActive = activeChannel === 'stories' || isMiniStoryMode;
+  const isStoriesChannelActive = !isPodcastView && (activeChannel === 'stories' || isMiniStoryMode);
 
-  const activeResolvedChannel: DriveNowPlayingState['channel'] = isKnowledgeChannelActive
+  const activeResolvedChannel: DriveNowPlayingState['channel'] = isPodcastView
+    ? 'radio'
+    : isKnowledgeChannelActive
     ? (activeChannel as Extract<DriveAudioChannelId, 'radio' | 'vocab' | 'aoi' | 'bookmarks'>)
     : isStoriesChannelActive
     ? 'stories'
     : 'daily';
 
-  // 全 6 頻道唯一播放狀態（底部 4 大鍵、行車 HUD、快捷鍵、Media Session 全數共用）
-  const unifiedIsPlaying = isKnowledgeChannelActive
+  // 全頻道唯一播放狀態（Podcast 3 頻道、進階頻道、行車 HUD、快捷鍵、Media Session 全數共用）
+  const unifiedIsPlaying = isPodcastView
+    ? podcast.isPlaying
+    : isKnowledgeChannelActive
     ? isKbPlaying
     : isStoriesChannelActive
     ? isMiniStoryPlaying
@@ -6114,6 +6170,27 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
   // 單一真實來源 nowPlaying：不論自動連播或手動點選下方例句，只要 liveNowPlaying 屬於當前頻道即 100% 鎖定同步顯示
   const resolvedNowPlaying: DriveNowPlayingState = useMemo(() => {
+    if (isPodcastView && podcast.currentItem) {
+      const it = podcast.currentItem;
+      const isQuizWaiting = it.kind === 'chinglish_quiz' && !podcast.quizRevealed;
+      return {
+        channel: 'radio',
+        badge: `${podcast.activeChannelMeta.label} · ${it.badge}`,
+        spokenText: isQuizWaiting ? (it.quizPromptZh || it.groupTitle) : it.english,
+        displayEn: isQuizWaiting ? (it.wrongLiteralEn || it.groupTitle) : it.english,
+        displayZh: isQuizWaiting
+          ? `${it.quizPromptZh || it.groupTitle}${it.wrongLiteralEn ? `（常見直譯：${it.wrongLiteralEn}）` : ''}`
+          : it.chinese,
+        displayKk: isQuizWaiting ? '' : it.kk,
+        displayPhonetic: isQuizWaiting ? '' : it.phonetic,
+        narrationZh: it.narrationZh,
+        storySceneLabel: it.sceneLabel,
+        hideEnglish: isQuizWaiting,
+        hideChinese: podcast.hideChineseForBlindGuess,
+        phase: isQuizWaiting ? 'quiz' : podcast.isPlaying ? 'en' : 'idle',
+      };
+    }
+
     if (liveNowPlaying && liveNowPlaying.channel === activeResolvedChannel) {
       return liveNowPlaying;
     }
@@ -6303,6 +6380,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       phase: 'idle',
     };
   }, [
+    isPodcastView,
+    podcast.currentItem,
+    podcast.quizRevealed,
+    podcast.hideChineseForBlindGuess,
+    podcast.isPlaying,
+    podcast.activeChannelMeta.label,
     unifiedIsPlaying,
     liveNowPlaying,
     activeResolvedChannel,
@@ -6577,13 +6660,15 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     }, 80);
   }, [switchAudioChannel, startKnowledgeChannelPlayback, startMiniStoryPlayback, playlist.length]);
 
-  const [wasPausedByBackground, setWasPausedByBackground] = useState(false);
-
-  // 背景切頁 / 來電打斷：收到 SPEECH_BACKGROUND_PAUSED_EVENT 時安全同步所有頻道為暫停並顯示「繼續播放」
+  // 背景切頁 / 來電打斷：收到 SPEECH_BACKGROUND_PAUSED_EVENT 時安全同步所有頻道為暫停並保留斷點、顯示「繼續播放」
   useEffect(() => {
     const handleBackgroundPaused = () => {
       const wasAnyPlaying =
-        isPlayingRef.current || isMiniStoryPlayingRef.current || isKbPlayingRef.current;
+        podcast.isPlayingRef.current ||
+        isPlayingRef.current ||
+        isMiniStoryPlayingRef.current ||
+        isKbPlayingRef.current;
+      podcast.stopPodcastPlayback();
       stopPlaybackRef.current();
       stopMiniStoryPlayback();
       stopKnowledgeChannelPlaybackRef.current();
@@ -6593,42 +6678,77 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     };
     window.addEventListener(SPEECH_BACKGROUND_PAUSED_EVENT, handleBackgroundPaused);
     return () => window.removeEventListener(SPEECH_BACKGROUND_PAUSED_EVENT, handleBackgroundPaused);
-  }, [stopMiniStoryPlayback]);
+  }, [podcast.stopPodcastPlayback, podcast.isPlayingRef, stopMiniStoryPlayback]);
 
-  // 全 6 頻道唯一播放控制器（單次點擊即刻開播／暫停，徹底根治雙播放器打架）
+  // 全頻道唯一播放控制器（單次點擊即刻開播／暫停，徹底根治雙播放器打架）
   const handleUnifiedTogglePlayPause = useCallback(() => {
     setWasPausedByBackground(false);
     triggerHardwareVolumeTip(false);
-    if (isKnowledgeChannelActive) {
+    if (isPodcastView) {
+      podcast.togglePlayPause();
+    } else if (isKnowledgeChannelActive) {
       handleKbTogglePlayPause();
     } else if (isStoriesChannelActive) {
       toggleMiniStoryPlayPause();
     } else {
       togglePlayPause();
     }
-  }, [triggerHardwareVolumeTip, isKnowledgeChannelActive, isStoriesChannelActive, handleKbTogglePlayPause, toggleMiniStoryPlayPause, togglePlayPause]);
+  }, [
+    triggerHardwareVolumeTip,
+    isPodcastView,
+    podcast.togglePlayPause,
+    isKnowledgeChannelActive,
+    isStoriesChannelActive,
+    handleKbTogglePlayPause,
+    toggleMiniStoryPlayPause,
+    togglePlayPause,
+  ]);
 
   const handleUnifiedPrev = useCallback(() => {
-    if (isKnowledgeChannelActive) {
+    if (isPodcastView) {
+      podcast.handlePrev();
+    } else if (isKnowledgeChannelActive) {
       handleKbStepNav(-1);
     } else if (isStoriesChannelActive) {
       handleStoryStepScene(-1);
     } else {
       handlePrevTrack();
     }
-  }, [isKnowledgeChannelActive, isStoriesChannelActive, handleKbStepNav, handleStoryStepScene, handlePrevTrack]);
+  }, [
+    isPodcastView,
+    podcast.handlePrev,
+    isKnowledgeChannelActive,
+    isStoriesChannelActive,
+    handleKbStepNav,
+    handleStoryStepScene,
+    handlePrevTrack,
+  ]);
 
   const handleUnifiedNext = useCallback(() => {
-    if (isKnowledgeChannelActive) {
+    if (isPodcastView) {
+      podcast.handleNext();
+    } else if (isKnowledgeChannelActive) {
       handleKbStepNav(1);
     } else if (isStoriesChannelActive) {
       handleStoryStepScene(1);
     } else {
       handleNextTrack();
     }
-  }, [isKnowledgeChannelActive, isStoriesChannelActive, handleKbStepNav, handleStoryStepScene, handleNextTrack]);
+  }, [
+    isPodcastView,
+    podcast.handleNext,
+    isKnowledgeChannelActive,
+    isStoriesChannelActive,
+    handleKbStepNav,
+    handleStoryStepScene,
+    handleNextTrack,
+  ]);
 
   const handleUnifiedReplay = useCallback(() => {
+    if (isPodcastView) {
+      podcast.handleReplayCurrent();
+      return;
+    }
     const activeEn = resolvedNowPlaying?.displayEn || currentItem?.english || '';
     if (activeEn) {
       recordSentenceReplay(activeEn, currentItem?.lessonId);
@@ -6641,6 +6761,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
       handleReplayCurrent();
     }
   }, [
+    isPodcastView,
+    podcast.handleReplayCurrent,
     resolvedNowPlaying?.displayEn,
     currentItem?.english,
     currentItem?.lessonId,
@@ -6649,6 +6771,30 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
     handleKbReplay,
     handleReplayMiniStory,
     handleReplayCurrent,
+  ]);
+
+  // HUD 左側盲按專屬：慢一階重聽（0.90x -> 0.75x -> 0.65x）
+  const handleUnifiedSlowReplay = useCallback((): number => {
+    if (isPodcastView) {
+      return podcast.handleSlowReplayCurrent();
+    }
+    const slower = getOneStepSlowerRate(speedMultiplierRef.current || 0.75);
+    const activeEn = resolvedNowPlaying?.displayEn || currentItem?.english || '';
+    if (activeEn) {
+      recordSentenceReplay(activeEn, currentItem?.lessonId);
+      speechEngine.cancel();
+      void speechEngine.speak(activeEn, { lang: 'en-US', rate: slower });
+    } else {
+      handleUnifiedReplay();
+    }
+    return slower;
+  }, [
+    isPodcastView,
+    podcast.handleSlowReplayCurrent,
+    resolvedNowPlaying?.displayEn,
+    currentItem?.english,
+    currentItem?.lessonId,
+    handleUnifiedReplay,
   ]);
 
   const keyActionsRef = useRef({
@@ -6969,19 +7115,38 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         </div>
 
         <div id="drive-top-actions" className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end">
-          <button
-            id="drive-btn-refresh-curriculum"
-            data-testid="drive-btn-refresh-curriculum"
-            type="button"
-            onClick={handleRefreshFreshCurriculum}
-            aria-label="換一批全新課表"
-            className="min-h-[38px] flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-            <span>換一批全新課表</span>
-          </button>
+          {!isPodcastView && (
+            <button
+              id="drive-btn-back-podcast"
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                playClickSound();
+                stopAllChannelAudio();
+                setIsPodcastView(true);
+              }}
+              className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Radio className="w-3.5 h-3.5 shrink-0" />
+              <span>返回 Podcast 電台</span>
+            </button>
+          )}
 
-          {!unifiedIsPlaying && resumeCheckpoint && resumeCheckpoint.en && (
+          {!isPodcastView && (
+            <button
+              id="drive-btn-refresh-curriculum"
+              data-testid="drive-btn-refresh-curriculum"
+              type="button"
+              onClick={handleRefreshFreshCurriculum}
+              aria-label="換一批全新課表"
+              className="min-h-[38px] flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/50 text-cyan-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span>換一批全新課表</span>
+            </button>
+          )}
+
+          {!isPodcastView && !unifiedIsPlaying && resumeCheckpoint && resumeCheckpoint.en && (
             <button
               id="drive-btn-resume-checkpoint"
               type="button"
@@ -6989,7 +7154,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 e.currentTarget.blur();
                 handleResumeFromCheckpoint();
               }}
-              className="min-h-[38px] hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[38px] hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-emerald-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
               aria-label={`從上次斷點續播：${resumeCheckpoint.en}`}
             >
               <Play className="w-3.5 h-3.5 shrink-0 fill-emerald-300" />
@@ -7005,7 +7170,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 playClickSound();
                 onOpenRedLightChallenge();
               }}
-              className="min-h-[38px] hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="min-h-[38px] hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-400/40 text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
               aria-label="等紅燈 30 秒快刷挑戰"
             >
               <Timer className="w-3.5 h-3.5 shrink-0" />
@@ -7023,39 +7188,41 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               setIsTracklistOpen(false);
               setIsDeepFocusOpen(true);
             }}
-            className="min-h-[38px] flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[38px] flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/50 text-amber-300 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
             aria-label="開啟全螢幕純黑防眩光行車盲按 HUD"
           >
             <Maximize2 className="w-3.5 h-3.5 shrink-0" />
             <span>純黑 HUD</span>
           </button>
 
-          <button
-            id="drive-btn-tracklist"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              playClickSound();
-              setIsTracklistOpen(true);
-            }}
-            className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-cyan-300 text-xs font-black transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
-            aria-label={activeChannel === 'stories' || isMiniStoryMode ? '故事館選集' : '隨身聽選集'}
-          >
-            <ListMusic className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="font-mono">
-              {activeChannel === 'stories' || isMiniStoryMode
-                ? `${miniStories.length > 0 ? Math.min(activeStoryIndex + 1, miniStories.length) : 0}/${miniStories.length}`
-                : activeChannel === 'radio'
-                ? `${radioSegments.length > 0 ? safeRadioIndex + 1 : 0}/${radioSegments.length}`
-                : activeChannel === 'vocab'
-                ? `${vocabTracks.length > 0 ? safeVocabIndex + 1 : 0}/${vocabTracks.length}`
-                : activeChannel === 'aoi'
-                ? `${aoiChapters.length > 0 ? safeAoiIndex + 1 : 0}/${aoiChapters.length}`
-                : activeChannel === 'bookmarks'
-                ? `${savedTracks.length > 0 ? safeSavedIndex + 1 : 0}/${savedTracks.length}`
-                : `${playlist.length > 0 ? safeCurrentIndex + 1 : 0}/${playlist.length}`}
-            </span>
-            <span className="hidden md:inline">選集</span>
-          </button>
+          {!isPodcastView && (
+            <button
+              id="drive-btn-tracklist"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                playClickSound();
+                setIsTracklistOpen(true);
+              }}
+              className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-cyan-300 text-xs font-black cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+              aria-label={activeChannel === 'stories' || isMiniStoryMode ? '故事館選集' : '隨身聽選集'}
+            >
+              <ListMusic className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="font-mono">
+                {activeChannel === 'stories' || isMiniStoryMode
+                  ? `${miniStories.length > 0 ? Math.min(activeStoryIndex + 1, miniStories.length) : 0}/${miniStories.length}`
+                  : activeChannel === 'radio'
+                  ? `${radioSegments.length > 0 ? safeRadioIndex + 1 : 0}/${radioSegments.length}`
+                  : activeChannel === 'vocab'
+                  ? `${vocabTracks.length > 0 ? safeVocabIndex + 1 : 0}/${vocabTracks.length}`
+                  : activeChannel === 'aoi'
+                  ? `${aoiChapters.length > 0 ? safeAoiIndex + 1 : 0}/${aoiChapters.length}`
+                  : activeChannel === 'bookmarks'
+                  ? `${savedTracks.length > 0 ? safeSavedIndex + 1 : 0}/${savedTracks.length}`
+                  : `${playlist.length > 0 ? safeCurrentIndex + 1 : 0}/${playlist.length}`}
+              </span>
+              <span className="hidden md:inline">選集</span>
+            </button>
+          )}
 
           <button
             id="drive-btn-settings-top"
@@ -7066,7 +7233,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
               setShowDriveConfig((prev) => !prev);
             }}
             aria-expanded={showDriveConfig}
-            className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border cursor-pointer whitespace-nowrap shrink-0 ${
               showDriveConfig
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md shadow-amber-500/20'
                 : 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-slate-700 hover:border-amber-400/60'
@@ -7084,7 +7251,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         </div>
       </div>
 
-      {/* 6 大全知識庫有聲頻道列 (Single-row whitespace-nowrap Channel Switcher) */}
+      {/* 6 大進階知識庫頻道列（僅於切換「進階頻道」時展開，預設維持極簡 3 頻道 Podcast 版面） */}
+      {!isPodcastView && (
       <div
         id="drive-6channel-switcher"
         role="tablist"
@@ -7157,9 +7325,10 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* 📅 今日精選專屬：一鍵通勤課表 & 單趟 3 句微特訓快捷啟動列 */}
-      {activeChannel === 'daily' && (
+      {!isPodcastView && activeChannel === 'daily' && (
       <div
         id="drive-commute-quickbar"
         className="shrink-0 flex items-center justify-between gap-1.5 pt-2 pb-1 border-b border-slate-800/70 overflow-x-auto no-scrollbar"
@@ -8139,7 +8308,36 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           }
         }}
       >
-      {isKnowledgeChannelActive ? (
+      {isPodcastView ? (
+        <DrivePodcastStage
+          activeChannel={podcast.podcastChannel}
+          onSelectChannel={podcast.handleSelectChannel}
+          onRefreshBatch={podcast.handleRefreshBatch}
+          rhythmMode={podcast.rhythmMode}
+          onSelectRhythm={podcast.handleSelectRhythm}
+          loopMode={podcast.loopMode}
+          queue={podcast.queue}
+          currentIndex={podcast.currentIndex}
+          currentItem={podcast.currentItem}
+          remainingMinutes={podcast.remainingMinutes}
+          isPlaying={podcast.isPlaying}
+          stepPrompt={podcast.stepPrompt}
+          countdownSeconds={podcast.countdownSeconds}
+          hideChineseForBlindGuess={podcast.hideChineseForBlindGuess}
+          quizRevealed={podcast.quizRevealed}
+          rampStageLabel={podcast.rampStageLabel}
+          repeatProgressLabel={podcast.repeatProgressLabel}
+          isMarkedForReview={podcast.isCurrentMarkedForReview}
+          onMarkForReview={podcast.handleMarkForReview}
+          onMarkMastered7Days={podcast.handleMarkMastered7Days}
+          onReplayCurrent={podcast.handleReplayCurrent}
+          onSwitchToLegacyChannels={() => {
+            playClickSound();
+            podcast.stopPodcastPlayback();
+            setIsPodcastView(false);
+          }}
+        />
+      ) : isKnowledgeChannelActive ? (
         <div className="flex-1 min-h-0 my-1.5 overflow-y-auto overflow-x-hidden">
           <DriveKnowledgeChannelPanel
             channel={activeChannel as Extract<DriveAudioChannelId, 'radio' | 'vocab' | 'aoi' | 'bookmarks'>}
@@ -9330,9 +9528,30 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
 
       {/* 底部盲操特大控制中心（固定於下半部拇指熱區 >= 48px，含極簡通勤定時停播列） */}
       <div id="drive-control-bar" className="shrink-0 mt-1 pb-[max(4px,env(safe-area-inset-bottom))] space-y-1.5">
-        {/* 極簡通勤自動停播列：抗噪大聲一鍵開關 ＋ 15分 / 30分 / 播完本輪停 */}
+        {/* 極簡通勤控制列：階梯單句循環 ＋ 抗噪大聲 ＋ 15分 / 30分 / 播完本輪停 */}
         <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            {isPodcastView && (
+              <button
+                id="drive-btn-step-loop"
+                data-testid="drive-btn-step-loop"
+                type="button"
+                onClick={podcast.handleCycleLoopMode}
+                className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  podcast.loopMode === 'ramp'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : podcast.loopMode === 'repeat3'
+                    ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-200 hover:border-amber-400/50'
+                }`}
+                title="點擊循環切換：播完自動下一句 → 單句循環 3 次 → 漸進加速 0.65x → 0.75x → 0.90x"
+              >
+                <Repeat className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {SENTENCE_LOOP_MODES.find((m) => m.id === podcast.loopMode)?.label || '播完自動下一句'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               data-testid="drive-bar-anti-noise-toggle"
@@ -9343,7 +9562,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 setDriveLoudModeEnabled(next);
                 setDriveLoudEnabled(next);
               }}
-              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 driveLoudEnabled
                   ? 'bg-amber-400/15 border-amber-400/60 text-amber-200'
                   : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -9437,7 +9656,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             }}
             className="min-h-[72px] sm:min-h-[82px] rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 transition-colors shadow-lg cursor-pointer touch-manipulation min-w-0"
             aria-label={
-              isStoriesChannelActive
+              isPodcastView
+                ? '上一則'
+                : isStoriesChannelActive
                 ? '上一幕'
                 : isKnowledgeChannelActive
                 ? '上一則'
@@ -9446,11 +9667,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           >
             <SkipBack className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
             <span className="text-xs sm:text-sm font-black text-slate-200 whitespace-nowrap">
-              {isStoriesChannelActive ? '上一幕' : isKnowledgeChannelActive ? '上一則' : '上一句'}
+              {isPodcastView ? '上一則' : isStoriesChannelActive ? '上一幕' : isKnowledgeChannelActive ? '上一則' : '上一句'}
             </span>
           </RippleButton>
 
-          {/* 2. 唯一播放 / 暫停主鍵（跨 2 欄特寬，全 6 頻道單次點擊即刻同步） */}
+          {/* 2. 唯一播放 / 暫停主鍵（跨 2 欄特寬，全頻道單次點擊即刻同步） */}
           <RippleButton
             id="drive-btn-play-pause"
             type="button"
@@ -9464,7 +9685,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 ? 'bg-amber-300 hover:bg-amber-200 text-slate-950 font-black ring-2 ring-amber-200'
                 : 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-black ring-2 ring-amber-300/80'
             }`}
-            aria-label={unifiedIsPlaying ? '暫停播放' : '開始自動循環播放'}
+            aria-label={unifiedIsPlaying ? '暫停播放' : wasPausedByBackground ? '繼續播放' : '開始自動循環播放'}
           >
             {unifiedIsPlaying ? (
               <>
@@ -9479,6 +9700,8 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
                 <span className="text-sm sm:text-lg font-black whitespace-nowrap">
                   {wasPausedByBackground
                     ? '繼續播放'
+                    : isPodcastView
+                    ? '開始收聽'
                     : isStoriesChannelActive
                     ? '播放迷你故事'
                     : isKnowledgeChannelActive
@@ -9501,7 +9724,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             }}
             className="min-h-[72px] sm:min-h-[82px] rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 flex flex-col items-center justify-center gap-1 transition-colors shadow-lg cursor-pointer touch-manipulation min-w-0"
             aria-label={
-              isStoriesChannelActive
+              isPodcastView
+                ? '下一則'
+                : isStoriesChannelActive
                 ? '下一幕'
                 : isKnowledgeChannelActive
                 ? '下一則'
@@ -9510,7 +9735,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
           >
             <SkipForward className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
             <span className="text-xs sm:text-sm font-black text-slate-200 whitespace-nowrap">
-              {isStoriesChannelActive ? '下一幕' : isKnowledgeChannelActive ? '下一則' : '下一句'}
+              {isPodcastView ? '下一則' : isStoriesChannelActive ? '下一幕' : isKnowledgeChannelActive ? '下一則' : '下一句'}
             </span>
           </RippleButton>
 
@@ -10076,7 +10301,7 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         }}
       />
 
-      {/* 全 6 大頻道適用：防眩光 100% 純黑行車安全 HUD 遮罩（100% 鎖定單一 nowPlaying 真實來源） */}
+      {/* 全頻道適用：防眩光 100% 純黑行車安全 HUD 遮罩（100% 鎖定單一 nowPlaying 真實來源） */}
       <DriveDeepFocusOverlay
         isOpen={isDeepFocusOpen}
         isPlaying={unifiedIsPlaying}
@@ -10084,7 +10309,11 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
         currentItem={currentItem}
         currentStoryScript={currentStoryScript}
         currentTrackNumber={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.queue.length > 0
+              ? podcast.currentIndex + 1
+              : 0
+            : isKnowledgeChannelActive
             ? (activeChannel === 'radio'
                 ? safeRadioIndex
                 : activeChannel === 'vocab'
@@ -10097,7 +10326,9 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             : safeCurrentIndex + 1
         }
         totalTracks={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.queue.length
+            : isKnowledgeChannelActive
             ? activeChannel === 'radio'
               ? radioSegments.length
               : activeChannel === 'vocab'
@@ -10109,8 +10340,12 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             ? miniStories.length
             : playlist.length
         }
+        remainingMinutesText={isPodcastView ? `約剩 ${podcast.remainingMinutes} 分鐘` : ''}
+        wasPausedByBackground={wasPausedByBackground}
         modeLabel={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.activeChannelMeta.label
+            : isKnowledgeChannelActive
             ? DRIVE_AUDIO_CHANNELS.find((c) => c.id === activeChannel)?.label || '綜合電台'
             : isStoriesChannelActive
             ? isRadioMixMode
@@ -10119,14 +10354,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             : activeModeMeta.shortLabel
         }
         currentStepPrompt={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.stepPrompt
+            : isKnowledgeChannelActive
             ? kbStepPrompt
             : isStoriesChannelActive
             ? miniStoryStepPrompt
             : currentStepPrompt
         }
         repeatProgressText={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.rampStageLabel || podcast.repeatProgressLabel || ''
+            : isKnowledgeChannelActive
             ? ''
             : isStoriesChannelActive
             ? `第 ${miniStoryRound}/2 輪 · ${formatStorySceneBadge(miniStorySceneIndex, activeMiniStoryHud?.totalScenes || 4)}`
@@ -10135,14 +10374,18 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             : ''
         }
         isEchoCountdown={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.countdownSeconds
+            : isKnowledgeChannelActive
             ? kbEchoCountdown
             : isStoriesChannelActive
             ? miniStoryCountdown
             : isEchoCountdown
         }
         echoTotalSeconds={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? 3
+            : isKnowledgeChannelActive
             ? 2.5
             : isStoriesChannelActive
             ? coPilotQuizState?.active
@@ -10151,54 +10394,60 @@ export const DriveModeTab: React.FC<DriveModeTabProps> = ({
             : echoTotalSeconds
         }
         hideEnglishForRecall={
-          isKnowledgeChannelActive || isStoriesChannelActive ? false : isRecallEnglishHidden
+          isPodcastView || isKnowledgeChannelActive || isStoriesChannelActive ? false : isRecallEnglishHidden
         }
-        isMarkedForReview={isCurrentKbItemMarked}
+        isMarkedForReview={isPodcastView ? podcast.isCurrentMarkedForReview : isCurrentKbItemMarked}
         audioCueBeepsEnabled={audioCueBeepsEnabled}
         nextActionLabel={
-          isStoriesChannelActive ? '下一幕' : isKnowledgeChannelActive ? '下一則' : '下一句'
+          isPodcastView ? '下一則' : isStoriesChannelActive ? '下一幕' : isKnowledgeChannelActive ? '下一則' : '下一句'
         }
         prevActionLabel={
-          isStoriesChannelActive ? '上一幕' : isKnowledgeChannelActive ? '上一則' : '上一句'
+          isPodcastView ? '上一則' : isStoriesChannelActive ? '上一幕' : isKnowledgeChannelActive ? '上一則' : '上一句'
         }
-        isRadioMixMode={activeChannel === 'radio' || (isStoriesChannelActive && isRadioMixMode)}
+        isRadioMixMode={isPodcastView || activeChannel === 'radio' || (isStoriesChannelActive && isRadioMixMode)}
         radioSegmentLabel={
-          activeChannel === 'radio'
+          isPodcastView
+            ? podcast.activeChannelMeta.label
+            : activeChannel === 'radio'
             ? radioSegments[safeRadioIndex]?.segmentBadge || '綜合電台'
             : radioSegmentLabel
         }
         activeAccentLabel={
-          !isKnowledgeChannelActive && !isStoriesChannelActive && dualAccentEnabled
+          !isPodcastView && !isKnowledgeChannelActive && !isStoriesChannelActive && dualAccentEnabled
             ? currentAccent === 'en-GB'
               ? 'UK 英音'
               : 'US 美音'
             : undefined
         }
         commuteStageLabel={
-          !isKnowledgeChannelActive && !isStoriesChannelActive && activeCommute
+          !isPodcastView && !isKnowledgeChannelActive && !isStoriesChannelActive && activeCommute
             ? `階段 ${activeCommute.stageIndex + 1}/${activeCommute.totalStages} · ${activeCommute.stageName}`
             : undefined
         }
         commuteRemainingText={
-          !isKnowledgeChannelActive && !isStoriesChannelActive && activeCommute
+          !isPodcastView && !isKnowledgeChannelActive && !isStoriesChannelActive && activeCommute
             ? formatSeconds(activeCommute.remainingSeconds)
             : undefined
         }
-        coPilotQuizState={isKnowledgeChannelActive ? null : coPilotQuizState}
+        coPilotQuizState={isPodcastView || isKnowledgeChannelActive ? null : coPilotQuizState}
         activeMiniStoryHud={
-          isKnowledgeChannelActive || coPilotQuizState?.active ? null : activeMiniStoryHud
+          isPodcastView || isKnowledgeChannelActive || coPilotQuizState?.active ? null : activeMiniStoryHud
         }
-        activeChannelHud={isKnowledgeChannelActive ? activeChannelHud : null}
+        activeChannelHud={!isPodcastView && isKnowledgeChannelActive ? activeChannelHud : null}
         onExit={() => {
           deepFocusDismissedRef.current = true;
           setIsDeepFocusOpen(false);
         }}
         onTogglePlayPause={handleUnifiedTogglePlayPause}
         onReplayCurrent={handleUnifiedReplay}
+        onSlowReplayCurrent={handleUnifiedSlowReplay}
+        onMarkMastered7Days={isPodcastView ? podcast.handleMarkMastered7Days : undefined}
         onNextTrack={handleUnifiedNext}
         onPrevTrack={handleUnifiedPrev}
         onMarkForReview={
-          isKnowledgeChannelActive
+          isPodcastView
+            ? podcast.handleMarkForReview
+            : isKnowledgeChannelActive
             ? handleMarkCurrentKnowledgeReview
             : () => handleQuickRateCurrent('hard')
         }
